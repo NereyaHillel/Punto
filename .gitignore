@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+
+# Secrets and local env
+.env
+.env.*
+!.env.example
+
+# Tools and test output
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# OS and editors
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/launch.json
+
+# Node / Next.js
+node_modules/
+.next/
+next-env.d.ts
