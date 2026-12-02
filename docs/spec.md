@@ -12,6 +12,7 @@
 ## 2. The solution
 
 | | |
+|---|---|
 | **Plan** | Origin (defaults to GPS) and destination from a dropdown; *leave now*, *depart at* or *arrive by*. Up to 5 bus options, sorted by fastest or least walking |
 | **Check** | The top option opens expanded; tapping any other option expands it. An expanded option shows **how reliable the line is at the rider's stop** (*"on time 62%, usually 3 min late"*, per hour), the **minutes to the next bus** in **green / orange / red**, and an AI button *Why this colour?* |
 | **Follow** | *Start* → the stops along the way and the **bus on a map** (live or estimated), refreshed every 30 s |
