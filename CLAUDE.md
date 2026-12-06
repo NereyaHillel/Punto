@@ -13,7 +13,7 @@ services/
   assistant/    Python (uv). LangGraph chat agent, owns no data
   web/          Next.js + shadcn/ui + react-leaflet. The only API the browser calls
 contracts/openapi/   OpenAPI files per service, generated, checked in CI
-deploy/              docker-compose (Postgres), systemd units
+deploy/              systemd units (step 14)
 .claude/skills/      Project skills, each with evals/
 .github/workflows/   pr.yml (every PR), deploy.yml (merge to main)
 ```
@@ -26,7 +26,11 @@ The Python services are members of one uv workspace (root `pyproject.toml`), Pyt
 uv sync                                   # install Python deps for all services
 uv run ruff check . && uv run ruff format --check .
 uv run --package transit pytest           # same for --package assistant
-docker compose -f deploy/docker-compose.yml up -d   # Postgres for local dev
+# Postgres runs locally (no Docker): dev DB punto, test DB punto_test, URLs in services/transit/.env
+
+uv run --package transit python -m transit.migrate         # apply DB migrations
+uv run --package transit transit                           # serve transit on :8001
+uv run --package transit python -m transit.openapi contracts/openapi/transit.json   # regenerate contract
 
 cd services/web
 npm ci
