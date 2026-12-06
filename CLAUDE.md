@@ -69,5 +69,5 @@ Use the project skills in `.claude/skills/` when the task matches:
 |---|---|
 | `add-transit-endpoint` | Adding or changing a transit REST endpoint |
 | `add-mcp-tool` | Adding or changing an MCP tool |
-| `stride-fixture` | A test needs a saved Stride or Nominatim response |
+| `stride-api` | Writing or debugging code that calls the Stride API, or recording a Stride test fixture |
 | `agent-node` | Adding or changing a LangGraph node in `assistant` |

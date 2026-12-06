@@ -1,0 +1,197 @@
+# Punto: Build Workflow
+
+How we build Punto from [spec.md](spec.md), one step at a time. Each step is **one branch → one PR**, small enough to review in one sitting, and ends with CI green. Never push to `main`.
+
+## How the steps are cut
+
+- **Data before AI before UI.** `transit` owns the data and the rules, `assistant` only calls transit's tools, `web` only renders. Building in that order means every step tests against something real that already exists.
+- **Each step is a vertical slice that runs on its own:** code, tests (from spec §9), the OpenAPI contract in `contracts/openapi/`, and `/health` still passes.
+- **Stride is mocked from day 1.** Every test uses saved Stride/Nominatim responses (`tests/fixtures/`). Live Stride is only touched by the nightly download and by hand.
+- **Versioned, contract-first APIs.** Every REST endpoint starts with `/v1/` (web: `/api/v1/`); `/health` and `/mcp` are not versioned. An endpoint's OpenAPI entry is written and committed before the handler, so `web` and `assistant` can be built against it in parallel.
+
+## Overview
+
+| # | Step | Service | Spec | Depends on |
+|---|---|---|---|---|
+| 0 | Foundations: layout, CLAUDE.md, skills + evals, CI | repo | §8 | none |
+| 1 | transit skeleton: app, settings, errors, Postgres, health | transit | §4, §6 | 0 |
+| 2 | Stride adapter + nightly schedule download | transit | §1, §4, §6 | 1 |
+| 3 | Stops and places search | transit | FR1, FR2 | 2 |
+| 4 | Trip planner | transit | FR3 | 2 |
+| 5 | Live buses: matching, ETA, colour | transit | FR4 | 4 |
+| 6 | Reliability | transit | FR4 | 2 |
+| 7 | Trip tracking | transit | FR6 | 5 |
+| 8 | MCP server (5 tools) | transit | FR7 | 3–7 |
+| 9 | assistant: graph, chat stream, UI events | assistant | FR1–FR3 | 8 |
+| 10 | assistant: explain, number check, tracing, agent evals | assistant | FR5 | 9 |
+| 11 | web shell: layout, map, `/api/v1/*` route handlers | web | §4 | 1 (contracts) |
+| 12 | web chat flow: confirm on map, option cards, expanded card | web | FR1–FR5 | 9, 11 |
+| 13 | web tracking screen + Playwright end-to-end | web | FR6 | 7, 12 |
+| 14 | Deploy to EC2 | infra | §7, §8 | 13 |
+| 15 | Non-functional: speed, degrade-don't-fail | all | §10 | 14 |
+| 16 | Stretch: one-transfer trips | transit, assistant | §2 | 15 |
+
+Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as step 1's contracts exist, alongside 3–10.
+
+---
+
+## Step 0: Foundations
+
+**Goal:** the repo has a layout, rules and automation in place before any feature code.
+
+- **Layout:** a uv workspace. The root `pyproject.toml` becomes the workspace root (the current `src/punto` placeholder is removed), with members `services/transit/` and `services/assistant/`. `services/web/` is a Next.js app (npm). Plus `contracts/openapi/`, `deploy/` (systemd units, docker-compose for Postgres), and `.env.example`.
+- **`CLAUDE.md` (root):** what Punto is (one paragraph plus a link to the spec), the layout, the commands per service (run, test, lint), the rules that are easy to break (only `transit/stride.py` talks to Stride; `web` is the only API the browser calls; every REST endpoint starts with `/v1/` (web `/api/v1/`), except `/health` and `/mcp`; `assistant` owns no data; errors are RFC 9457 with `VALIDATION`/`NOT_FOUND`/`UNAVAILABLE`; no invented numbers in chat; thresholds are settings, not constants; secrets never in git), and how work flows (branch per step, this file is the order).
+- **Claude Code skills** in `.claude/skills/`, each with an `evals/` folder of test prompts and the expected behaviour:
+  - `add-transit-endpoint`: `/v1/` route prefix (new `/v2/` only for a breaking change; evals fail on an unversioned route), contract first in `contracts/openapi/`, handler, problem+json errors, `TestClient` happy path + error tests, Stride mocked.
+  - `add-mcp-tool`: tool signature, wraps an existing transit function (no new logic in the tool), a test per tool.
+  - `stride-api` (done): how to query Stride without timeouts (verified limits, ids, UTC times, the per-use-case query recipes, retry rules, data quality) and how to record trimmed fixtures under `tests/fixtures/stride/`.
+  - `agent-node`: add or change a LangGraph node, tested with the fake LLM.
+- **GitHub Actions:**
+  - `.github/workflows/pr.yml` on every PR: Python `ruff` → `pytest` with a coverage gate; web `lint` → type check → `build`; dependency audit (`pip-audit` / `npm audit`); OpenAPI files in `contracts/openapi/` regenerated and diffed (fails if stale); Playwright. Each job runs only once its service folder exists, so the pipeline is green from step 0.
+  - `.github/workflows/deploy.yml` on merge to `main`: SSH to EC2 → `git pull` → `uv sync --locked` → `npm ci && npm run build` → restart the systemd units → curl `/health` on every service (any failure fails the job). Inactive until step 14 (manual trigger only).
+  - Secrets named up front: `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`, `EC2_KNOWN_HOSTS` (pins the server's SSH key).
+  - **What the pipelines expect from later steps** (each job switches on when its file appears):
+    - Root `pyproject.toml` is a uv workspace with a dev group holding `ruff`, `pytest`, `pytest-cov`; `uv.lock` committed.
+    - Each Python service has `services/<name>/pyproject.toml`, package `<name>`, and `python -m <name>.openapi <path>` that writes its contract (step 1).
+    - `python -m transit.migrate` applies DB migrations (step 1).
+    - `services/web/package.json` has `lint`, `typecheck`, `build` scripts; `package-lock.json` committed (step 11); `playwright.config.ts` (step 13).
+    - Every service serves `GET /health`; ports transit 8001, assistant 8002, web 3000; systemd units `punto-transit`, `punto-assistant`, `punto-web` (step 14).
+  - **GitHub settings (by hand):** protect `main`: require a PR and the `PR` checks to pass; create a `production` environment for the deploy job.
+
+**Done when:** a PR runs `pr.yml` green; each skill's evals pass when run by hand.
+
+## Step 1: transit skeleton
+
+**Goal:** an empty transit service that runs, connects to Postgres and fails correctly.
+
+- FastAPI app, settings from env (all thresholds from spec §3 as settings), `/health` (checks the DB).
+- RFC 9457 `application/problem+json` error handler with stable `code`s.
+- Postgres via `deploy/docker-compose.yml` (named volume); migrations for the §6 tables: `stops`, `routes`, `trips`, `stop_times` (index `(stop_id, scheduled_time)`), `stop_stats`.
+- OpenAPI export script writing `contracts/openapi/transit.json` (used by CI).
+
+**Done when:** `/health` is 200 with the DB up and `UNAVAILABLE` with it down; tests for the error format.
+
+## Step 2: Stride adapter + nightly schedule
+
+**Goal:** all Stride access lives in `transit/stride.py`, and the schedule tables fill from it.
+
+- `stride.py`: the only code that knows Stride URLs and fields. Returns our own types; owns timeout and retries; maps failures to `UNAVAILABLE`.
+- Nightly job: download GTFS stops / routes / trips / stop_times into Postgres (idempotent, replaces the day's data).
+- Queries follow the `stride-api` skill recipes; fixtures recorded with it.
+
+**Done when:** tests on saved responses (happy path, timeout, 500 → `UNAVAILABLE`); the loader fills a test DB from a fixture.
+
+## Step 3: Stops and places search
+
+**Goal:** turn rider text and map views into stops and addresses.
+
+- `GET /v1/stops?q=`, `GET /v1/stops/in?bbox=`, `GET /v1/places?q=` (stops + Nominatim addresses, Nominatim mocked in tests).
+- Ambiguous text returns several matches (the *"Azrieli Tel Aviv or Jerusalem?"* case).
+
+**Done when:** `TestClient` tests per endpoint, happy path + `VALIDATION` + `NOT_FOUND`.
+
+## Step 4: Trip planner
+
+**Goal:** `POST /v1/trip-plans` returns up to 5 direct options.
+
+- Stops within 500 m of origin and destination → departures in a time window (*arrive by* searches backwards) → trips reaching a destination stop → sort `fastest` (default) / `least_walking` → top 5.
+- Walking = straight line × 1.3 at 5 km/h.
+
+**Done when:** the tiny hand-made schedule tests from §9 pass: direct, arrive by, no route, no service (night, Shabbat), each `sort`, bad `sort` → `VALIDATION`.
+
+## Step 5: Live buses: matching, ETA, colour
+
+**Goal:** `GET /v1/stops/{id}/arrivals?line=` gives minutes to the next bus, coloured.
+
+- Match live rides to scheduled trips by `line_ref` + scheduled start time.
+- ETA = scheduled arrival + current delay (now − scheduled time at last GPS point). Bus already passed → next bus.
+- Colour rules from §3 (green / orange / red); needs on-time % from step 6 when it exists, otherwise "no data".
+
+**Done when:** table-driven colour test (GPS age 1 / 3 / 6 min / none × on time 80% / 50% / no data); live matching test on a saved ride.
+
+## Step 6: Reliability
+
+**Goal:** `GET /v1/reliability?line=&stop=` for one line at one stop.
+
+- Last 30 days from Stride (`gtfs_ride_stops` vs `siri_ride_stops`), per hour + day type (Sun–Thu / Fri / Sat): % within 5 min, median and p90 delay. Points > 200 m from the stop ignored; < 20 buses → *"not enough data"*.
+- Results stored in `stop_stats` for 1 day, then recomputed.
+
+**Done when:** saved sample gives the known answer (6 of 10 → 60%); < 20 → not enough data; > 200 m ignored; cached result reused; > 1 day recomputed.
+
+## Step 7: Trip tracking
+
+**Goal:** `GET /v1/trips/{id}/tracking` returns the stops along the way and the bus (live or estimated from the schedule).
+
+**Done when:** tests for a live bus, a schedule-only bus (marked estimated), and an unknown trip → `NOT_FOUND`.
+
+## Step 8: MCP server
+
+**Goal:** the five tools at `/mcp`, for the assistant and outside AI clients.
+
+- `find_place`, `plan_trip`, `stop_reliability`, `next_buses`, `bus_position`, each a thin wrapper over steps 3–7 (built with the `add-mcp-tool` skill).
+
+**Done when:** a test per tool, happy path + errors.
+
+## Step 9: assistant: graph, chat stream, UI events
+
+**Goal:** the chat finds the places, asks for confirmation on the map, and returns options.
+
+- LangGraph: `understand` → `ask` (if destination/time missing or unclear) → `find_place` → `confirm on map` (waits for the button action) → `plan_trip` → `show options` → refine loop (*"less walking"*, *"later"* → `plan_trip` with a new sort/time).
+- `POST /v1/chat` as server-sent events: text plus UI events `confirm_places` and `options`. Buttons send fixed actions, not free text.
+- Conversation state in memory, 1 h. Off-topic → *"I can help with bus trips"*.
+
+**Done when:** fake-LLM tests: missing time → asks; `confirm_places` comes before `plan_trip`; *"less walking"* → re-plans with `least_walking`; off-topic reply.
+
+## Step 10: assistant: explain, number check, tracing, agent evals
+
+**Goal:** *"why orange?"* is answered from tool results only, and every run is traceable.
+
+- `explain` path: `next_buses` + `stop_reliability` → `explain` → `check numbers` (any number not in a tool result → retry once → template sentence).
+- Langfuse tracing on every run and LLM call (prompt, answer, tools, latency, cost).
+- **Agent evals** (`services/assistant/evals/`): a set of scripted conversations run against the real LLM: asks when time is missing, never invents numbers, stays on topic, correct tool order. Run by hand and before releases, not on every PR (costs money).
+
+**Done when:** fake-LLM test that an invented number is replaced; evals pass.
+
+## Step 11: web shell
+
+**Goal:** the page layout and the only API the browser calls.
+
+- Next.js + shadcn/ui; chat on the left, map on the right (top half on a phone); react-leaflet with OpenStreetMap tiles.
+- `/api/v1/chat`, `/api/v1/stops`, `/api/v1/reliability`, `/api/v1/arrivals`, `/api/v1/tracking/{id}` route handlers forwarding to the services.
+
+**Done when:** route handler tests with the services mocked; lint, type check and build green.
+
+## Step 12: web chat flow
+
+**Goal:** the full Ask → Confirm → Choose flow from spec §2.
+
+- Chat with streaming (Input + ScrollArea); `confirm_places` → pins with **Confirm** / **Change**, draggable; several matches → rider taps one.
+- `options` → up to 5 cards (Card + Accordion), top one expanded, sort Toggle Group; expanded card loads reliability and arrivals directly (Skeleton while loading), coloured minutes.
+- GPS origin when allowed; otherwise the assistant asks.
+
+**Done when:** component/route tests; manual run through the flow.
+
+## Step 13: web tracking + Playwright
+
+**Goal:** *Start* opens a full-screen map with the stops and the bus (dashed when estimated), refreshed every 30 s.
+
+**Done when:** Playwright: chat → map confirm → option cards, top one expanded → *Start* → map (services mocked). Added to `pr.yml`.
+
+## Step 14: Deploy to EC2
+
+**Goal:** merge to `main` deploys.
+
+- EC2 + Elastic IP; systemd units for `web`, `assistant`, `transit`; Postgres in Docker with a named volume; only `web`'s port open.
+- `.env` on the EC2 from `.env.example`; secrets in GitHub Secrets.
+- Turn on `deploy.yml` for pushes to `main`.
+
+**Done when:** a merge deploys and every `/health` passes; a broken service fails the job.
+
+## Step 15: Non-functional (spec §10)
+
+- Chat reply starts < 3 s; reliability < 1 s stored, < 10 s first time.
+- Degrade, don't fail: Stride down → schedule-only (red); reliability down → *"not available"*; LLM down → a plain search form replaces the chat.
+
+## Step 16: Stretch: one-transfer trips
+
+Extend the planner and the option cards to trips with one transfer.

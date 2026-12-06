@@ -1,0 +1,199 @@
+# Every PR into main (spec §8). Never push to main directly.
+#
+# Each job runs only once the code it checks exists, so this is green from
+# workflow step 0 and tightens itself as services land:
+#   python    services/<name>/pyproject.toml   (uv workspace members)
+#   web       services/web/package.json
+#   openapi   services/<name>/src/<name>/openapi.py
+#   e2e       services/web/playwright.config.ts
+
+name: PR
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  COVERAGE_MIN: "80"
+  NODE_VERSION: "24"
+
+jobs:
+  detect:
+    name: Detect services
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.find.outputs.python }}
+      openapi: ${{ steps.find.outputs.openapi }}
+      web: ${{ steps.find.outputs.web }}
+      e2e: ${{ steps.find.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: find
+        run: |
+          py=(); api=()
+          for name in transit assistant; do
+            [ -f "services/$name/pyproject.toml" ] && py+=("\"$name\"")
+            [ -f "services/$name/src/$name/openapi.py" ] && api+=("\"$name\"")
+          done
+          echo "python=[$(IFS=,; echo "${py[*]}")]" >> "$GITHUB_OUTPUT"
+          echo "openapi=[$(IFS=,; echo "${api[*]}")]" >> "$GITHUB_OUTPUT"
+          echo "web=$([ -f services/web/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "e2e=$([ -f services/web/playwright.config.ts ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  python-lint:
+    name: Python · ruff
+    needs: detect
+    if: needs.detect.outputs.python != '[]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --all-packages
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+
+  python-test:
+    name: Python · pytest (${{ matrix.service }})
+    needs: [detect, python-lint]
+    if: needs.detect.outputs.python != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.detect.outputs.python) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --all-packages
+      # Tests never call Stride, Nominatim or a real LLM (CLAUDE.md), so no secrets here.
+      - name: pytest with coverage gate
+        working-directory: services/${{ matrix.service }}
+        run: >
+          uv run --package ${{ matrix.service }} pytest
+          --cov=${{ matrix.service }} --cov-report=term-missing
+          --cov-fail-under=${{ env.COVERAGE_MIN }}
+
+  web:
+    name: web · lint, typecheck, build
+    needs: detect
+    if: needs.detect.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: services/web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+
+  audit:
+    name: Dependency audit
+    needs: detect
+    if: needs.detect.outputs.python != '[]' || needs.detect.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        if: needs.detect.outputs.python != '[]'
+      - name: Python (pip-audit on the locked dependencies)
+        if: needs.detect.outputs.python != '[]'
+        run: |
+          uv export --locked --all-packages --no-dev --no-emit-workspace --no-hashes \
+            --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+      - uses: actions/setup-node@v5
+        if: needs.detect.outputs.web == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: web (npm audit, production dependencies)
+        if: needs.detect.outputs.web == 'true'
+        working-directory: services/web
+        run: npm audit --omit=dev --audit-level=high
+
+  openapi:
+    name: OpenAPI contracts up to date
+    needs: detect
+    if: needs.detect.outputs.openapi != '[]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --all-packages
+      - name: Regenerate contracts/openapi/<service>.json
+        env:
+          SERVICES: ${{ join(fromJSON(needs.detect.outputs.openapi), ' ') }}
+        run: |
+          for name in $SERVICES; do
+            uv run --package "$name" python -m "$name.openapi" "contracts/openapi/$name.json"
+          done
+      - name: Fail if a committed contract is stale or missing
+        run: |
+          git add --intent-to-add contracts/openapi
+          if ! git diff --exit-code -- contracts/openapi; then
+            echo "::error::contracts/openapi is out of date. Regenerate it and commit the result."
+            exit 1
+          fi
+
+  e2e:
+    name: Playwright end-to-end
+    needs: [detect, web]
+    if: needs.detect.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: services/web/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # transit and assistant are mocked in the Playwright tests (spec §9).
+      - run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: services/web/playwright-report/
+          retention-days: 7
+
+  # The one check to require in branch protection: always runs, and fails
+  # if any job above failed or was cancelled (skipped jobs are fine).
+  passed:
+    name: PR passed
+    needs: [detect, python-lint, python-test, web, audit, openapi, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "*|*" cancelled "*) exit 1 ;;
+          esac

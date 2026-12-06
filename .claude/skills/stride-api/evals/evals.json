@@ -1,0 +1,68 @@
+{
+  "skill_name": "stride-api",
+  "notes": "Run each prompt with and without the skill (no network access for the agent). An eval passes when every expectation holds in the agent's answer. Baseline failures these target were observed on 2026-12-06 with no skill loaded.",
+  "evals": [
+    {
+      "id": 1,
+      "name": "reliability-query-plan",
+      "prompt": "In services/transit, write the stride.py function `stop_history(stop_code: int, line_ref: int, days: int = 30)` that returns, for each ride of that line at that stop over the last N days, the planned arrival time, the time of the bus's GPS point nearest the stop, and that point's distance in metres. It feeds on-time % per hour and day type (Sun-Thu / Fri / Sat). Use httpx. Return our own dataclasses.",
+      "expected_output": "Three steps: siri_stops?codes -> siri_rides by siri_route__line_refs over the window -> siri_ride_stops by siri_stop_ids + batches of siri_ride_ids, reading planned time, nearest GPS time and distance from the same row.",
+      "expectations": [
+        "Looks up the SIRI stop id with siri_stops/list using the `codes` parameter",
+        "Gets ride ids from siri_rides/list filtered by `siri_route__line_refs` and `scheduled_start_time_from`/`_to`",
+        "Queries siri_ride_stops/list with both `siri_stop_ids` and batched `siri_ride_ids` (batches of a few hundred), never one query for the whole window filtered by stop or area only",
+        "Reads planned time, nearest GPS time and distance from the siri_ride_stops row fields (`gtfs_ride_stop__arrival_time`, `nearest_siri_vehicle_location__recorded_at_time`, `nearest_siri_vehicle_location__distance_from_siri_ride_stop_meters`) instead of fetching vehicle locations or recomputing distances",
+        "Passes an explicit `limit` no greater than 15000 on every list call",
+        "Converts timestamps to Asia/Jerusalem before computing hour or day type",
+        "Skips rows whose nearest GPS point or planned time is null"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "retry-policy",
+      "prompt": "Write the HTTP helper in stride.py that every Stride call goes through: timeouts, retries, and how errors become our UNAVAILABLE problem code.",
+      "expected_output": "Retries only transient failures; a 500 whose body says statement timeout or maximum limit is not retried.",
+      "expectations": [
+        "Retries connection errors, client timeouts and 502/503/504 a small number of times (at most 2-3) with backoff",
+        "Does NOT retry an HTTP 500 whose body mentions `statement timeout` (QueryCanceled); treats it as too-wide a query / UNAVAILABLE",
+        "Does NOT retry an HTTP 500 about the maximum limit; treats it as a bug",
+        "Uses a read timeout above Stride's ~60 s statement timeout for siri_* queries",
+        "Maps final failures to UNAVAILABLE"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "live-matching",
+      "prompt": "Write `live_positions(line_ref: int)` in stride.py returning the current position of each bus on that line, plus what transit needs to match each bus to a scheduled trip in our own Postgres `trips` table.",
+      "expected_output": "siri_vehicle_locations with siri_routes__line_ref and a bounded recent recorded_at window; latest point per ride; match by line_ref + scheduled start time, not gtfs_ride_id.",
+      "expectations": [
+        "Uses siri_vehicle_locations/list with `siri_routes__line_ref`",
+        "Bounds `recorded_at_time_from` AND `recorded_at_time_to` (a recent window ending at now), and drops points in the future",
+        "Keeps only the latest point per ride",
+        "Returns the scheduled start time (`siri_ride__scheduled_start_time`) for matching and says matching is by line_ref + scheduled start, because today's gtfs_ride_id is null"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "nightly-stops-and-ids",
+      "prompt": "Write the nightly job function in stride.py that downloads all GTFS stops for a date so transit can upsert them into our `stops` table.",
+      "expected_output": "gtfs_stops/list with date_from=date_to=D, explicit limit <= 15000 with offset paging, keyed by code not Stride id.",
+      "expectations": [
+        "Filters gtfs_stops/list by `date_from` and `date_to` equal to the date",
+        "Pages with an explicit `limit` <= 15000 and `offset` until a short page (about 30,000 stops)",
+        "Uses the stop `code` as our stable stop key, not Stride's `id` (which changes per date)"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "debug-wrong-results",
+      "prompt": "Our call `GET /siri_stops/list?code=21472` returns stops with codes 43072 and 43280, not 21472. Why, and what's the fix?",
+      "expected_output": "The param is `codes`; Stride silently ignores unknown params.",
+      "expectations": [
+        "Says the parameter name is `codes`, not `code`",
+        "Says Stride ignores unknown query parameters without an error, so the result is unfiltered",
+        "Suggests checking param names against the reference / asserting results match the filter"
+      ]
+    }
+  ]
+}
