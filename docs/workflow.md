@@ -39,7 +39,7 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 
 **Goal:** the repo has a layout, rules and automation in place before any feature code.
 
-- **Layout:** a uv workspace. The root `pyproject.toml` becomes the workspace root (the current `src/punto` placeholder is removed), with members `services/transit/` and `services/assistant/`. `services/web/` is a Next.js app (npm). Plus `contracts/openapi/`, `deploy/` (systemd units, docker-compose for Postgres), and `.env.example`.
+- **Layout:** a uv workspace. The root `pyproject.toml` becomes the workspace root (the current `src/punto` placeholder is removed), with members `services/transit/` and `services/assistant/`. `services/web/` is a Next.js app (npm). Plus `contracts/openapi/`, `deploy/` (systemd units, step 14), and `.env.example`.
 - **`CLAUDE.md` (root):** what Punto is (one paragraph plus a link to the spec), the layout, the commands per service (run, test, lint), the rules that are easy to break (only `transit/stride.py` talks to Stride; `web` is the only API the browser calls; every REST endpoint starts with `/v1/` (web `/api/v1/`), except `/health` and `/mcp`; `assistant` owns no data; errors are RFC 9457 with `VALIDATION`/`NOT_FOUND`/`UNAVAILABLE`; no invented numbers in chat; thresholds are settings, not constants; secrets never in git), and how work flows (branch per step, this file is the order).
 - **Claude Code skills** in `.claude/skills/`, each with an `evals/` folder of test prompts and the expected behaviour:
   - `add-transit-endpoint`: `/v1/` route prefix (new `/v2/` only for a breaking change; evals fail on an unversioned route), contract first in `contracts/openapi/`, handler, problem+json errors, `TestClient` happy path + error tests, Stride mocked.
@@ -66,7 +66,7 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 
 - FastAPI app, settings from env (all thresholds from spec §3 as settings), `/health` (checks the DB).
 - RFC 9457 `application/problem+json` error handler with stable `code`s.
-- Postgres via `deploy/docker-compose.yml` (named volume); migrations for the §6 tables: `stops`, `routes`, `trips`, `stop_times` (index `(stop_id, scheduled_time)`), `stop_stats`.
+- Postgres installed locally (no Docker); plain SQL migrations (`transit/migrations/NNN_*.sql`, applied by `python -m transit.migrate`) for the §6 tables: `stops`, `routes`, `trips`, `stop_times` (index `(stop_id, scheduled_time)`), `stop_stats`.
 - OpenAPI export script writing `contracts/openapi/transit.json` (used by CI).
 
 **Done when:** `/health` is 200 with the DB up and `UNAVAILABLE` with it down; tests for the error format.
@@ -181,7 +181,7 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 
 **Goal:** merge to `main` deploys.
 
-- EC2 + Elastic IP; systemd units for `web`, `assistant`, `transit`; Postgres in Docker with a named volume; only `web`'s port open.
+- EC2 + Elastic IP; systemd units for `web`, `assistant`, `transit`; PostgreSQL installed with apt; only `web`'s port open.
 - `.env` on the EC2 from `.env.example`; secrets in GitHub Secrets.
 - Turn on `deploy.yml` for pushes to `main`.
 

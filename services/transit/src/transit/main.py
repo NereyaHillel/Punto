@@ -1,0 +1,49 @@
+"""transit app factory. Building the app never touches the database."""
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
+
+from transit import health
+from transit.db import make_engine
+from transit.problems import install_problem_handlers, problem_response
+from transit.settings import Settings, get_settings
+
+log = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    app.state.engine = make_engine(app.state.settings.database_url)
+    try:
+        yield
+    finally:
+        await app.state.engine.dispose()
+
+
+async def _on_db_down(request: Request, exc: Exception) -> JSONResponse:
+    # Type only: the exception text can contain the connection URL.
+    log.warning("DB unavailable on %s: %s", request.url.path, type(exc).__name__)
+    return problem_response(request, "UNAVAILABLE", 503, "Database unavailable")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    app = FastAPI(title="Punto transit", version="0.1.0", lifespan=_lifespan)
+    app.state.settings = settings
+    install_problem_handlers(app)
+    app.add_exception_handler(OperationalError, _on_db_down)
+    app.include_router(health.router)
+    return app
+
+
+app = create_app()
+
+
+def run() -> None:
+    uvicorn.run("transit.main:app", host="127.0.0.1", port=get_settings().port)

@@ -11,10 +11,12 @@
 #   EC2_KNOWN_HOSTS  output of `ssh-keyscan -t ed25519 <host>`, so the host key is pinned
 #
 # On the EC2 (set up once in step 14):
-#   - the repo cloned at $APP_DIR, with the .env file next to it (never in git)
+#   - the repo cloned at $APP_DIR, with services/transit/.env filled in from
+#     services/transit/.env.example (never in git)
+#   - PostgreSQL installed (apt) and running, with the role and database in DATABASE_URL
 #   - systemd units punto-transit, punto-assistant, punto-web
 #   - EC2_USER may run `sudo systemctl restart punto-*` without a password
-#   - Docker with the compose plugin, uv, Node
+#   - uv, Node
 
 name: Deploy
 
@@ -66,13 +68,9 @@ jobs:
           git checkout --force --detach "$SHA"
           echo "::endgroup::"
 
-          echo "::group::Postgres"
-          docker compose -f deploy/docker-compose.yml --env-file .env up -d --wait
-          echo "::endgroup::"
-
           echo "::group::Python services"
           uv sync --locked --all-packages --no-dev
-          uv run --package transit python -m transit.migrate
+          uv run --no-sync --package transit python -m transit.migrate
           echo "::endgroup::"
 
           echo "::group::web"

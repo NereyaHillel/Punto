@@ -143,13 +143,13 @@ flowchart LR
   B[Browser] -- HTTP --> W
   GH[GitHub Actions] -- SSH deploy --> EC2
   subgraph EC2 [EC2 + Elastic IP]
-    W[web: Next.js] --> S[assistant, transit] --> PG[(Postgres in Docker)]
+    W[web: Next.js] --> S[assistant, transit] --> PG[(Postgres)]
   end
 ```
 
 | AWS | Used for |
 |---|---|
-| EC2 + Elastic IP | `web` (Node), `assistant` and `transit` (uv), one systemd unit each; Postgres in Docker with a named volume. Only `web`'s port is open |
+| EC2 + Elastic IP | `web` (Node), `assistant` and `transit` (uv), one systemd unit each; PostgreSQL installed on the instance (apt). Only `web`'s port is open |
 
 **Secrets** (LLM key, Langfuse keys, DB password, SSH key) live in GitHub Secrets and in a `.env` file on the EC2, never in git.
 

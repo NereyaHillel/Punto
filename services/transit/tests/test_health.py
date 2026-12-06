@@ -1,0 +1,110 @@
+import time
+
+
+def test_health_ok(make_client, test_db_url):
+    with make_client(test_db_url) as c:
+        r = c.get("/health")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok"}
+
+
+def test_health_db_refused(make_client):
+    with make_client("postgresql+psycopg://punto:s3cret-pw@127.0.0.1:1/punto") as c:
+        r = c.get("/health")
+    assert r.status_code == 503
+    assert r.headers["content-type"].startswith("application/problem+json")
+    assert r.json()["code"] == "UNAVAILABLE"
+    assert "s3cret-pw" not in r.text
+    assert "127.0.0.1:1" not in r.text
+
+
+def test_health_db_blackholed_is_bounded(make_client):
+    t0 = time.monotonic()
+    with make_client("postgresql+psycopg://punto:x@10.255.255.1:5432/punto") as c:
+        r = c.get("/health")
+    assert r.status_code == 503
+    assert time.monotonic() - t0 < 3.5
+
+
+def test_db_error_in_any_route_is_unavailable(make_client, test_db_url):
+    from sqlalchemy.exc import OperationalError
+
+    client = make_client(test_db_url)
+
+    @client.app.get("/_t/db-down")
+    def db_down() -> dict:
+        raise OperationalError("SELECT 1", {}, Exception("password=s3cret-pw"))
+
+    with client as c:
+        r = c.get("/_t/db-down")
+    assert r.status_code == 503
+    assert r.json()["code"] == "UNAVAILABLE"
+    assert "s3cret-pw" not in r.text
+
+
+def test_db_error_is_logged_without_secrets(make_client, test_db_url, caplog):
+    from sqlalchemy.exc import OperationalError
+
+    client = make_client(test_db_url)
+
+    @client.app.get("/_t/db-down2")
+    def db_down() -> dict:
+        raise OperationalError("SELECT 1", {}, Exception("password=s3cret-pw"))
+
+    with caplog.at_level("WARNING"), client as c:
+        c.get("/_t/db-down2")
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("DB unavailable on /_t/db-down2" in m for m in messages)
+    assert not any("s3cret-pw" in m for m in messages)
+
+
+def test_connections_have_a_statement_timeout(test_db_url):
+    import asyncio
+
+    from sqlalchemy import text
+
+    from transit.db import make_engine
+
+    async def show() -> str:
+        engine = make_engine(test_db_url)
+        try:
+            async with engine.connect() as conn:
+                return (await conn.execute(text("SHOW statement_timeout"))).scalar_one()
+        finally:
+            await engine.dispose()
+
+    assert asyncio.run(show()) == "2s"
+
+
+def test_health_server_that_never_replies_is_bounded(make_client):
+    import socket
+    import threading
+
+    srv = socket.create_server(("127.0.0.1", 0))
+    port = srv.getsockname()[1]
+    held: list[socket.socket] = []
+    stop = threading.Event()
+
+    def accept_and_hang() -> None:
+        srv.settimeout(0.2)
+        while not stop.is_set():
+            try:
+                held.append(srv.accept()[0])  # accept, never answer
+            except TimeoutError:
+                continue
+
+    t = threading.Thread(target=accept_and_hang, daemon=True)
+    t.start()
+    try:
+        t0 = time.monotonic()
+        with make_client(f"postgresql+psycopg://punto:x@127.0.0.1:{port}/punto") as c:
+            r = c.get("/health")
+        elapsed = time.monotonic() - t0
+    finally:
+        stop.set()
+        t.join()
+        for s in held:
+            s.close()
+        srv.close()
+    assert r.status_code == 503
+    assert elapsed < 3.5
