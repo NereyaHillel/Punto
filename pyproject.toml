@@ -1,17 +1,33 @@
+# Workspace root only: not a package itself. The Python services are members:
+#   services/transit    (step 1)
+#   services/assistant  (step 9)
+# Each member has its own pyproject.toml; one uv.lock at the root pins everything.
+
 [project]
 name = "punto"
 version = "0.1.0"
-description = "Add your description here"
+description = "Bus trips you can trust: live ETAs and line reliability for riders in Israel"
 readme = "README.md"
-authors = [
-    { name = "Nereya Hillel", email = "nereya800@gmail.com" }
-]
 requires-python = ">=3.14"
 dependencies = []
 
-[project.scripts]
-punto = "punto:main"
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+]
 
-[build-system]
-requires = ["uv_build>=0.13.6,<0.14.0"]
-build-backend = "uv_build"
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["services/*"]
+exclude = ["services/web"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
