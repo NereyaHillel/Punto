@@ -49,7 +49,7 @@
 
 | Field | Type | Default |
 |---|---|---|
-| `database_url` | `str` | `"postgresql+psycopg://punto:punto@127.0.0.1:5432/punto"` |
+| `database_url` | `str` | `"postgresql+psycopg://punto@127.0.0.1:5432/punto"` |
 | `port` | `int` | `8001` |
 | `gps_fresh_minutes` | `float` | `2` |
 | `gps_stale_minutes` | `float` | `5` |
@@ -195,11 +195,11 @@ def test_wrong_method(client):  # Review Focus 1
   - `transit.db.get_engine(request: Request) -> AsyncEngine` (FastAPI dependency).
   - `transit.health.router` with `GET /health` → 200 `{"status": "ok"}`; on any `SQLAlchemyError`, `OSError` or timeout (`asyncio.timeout(3)` around `SELECT 1`) → `Problem("UNAVAILABLE", 503, "Database unavailable")`.
   - Global handler: `sqlalchemy.exc.OperationalError` → 503 `UNAVAILABLE`, detail `"Database unavailable"`.
-  - Test fixtures in `conftest.py`: `test_db_url` (env `TRANSIT_TEST_DATABASE_URL`, default `postgresql+psycopg://punto:punto@127.0.0.1:5432/punto_test`); `make_client(database_url) -> TestClient` entered as a context manager so lifespan runs.
+  - Test fixtures in `conftest.py`: `test_db_url` (env `TRANSIT_TEST_DATABASE_URL`, default `postgresql+psycopg://punto@127.0.0.1:5432/punto_test`); `make_client(database_url) -> TestClient` entered as a context manager so lifespan runs.
 
 - [ ] **Step 1: Local Postgres.** `deploy/docker-compose.yml`: service `postgres`, image `postgres:17`, env `POSTGRES_USER=punto`, `POSTGRES_DB=punto`, `POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-punto}`, port `127.0.0.1:5432:5432`, named volume `pgdata`, healthcheck `pg_isready -U punto`, mount `./postgres-init` at `/docker-entrypoint-initdb.d:ro`. `01-test-db.sql`: `CREATE DATABASE punto_test;`. `.env.example` lists `POSTGRES_PASSWORD=` and `TRANSIT_DATABASE_URL=` (names, no real values). Run `docker compose -f deploy/docker-compose.yml up -d --wait` → healthy.
 
-- [ ] **Step 2: CI Postgres.** In `pr.yml` job `python-test`, add `services.postgres` (image `postgres:17`, env user/password `punto`, `POSTGRES_DB: punto_test`, ports `5432:5432`, options `--health-cmd "pg_isready -U punto" --health-interval 5s --health-timeout 5s --health-retries 10`) and job env `TRANSIT_TEST_DATABASE_URL: postgresql+psycopg://punto:punto@127.0.0.1:5432/punto_test`.
+- [ ] **Step 2: CI Postgres.** In `pr.yml` job `python-test`, add `services.postgres` (image `postgres:17`, env user/password `punto`, `POSTGRES_DB: punto_test`, ports `5432:5432`, options `--health-cmd "pg_isready -U punto" --health-interval 5s --health-timeout 5s --health-retries 10`) and job env `TRANSIT_TEST_DATABASE_URL: postgresql+psycopg://punto@127.0.0.1:5432/punto_test`.
 
 - [ ] **Step 3: Write the failing tests** in `tests/test_health.py`
 
@@ -211,17 +211,17 @@ def test_health_ok(make_client, test_db_url):
 
 
 def test_health_db_refused(make_client):
-    with make_client("postgresql+psycopg://punto:s3cret-pw@127.0.0.1:1/punto") as c:
+    with make_client("postgresql+psycopg://punto@127.0.0.1:1/punto") as c:
         r = c.get("/health")
     assert r.status_code == 503
     assert r.headers["content-type"].startswith("application/problem+json")
     assert r.json()["code"] == "UNAVAILABLE"
-    assert "s3cret-pw" not in r.text and "127.0.0.1:1" not in r.text  # Review Focus 3
+    assert "127.0.0.1:1" not in r.text  # Review Focus 3
 
 
 def test_health_db_blackholed_is_bounded(make_client):  # Review Focus 2
     t0 = time.monotonic()
-    with make_client("postgresql+psycopg://punto:x@10.255.255.1:5432/punto") as c:
+    with make_client("postgresql+psycopg://punto@10.255.255.1:5432/punto") as c:
         r = c.get("/health")
     assert r.status_code == 503 and time.monotonic() - t0 < 6
 ```

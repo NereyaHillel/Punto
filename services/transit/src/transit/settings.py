@@ -17,7 +17,8 @@ ENV_FILE = Path(__file__).resolve().parents[2] / ".env"  # services/transit/.env
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 
-    database_url: str = "postgresql+psycopg://punto:punto@127.0.0.1:5432/punto"
+    # No credentials in code: the real URL comes from DATABASE_URL / services/transit/.env.
+    database_url: str = "postgresql+psycopg://punto@127.0.0.1:5432/punto"
     port: int = 8001
 
     # ETA colour (spec §3)

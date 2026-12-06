@@ -71,14 +71,15 @@ jobs:
       fail-fast: false
       matrix:
         service: ${{ fromJSON(needs.detect.outputs.python) }}
-    # Real Postgres for tests (health, migrations), provided by GitHub Actions. Test-only credentials.
+    # Real Postgres for tests (health, migrations), provided by GitHub Actions.
     services:
       postgres:
         image: postgres:17
         env:
           POSTGRES_USER: punto
-          POSTGRES_PASSWORD: punto
           POSTGRES_DB: punto_test
+          # Throwaway container on the runner: no password needed.
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports:
           - 5432:5432
         options: >-
@@ -87,7 +88,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      TEST_DATABASE_URL: postgresql+psycopg://punto:punto@127.0.0.1:5432/punto_test
+      TEST_DATABASE_URL: postgresql+psycopg://punto@127.0.0.1:5432/punto_test
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6

@@ -1,5 +1,15 @@
 import time
 
+from sqlalchemy.engine import URL
+
+FAKE_PASSWORD = "not-a-real-password"  # only to check it never leaks
+
+
+def db_url(host: str, port: int, password: str = FAKE_PASSWORD) -> str:
+    """A URL built from parts, so no credential-looking string sits in the source."""
+    url = URL.create("postgresql+psycopg", "punto", password, host, port, "punto")
+    return url.render_as_string(hide_password=False)
+
 
 def test_health_ok(make_client, test_db_url):
     with make_client(test_db_url) as c:
@@ -9,18 +19,18 @@ def test_health_ok(make_client, test_db_url):
 
 
 def test_health_db_refused(make_client):
-    with make_client("postgresql+psycopg://punto:s3cret-pw@127.0.0.1:1/punto") as c:
+    with make_client(db_url("127.0.0.1", 1)) as c:
         r = c.get("/health")
     assert r.status_code == 503
     assert r.headers["content-type"].startswith("application/problem+json")
     assert r.json()["code"] == "UNAVAILABLE"
-    assert "s3cret-pw" not in r.text
+    assert FAKE_PASSWORD not in r.text
     assert "127.0.0.1:1" not in r.text
 
 
 def test_health_db_blackholed_is_bounded(make_client):
     t0 = time.monotonic()
-    with make_client("postgresql+psycopg://punto:x@10.255.255.1:5432/punto") as c:
+    with make_client(db_url("10.255.255.1", 5432)) as c:
         r = c.get("/health")
     assert r.status_code == 503
     assert time.monotonic() - t0 < 3.5
@@ -33,13 +43,13 @@ def test_db_error_in_any_route_is_unavailable(make_client, test_db_url):
 
     @client.app.get("/_t/db-down")
     def db_down() -> dict:
-        raise OperationalError("SELECT 1", {}, Exception("password=s3cret-pw"))
+        raise OperationalError("SELECT 1", {}, Exception(f"password={FAKE_PASSWORD}"))
 
     with client as c:
         r = c.get("/_t/db-down")
     assert r.status_code == 503
     assert r.json()["code"] == "UNAVAILABLE"
-    assert "s3cret-pw" not in r.text
+    assert FAKE_PASSWORD not in r.text
 
 
 def test_db_error_is_logged_without_secrets(make_client, test_db_url, caplog):
@@ -49,13 +59,13 @@ def test_db_error_is_logged_without_secrets(make_client, test_db_url, caplog):
 
     @client.app.get("/_t/db-down2")
     def db_down() -> dict:
-        raise OperationalError("SELECT 1", {}, Exception("password=s3cret-pw"))
+        raise OperationalError("SELECT 1", {}, Exception(f"password={FAKE_PASSWORD}"))
 
     with caplog.at_level("WARNING"), client as c:
         c.get("/_t/db-down2")
     messages = [r.getMessage() for r in caplog.records]
     assert any("DB unavailable on /_t/db-down2" in m for m in messages)
-    assert not any("s3cret-pw" in m for m in messages)
+    assert not any(FAKE_PASSWORD in m for m in messages)
 
 
 def test_connections_have_a_statement_timeout(test_db_url):
@@ -97,7 +107,7 @@ def test_health_server_that_never_replies_is_bounded(make_client):
     t.start()
     try:
         t0 = time.monotonic()
-        with make_client(f"postgresql+psycopg://punto:x@127.0.0.1:{port}/punto") as c:
+        with make_client(db_url("127.0.0.1", port)) as c:
             r = c.get("/health")
         elapsed = time.monotonic() - t0
     finally:

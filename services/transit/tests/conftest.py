@@ -8,7 +8,7 @@ from sqlalchemy.engine import make_url
 from transit.main import create_app
 from transit.settings import ENV_FILE, Settings
 
-DEFAULT_TEST_DB = "postgresql+psycopg://punto:punto@127.0.0.1:5432/punto_test"
+DEFAULT_TEST_DB = "postgresql+psycopg://punto@127.0.0.1:5432/punto_test"
 
 
 def _env_file_value(key: str) -> str | None:

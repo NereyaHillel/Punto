@@ -41,17 +41,23 @@ def test_malformed_env_fails_naming_field(monkeypatch):
 
 
 def test_plain_postgresql_url_uses_psycopg(monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", "postgresql://u:pw@localhost:5432/punto")
-    assert Settings(_env_file=None).database_url == "postgresql+psycopg://u:pw@localhost:5432/punto"
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u@localhost:5432/punto")
+    assert Settings(_env_file=None).database_url == "postgresql+psycopg://u@localhost:5432/punto"
 
 
 def test_reads_env_file(tmp_path):
     env = tmp_path / ".env"
-    env.write_text("DATABASE_URL=postgresql://u:pw@db:5432/x\nMAX_OPTIONS=3\n")
+    env.write_text("DATABASE_URL=postgresql://u@db:5432/x\nMAX_OPTIONS=3\n")
     s = Settings(_env_file=env)
-    assert (s.database_url, s.max_options) == ("postgresql+psycopg://u:pw@db:5432/x", 3)
+    assert (s.database_url, s.max_options) == ("postgresql+psycopg://u@db:5432/x", 3)
 
 
 def test_env_file_is_the_service_folder():
     service_dir = Path(__file__).resolve().parents[1]
     assert Path(Settings.model_config["env_file"]) == service_dir / ".env"
+
+
+def test_default_database_url_has_no_password():
+    from sqlalchemy.engine import make_url
+
+    assert make_url(Settings(_env_file=None).database_url).password is None
