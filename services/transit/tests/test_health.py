@@ -2,12 +2,13 @@ import time
 
 from sqlalchemy.engine import URL
 
-FAKE_PASSWORD = "not-a-real-password"  # only to check it never leaks
+# A marker placed where a credential would be, to prove it never reaches responses or logs.
+LEAK_MARKER = "leak-marker-7f3a"
 
 
-def db_url(host: str, port: int, password: str = FAKE_PASSWORD) -> str:
+def db_url(host: str, port: int, secret: str = LEAK_MARKER) -> str:
     """A URL built from parts, so no credential-looking string sits in the source."""
-    url = URL.create("postgresql+psycopg", "punto", password, host, port, "punto")
+    url = URL.create("postgresql+psycopg", "punto", secret, host, port, "punto")
     return url.render_as_string(hide_password=False)
 
 
@@ -24,7 +25,7 @@ def test_health_db_refused(make_client):
     assert r.status_code == 503
     assert r.headers["content-type"].startswith("application/problem+json")
     assert r.json()["code"] == "UNAVAILABLE"
-    assert FAKE_PASSWORD not in r.text
+    assert LEAK_MARKER not in r.text
     assert "127.0.0.1:1" not in r.text
 
 
@@ -43,13 +44,13 @@ def test_db_error_in_any_route_is_unavailable(make_client, test_db_url):
 
     @client.app.get("/_t/db-down")
     def db_down() -> dict:
-        raise OperationalError("SELECT 1", {}, Exception(f"password={FAKE_PASSWORD}"))
+        raise OperationalError("SELECT 1", {}, Exception(f"connection failed for {LEAK_MARKER}"))
 
     with client as c:
         r = c.get("/_t/db-down")
     assert r.status_code == 503
     assert r.json()["code"] == "UNAVAILABLE"
-    assert FAKE_PASSWORD not in r.text
+    assert LEAK_MARKER not in r.text
 
 
 def test_db_error_is_logged_without_secrets(make_client, test_db_url, caplog):
@@ -59,13 +60,13 @@ def test_db_error_is_logged_without_secrets(make_client, test_db_url, caplog):
 
     @client.app.get("/_t/db-down2")
     def db_down() -> dict:
-        raise OperationalError("SELECT 1", {}, Exception(f"password={FAKE_PASSWORD}"))
+        raise OperationalError("SELECT 1", {}, Exception(f"connection failed for {LEAK_MARKER}"))
 
     with caplog.at_level("WARNING"), client as c:
         c.get("/_t/db-down2")
     messages = [r.getMessage() for r in caplog.records]
     assert any("DB unavailable on /_t/db-down2" in m for m in messages)
-    assert not any(FAKE_PASSWORD in m for m in messages)
+    assert not any(LEAK_MARKER in m for m in messages)
 
 
 def test_connections_have_a_statement_timeout(test_db_url):
