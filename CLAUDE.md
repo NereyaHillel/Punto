@@ -1,0 +1,73 @@
+# Punto
+
+A web app for bus riders in Israel. Other apps say when the bus is scheduled; Punto says **whether it will actually come and how much to trust the minutes**: a chat plans the trip, a map confirms it, and each option shows the line's reliability at the rider's stop and a green / orange / red ETA. All data comes from the free Open Bus Stride API.
+
+- **What to build:** [docs/spec.md](docs/spec.md). The spec is the source of truth; if code and spec disagree, raise it, don't silently pick one.
+- **In what order:** [docs/workflow.md](docs/workflow.md). One step = one branch = one PR. Don't start work from a later step.
+
+## Layout
+
+```
+services/
+  transit/      Python (uv). All bus data and rules, REST + MCP server, owns Postgres
+  assistant/    Python (uv). LangGraph chat agent, owns no data
+  web/          Next.js + shadcn/ui + react-leaflet. The only API the browser calls
+contracts/openapi/   OpenAPI files per service, generated, checked in CI
+deploy/              docker-compose (Postgres), systemd units
+.claude/skills/      Project skills, each with evals/
+.github/workflows/   pr.yml (every PR), deploy.yml (merge to main)
+```
+
+The Python services are members of one uv workspace (root `pyproject.toml`), Python 3.14.
+
+## Commands
+
+```bash
+uv sync                                   # install Python deps for all services
+uv run ruff check . && uv run ruff format --check .
+uv run --package transit pytest           # same for --package assistant
+docker compose -f deploy/docker-compose.yml up -d   # Postgres for local dev
+
+cd services/web
+npm ci
+npm run lint && npm run typecheck && npm run build
+npx playwright test
+```
+
+## Rules that are easy to break
+
+**Boundaries**
+- Only `services/transit/.../stride.py` knows Stride's URLs and fields. It returns our own types and owns timeouts and retries. Nothing else imports `httpx` for Stride.
+- `transit` is the data and the rules. `assistant` only calls transit's MCP tools and owns no data (conversation state in memory, 1 h). `web` renders and forwards, it computes nothing.
+- The browser only calls `web`'s `/api/v1/*` route handlers, never `transit` or `assistant` directly.
+- Expanded cards, the map and tracking call `transit` directly, never through the LLM, so they work when the LLM is down.
+
+**APIs**
+- Every REST endpoint starts with `/v1/` (web: `/api/v1/`). A breaking change gets a new `/v2/` path. Not versioned: `/health`, `/mcp`.
+- Paths are nouns, not verbs, in kebab-case: collections are plural (`/v1/trip-plans`, not `/plan`).
+- Write the endpoint's OpenAPI entry in `contracts/openapi/` before the handler, and regenerate it after; CI fails if it is stale.
+- Errors are RFC 9457 `application/problem+json` with a stable `code`: `VALIDATION`, `NOT_FOUND`, `UNAVAILABLE`. Stride/Nominatim timeouts and 5xx become `UNAVAILABLE`.
+
+**Behaviour**
+- Any number in a chat reply must come from a tool result. Otherwise retry once, then use a template sentence.
+- Colour thresholds, walking radius, reliability window, cache age and similar values are settings, not constants in code.
+- Off-topic messages get *"I can help with bus trips"*.
+
+**Tests**
+- Tests never call Stride, Nominatim or a real LLM. Use saved responses in `tests/fixtures/` and the fake LLM.
+- Each feature's tests are listed in spec §9; a step is done when those pass.
+- Real-LLM agent evals (`services/assistant/evals/`) run by hand, not in CI.
+
+**Secrets**
+- LLM key, Langfuse keys, DB password and SSH key live in GitHub Secrets and the EC2 `.env`. Never in git; `.env.example` lists the names only.
+
+## Skills
+
+Use the project skills in `.claude/skills/` when the task matches:
+
+| Skill | Use when |
+|---|---|
+| `add-transit-endpoint` | Adding or changing a transit REST endpoint |
+| `add-mcp-tool` | Adding or changing an MCP tool |
+| `stride-fixture` | A test needs a saved Stride or Nominatim response |
+| `agent-node` | Adding or changing a LangGraph node in `assistant` |
