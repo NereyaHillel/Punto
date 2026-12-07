@@ -23,6 +23,14 @@ class Settings(BaseSettings):
     # Timetable: Ministry of Transport GTFS file, loaded nightly (step 2)
     gtfs_url: str = "https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip"
     gtfs_timeout_s: float = 120
+
+    # Search (step 3)
+    stop_search_min_similarity: float = 0.4
+    nominatim_url: str = "https://nominatim.openstreetmap.org"
+    nominatim_user_agent: str = "Punto/0.1"  # set a contact before launch (Nominatim policy)
+    nominatim_timeout_s: float = 5
+    nominatim_max_wait_s: float = 1
+    nominatim_cache_hours: float = 24
     port: int = 8001
 
     # ETA colour (spec §3)

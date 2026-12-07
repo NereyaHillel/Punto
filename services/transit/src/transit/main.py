@@ -9,9 +9,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
 
-from transit import health
+from transit import api, health
 from transit.db import make_engine
-from transit.problems import install_problem_handlers, problem_response
+from transit.nominatim import NominatimClient
+from transit.problems import install_problem_handlers, install_problem_schema, problem_response
 from transit.settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
@@ -20,9 +21,11 @@ log = logging.getLogger(__name__)
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.engine = make_engine(app.state.settings.database_url)
+    app.state.nominatim = NominatimClient.from_settings(app.state.settings)
     try:
         yield
     finally:
+        await app.state.nominatim.aclose()
         await app.state.engine.dispose()
 
 
@@ -37,8 +40,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Punto transit", version="0.1.0", lifespan=_lifespan)
     app.state.settings = settings
     install_problem_handlers(app)
+    install_problem_schema(app)
     app.add_exception_handler(OperationalError, _on_db_down)
     app.include_router(health.router)
+    app.include_router(api.router)
     return app
 
 

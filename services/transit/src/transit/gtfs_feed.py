@@ -21,6 +21,7 @@ REQUIRED_FILES = ("routes.txt", "stops.txt", "calendar.txt", "trips.txt", "stop_
 BUS_ROUTE_TYPE = "3"  # spec §2: buses only (no trains, light rail, ferries, on-demand)
 
 _TIME = re.compile(r"^(\d{1,2}):([0-5]\d):([0-5]\d)$")
+_CITY = re.compile(r"עיר:\s*(.*?)\s*(?:רציף:|קומה:|$)")
 _WEEKDAYS = ("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
 
 
@@ -77,6 +78,12 @@ def _date(value: str) -> date:
     return date(int(value[:4]), int(value[4:6]), int(value[6:8]))
 
 
+def _city(stop_desc: str) -> str | None:
+    """The city in stop_desc ("רחוב: ... עיר: <city> רציף: ... קומה: ..."), or None."""
+    m = _CITY.search(stop_desc)
+    return (m.group(1).strip() or None) if m else None
+
+
 def _small(value: str) -> int:
     return int(value) if value else 0
 
@@ -120,19 +127,35 @@ class Feed:
 
         return self._read("routes.txt", conv)
 
+    def translations(self) -> dict[str, str]:
+        """Hebrew text -> English, from translations.txt (optional file)."""
+        if "translations.txt" not in self._zip.namelist():
+            return {}
+        return {
+            r["trans_id"]: r["translation"]
+            for r in self._rows("translations.txt")
+            if r["lang"].upper() == "EN" and r["translation"]
+        }
+
     def stops(self) -> Iterator[tuple]:
-        """All stop rows, stations included: buses stop at some station rows (terminals).
-        The loader keeps only stops that kept stop times use."""
+        """All stop rows with a code, stations included (buses stop at some station rows),
+        plus English name and city. The loader keeps only stops that kept stop times use."""
+        english = self.translations()
 
         def conv(r: dict[str, str]) -> tuple | None:
             if not r["stop_code"]:
                 return None  # entrances and nodes have no code; buses never stop there
+            name = r["stop_name"]
+            city = _city(r.get("stop_desc", ""))
             return (
                 int(r["stop_id"]),
                 int(r["stop_code"]),
-                r["stop_name"],
+                name,
                 float(r["stop_lat"]),
                 float(r["stop_lon"]),
+                english.get(name),
+                city,
+                english.get(city) if city else None,
             )
 
         return self._read("stops.txt", conv)

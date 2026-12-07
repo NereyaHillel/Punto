@@ -53,6 +53,8 @@ npx playwright test
 - Paths are nouns, not verbs, in kebab-case: collections are plural (`/v1/trip-plans`, not `/plan`).
 - Write the endpoint's OpenAPI entry in `contracts/openapi/` before the handler, and regenerate it after; CI fails if it is stale.
 - Errors are RFC 9457 `application/problem+json` with a stable `code`: `VALIDATION`, `NOT_FOUND`, `UNAVAILABLE`. Stride/Nominatim timeouts and 5xx become `UNAVAILABLE`.
+- Nominatim (only `transit/.../nominatim.py` knows it) is optional for `/v1/places`: when it is down, slow or rate-limited the endpoint returns the stops with `places_unavailable: true`, not an error. Never call it per keystroke (its usage policy forbids autocomplete).
+- `tests/test_api_conventions.py` enforces `/v1/` paths, lowercase kebab-case segments and problem+json errors for every endpoint.
 
 **Behaviour**
 - Any number in a chat reply must come from a tool result. Otherwise retry once, then use a template sentence.
@@ -73,7 +75,6 @@ Use the project skills in `.claude/skills/` when the task matches:
 
 | Skill | Use when |
 |---|---|
-| `add-transit-endpoint` | Adding or changing a transit REST endpoint |
 | `add-mcp-tool` | Adding or changing an MCP tool |
 | `stride-api` | Writing or debugging code that calls the Stride API, or recording a Stride test fixture |
 | `agent-node` | Adding or changing a LangGraph node in `assistant` |

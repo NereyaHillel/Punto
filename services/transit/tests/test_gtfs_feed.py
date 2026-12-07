@@ -37,7 +37,25 @@ def test_all_stop_rows_read_and_quoted_comma_kept(tmp_path):
     # Unused stops, stations included, are pruned by the loader.
     stops = {s[0]: s for s in Feed(make_feed(tmp_path)).stops()}
     assert 90 in stops
-    assert stops[11] == (11, 21002, "Azrieli, Tel Aviv", 32.0745, 34.792)
+    assert stops[11] == (
+        11,
+        21002,
+        "קניון עזריאלי, תל אביב",
+        32.0745,
+        34.792,
+        "Azrieli Mall, Tel Aviv",
+        "תל אביב יפו",
+        "Tel Aviv Yafo",
+    )
+    assert stops[13][5] is None  # no English name
+    assert stops[13][6:] == ("חיפה", "Haifa")
+    assert stops[90][6:] == (None, None)  # empty stop_desc: no city
+
+
+def test_feed_without_translations(tmp_path):
+    stops = list(Feed(make_feed(tmp_path, drop=("translations.txt",))).stops())
+    assert all(s[5] is None and s[7] is None for s in stops)
+    assert {s[6] for s in stops} >= {"תל אביב יפו", "חיפה"}
 
 
 def test_empty_optional_fields(tmp_path):

@@ -26,7 +26,7 @@ DROP_LOCK_TIMEOUT = "5s"  # never wait on readers of an old schema for longer
 TABLES = ("routes", "stops", "calendar", "trips", "stop_times", "feed")
 COLUMNS = {
     "routes": "line_ref, agency_id, short_name, long_name",
-    "stops": "id, code, name, lat, lon",
+    "stops": "id, code, name, lat, lon, name_en, city_he, city_en",
     "calendar": "service_id, sun, mon, tue, wed, thu, fri, sat, start_date, end_date",
     "trips": "id, line_ref, service_id, headsign, direction_id",
     "stop_times": "trip_id, seq, stop_id, arrival_s, departure_s, pickup_type, drop_off_type",
@@ -34,6 +34,11 @@ COLUMNS = {
 _FEED_COLS = (
     "last_modified, loaded_at, start_date, end_date, n_routes, n_stops, n_trips, n_stop_times"
 )
+
+_FLUSH_GIN_PENDING = """
+    SELECT gin_clean_pending_list(c.oid::regclass)
+    FROM pg_class c JOIN pg_am a ON a.oid = c.relam
+    WHERE a.amname = 'gin' AND c.relnamespace = 'gtfs_new'::regnamespace"""
 
 _PRUNE = (
     # A trip needs a boarding and an alighting stop; one odd trip must not block the load.
@@ -202,6 +207,12 @@ def _build(conn, feed, today, last_modified, previous, allow_shrink) -> FeedInfo
             for sql in _PRUNE:
                 cur.execute(sql)
             start, end = _verify(cur, today, previous, allow_shrink)
+            # Make the new copy query-ready before the swap instead of waiting for
+            # autovacuum: GIN indexes (stop search) hold copied rows in a pending list the
+            # planner avoids (~200 ms vs ~8 ms per search), and fresh tables have no stats.
+            cur.execute(_FLUSH_GIN_PENDING)
+            for t in TABLES:
+                cur.execute(f"ANALYZE gtfs_new.{t}")
             row = cur.execute(
                 f"""INSERT INTO gtfs_new.feed ({_FEED_COLS})
                     SELECT %s, now(), %s, %s,

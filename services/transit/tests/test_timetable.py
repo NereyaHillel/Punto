@@ -41,6 +41,17 @@ def test_load_fixture(timetable_db, tmp_path):
     assert q(timetable_db, "select count(*) from gtfs.stops where id in (15, 16, 90)") == 0
     assert (info.start_date, info.end_date) == (date(2026, 12, 1), date(2027, 1, 31))
     assert current_feed(timetable_db) == info
+    row = (
+        "select name_en, city_he, city_en from gtfs.stops where id = 11",
+        "select name_en, city_he, city_en from gtfs.stops where id = 13",
+    )
+    with psycopg.connect(plain_url(timetable_db)) as conn:
+        assert conn.execute(row[0]).fetchone() == (
+            "Azrieli Mall, Tel Aviv",
+            "תל אביב יפו",
+            "Tel Aviv Yafo",
+        )
+        assert conn.execute(row[1]).fetchone() == (None, "חיפה", "Haifa")
 
 
 def test_bus_stopping_at_a_station_row_keeps_it(timetable_db, tmp_path):
@@ -240,3 +251,29 @@ def test_unused_stop_without_code_is_ignored(timetable_db, tmp_path):
     stops = tiny_text("stops.txt") + "17,,Entrance,,32.07,34.79,2,90,1\n"
     info = load(timetable_db, make_feed(tmp_path, {"stops.txt": stops}), today=TODAY)
     assert info.n_stops == 5
+
+
+def test_load_analyzes_tables(timetable_db, tmp_path):
+    # Fresh tables have no planner statistics: searches and the planner would scan
+    # instead of using indexes until autovacuum gets round to them.
+    load(timetable_db, make_feed(tmp_path), today=TODAY)
+    with psycopg.connect(plain_url(timetable_db)) as conn:
+        rows = conn.execute(
+            "select relname, last_analyze from pg_stat_user_tables where schemaname = 'gtfs'"
+        ).fetchall()
+    assert {name for name, analyzed in rows if analyzed is None} == set()
+    assert {name for name, _ in rows} >= {"routes", "stops", "calendar", "trips", "stop_times"}
+
+
+def test_load_leaves_no_pending_gin_entries(timetable_db, tmp_path):
+    # Rows copied into a GIN index wait in its pending list; the planner then avoids
+    # the index (stop search ~200 ms instead of ~8 ms) until autovacuum cleans it up.
+    load(timetable_db, make_feed(tmp_path), today=TODAY)
+    gin = """select c.oid::regclass::text from pg_class c join pg_am a on a.oid = c.relam
+             where a.amname = 'gin' and c.relnamespace = 'gtfs'::regnamespace"""
+    with psycopg.connect(plain_url(timetable_db), autocommit=True) as conn:
+        indexes = [r[0] for r in conn.execute(gin).fetchall()]
+        assert indexes, "expected the stop-search GIN indexes"
+        for index in indexes:
+            flushed = conn.execute("select gin_clean_pending_list(%s::regclass)", (index,))
+            assert flushed.fetchone()[0] == 0, index

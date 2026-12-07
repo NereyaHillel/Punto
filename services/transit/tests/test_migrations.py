@@ -9,7 +9,12 @@ from transit.models import Base
 
 PUBLIC = {"stop_stats"}
 GTFS = {"routes", "stops", "calendar", "trips", "stop_times", "feed"}
-ALL_VERSIONS = ["001_initial", "002_gtfs_timetable", "003_stop_code_not_unique"]
+ALL_VERSIONS = [
+    "001_initial",
+    "002_gtfs_timetable",
+    "003_stop_code_not_unique",
+    "004_stop_search",
+]
 
 
 def _reset(url: str) -> None:
@@ -72,8 +77,8 @@ def test_upgrade_twice_is_noop(test_db_url):
 
 def test_applies_only_pending_files(test_db_url, mig_dir):
     upgrade(test_db_url, mig_dir)
-    (mig_dir / "004_extra.sql").write_text("CREATE TABLE extra (id int);\n")
-    assert upgrade(test_db_url, mig_dir) == ["004_extra"]
+    (mig_dir / "005_extra.sql").write_text("CREATE TABLE extra (id int);\n")
+    assert upgrade(test_db_url, mig_dir) == ["005_extra"]
     assert "extra" in _tables(test_db_url)
 
 
@@ -87,21 +92,21 @@ def test_edited_applied_migration_is_refused(test_db_url, mig_dir):
 
 def test_failed_migration_rolls_back(test_db_url, mig_dir):
     upgrade(test_db_url, mig_dir)
-    (mig_dir / "004_bad.sql").write_text("CREATE TABLE half_done (id int);\nSELECT 1/0;\n")
-    with pytest.raises(MigrationError, match="004_bad"):
+    (mig_dir / "005_bad.sql").write_text("CREATE TABLE half_done (id int);\nSELECT 1/0;\n")
+    with pytest.raises(MigrationError, match="005_bad"):
         upgrade(test_db_url, mig_dir)
     assert "half_done" not in _tables(test_db_url)
-    assert upgrade(test_db_url, MIGRATIONS_DIR) == []  # 004_bad was not recorded
+    assert upgrade(test_db_url, MIGRATIONS_DIR) == []  # 005_bad was not recorded
 
 
 def test_earlier_files_in_the_same_run_survive_a_later_failure(test_db_url, mig_dir):
-    (mig_dir / "004_good.sql").write_text("CREATE TABLE good (id int);\n")
-    (mig_dir / "005_bad.sql").write_text("SELECT 1/0;\n")
-    with pytest.raises(MigrationError, match="005_bad"):
+    (mig_dir / "005_good.sql").write_text("CREATE TABLE good (id int);\n")
+    (mig_dir / "006_bad.sql").write_text("SELECT 1/0;\n")
+    with pytest.raises(MigrationError, match="006_bad"):
         upgrade(test_db_url, mig_dir)
     assert "good" in _tables(test_db_url)
-    (mig_dir / "005_bad.sql").unlink()
-    assert upgrade(test_db_url, mig_dir) == []  # 001-004 were recorded
+    (mig_dir / "006_bad.sql").unlink()
+    assert upgrade(test_db_url, mig_dir) == []  # 001-005 were recorded
 
 
 def test_models_match_schema(test_db_url):
@@ -112,3 +117,12 @@ def test_models_match_schema(test_db_url):
             lambda i, t=table: {c["name"]: c["nullable"] for c in i.get_columns(t.name, t.schema)},
         )
         assert db_cols == {c.name: c.nullable for c in table.columns}, table.fullname
+
+
+def test_stop_search_schema(test_db_url):
+    upgrade(test_db_url)
+    with psycopg.connect(plain_url(test_db_url)) as conn:
+        assert conn.execute("select 1 from pg_extension where extname = 'pg_trgm'").fetchone()
+    indexes = _inspect(test_db_url, lambda i: i.get_indexes("stops", schema="gtfs"))
+    names = {ix["name"] for ix in indexes}
+    assert {"ix_stops_name_trgm", "ix_stops_name_en_trgm", "ix_stops_lat_lon"} <= names
