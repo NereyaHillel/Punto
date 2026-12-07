@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     walk_detour_factor: float = 1.3
     walk_speed_kmh: float = 5
     max_options: int = 5
+    plan_window_minutes: float = 60  # departures (or arrivals for arrive_by) searched
+    plan_horizon_days: int = 7  # how far ahead a plan may be asked for (user decision)
+    plan_past_minutes: float = 60  # "the 8:00 bus" asked at 8:05 still works
 
     @field_validator("database_url")
     @classmethod

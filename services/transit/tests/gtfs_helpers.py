@@ -2,13 +2,16 @@
 
 The tiny feed: bus routes 101 and 102, train route 900; stops 10-16 plus station
 row 90 (same code as stop 10); trip t3 runs past midnight (24:30:00).
-Step 4's planner tests reuse it.
+
+The planner feed (fixtures/gtfs/planner/, step 4): stops, lines and times with
+known trip-planning answers; see docs/superpowers/plans/2026-12-07-trip-planner.md.
 """
 
 import zipfile
 from pathlib import Path
 
 TINY = Path(__file__).parent / "fixtures" / "gtfs" / "tiny"
+PLANNER = Path(__file__).parent / "fixtures" / "gtfs" / "planner"
 
 
 def make_feed(
@@ -16,12 +19,14 @@ def make_feed(
     replace: dict[str, str] | None = None,
     drop: tuple[str, ...] = (),
     name: str = "feed.zip",
+    source: Path = TINY,
 ) -> Path:
-    """Zip the tiny feed; `replace` swaps whole files' text, `drop` leaves files out."""
+    """Zip a fixture feed (default: tiny); `replace` swaps whole files' text, `drop`
+    leaves files out."""
     replace = replace or {}
     out = tmp_path / name
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for src in sorted(TINY.glob("*.txt")):
+        for src in sorted(source.glob("*.txt")):
             if src.name in drop:
                 continue
             data = replace[src.name].encode() if src.name in replace else src.read_bytes()

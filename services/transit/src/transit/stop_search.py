@@ -48,13 +48,13 @@ def _numbers(value: str, count: int, what: str) -> list[float]:
     return numbers
 
 
-def _in_israel(lat: float, lon: float) -> bool:
+def in_israel(lat: float, lon: float) -> bool:
     return ISRAEL_LAT[0] <= lat <= ISRAEL_LAT[1] and ISRAEL_LON[0] <= lon <= ISRAEL_LON[1]
 
 
 def parse_near(value: str) -> tuple[float, float]:
     lat, lon = _numbers(value, 2, "near (lat,lon)")
-    if not _in_israel(lat, lon):
+    if not in_israel(lat, lon):
         raise Problem("VALIDATION", 422, "near must be inside Israel")
     return lat, lon
 

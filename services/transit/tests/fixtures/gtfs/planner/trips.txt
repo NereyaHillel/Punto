@@ -1,0 +1,14 @@
+route_id,service_id,trip_id,trip_headsign,direction_id,shape_id,wheelchair_accessible
+101,1,L1a,North,0,,1
+101,1,L1b,North,0,,1
+101,1,L1c,North,0,,1
+111,1,L1x,North,0,,1
+102,1,L2a,North,0,,1
+102,1,L2b,North,0,,1
+102,1,L2n,North,0,,1
+102,1,L2r,South,1,,1
+102,2,L2f,North,0,,1
+103,1,L3a,North,0,,1
+104,1,L4a,North,0,,1
+105,1,L5a,North,0,,1
+106,2,L6a,Loop,0,,1
