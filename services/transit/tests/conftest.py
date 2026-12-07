@@ -79,3 +79,31 @@ def timetable_db_env(timetable_db, monkeypatch):
     get_settings.cache_clear()
     yield timetable_db
     get_settings.cache_clear()
+
+
+def _client_with_feed(timetable_db, tmp_path, make_client, replace=None):
+    from datetime import date
+
+    from gtfs_helpers import make_feed
+
+    from transit.timetable import load
+
+    load(timetable_db, make_feed(tmp_path, replace), today=date(2026, 12, 7))
+    return make_client(timetable_db)
+
+
+@pytest.fixture
+def search_client(timetable_db, tmp_path, make_client):
+    """A TestClient on the test DB with the tiny feed loaded."""
+    with _client_with_feed(timetable_db, tmp_path, make_client) as client:
+        yield client
+
+
+@pytest.fixture
+def platforms_client(timetable_db, tmp_path, make_client):
+    """As search_client, but stop 13 shares code 21003 with stop 12 (two platforms)."""
+    from gtfs_helpers import tiny_text
+
+    stops = tiny_text("stops.txt").replace("13,21004,", "13,21003,")
+    with _client_with_feed(timetable_db, tmp_path, make_client, {"stops.txt": stops}) as client:
+        yield client

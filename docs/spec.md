@@ -82,7 +82,7 @@ flowchart LR
 | **assistant** | The chat agent: understands the request, asks when unclear, calls transit's tools, explains. Streams text plus **UI events** (`confirm_places`, `options`) that `web` renders as the map card and the option cards | `POST /v1/chat` (server-sent events) | conversation state in memory (1 h) |
 | **transit** | All bus data: schedule, planning, reliability, live positions, ETA and colour. The **only service that talks to Stride**. Runs the **Stride MCP server** for the assistant and outside AI clients | REST (below) + `/mcp` | Postgres |
 
-**transit REST:** `/v1/stops?q=`, `/v1/stops/in?bbox=`, `/v1/places?q=`, `POST /v1/trip-plans`, `/v1/reliability?line=&stop=`, `/v1/stops/{id}/arrivals`, `/v1/trips/{id}/tracking`.
+**transit REST:** `/v1/stops?q=` (name in Hebrew or English, or sign code; optional `near=lat,lon`), `/v1/stops?bbox=` (stops in a map view), `/v1/places?q=` (stops + named places and addresses), `POST /v1/trip-plans`, `/v1/reliability?line=&stop=`, `/v1/stops/{id}/arrivals`, `/v1/trips/{id}/tracking`.
 
 **API versioning:** every REST endpoint starts with `/v1/` (web: `/api/v1/`). A breaking change gets a new `/v2/` path; the old one keeps working until its callers move. Not versioned: `/health` (fixed for deploy checks) and `/mcp` (MCP versions itself).
 
@@ -133,7 +133,7 @@ All tables belong to `transit`. `assistant` keeps conversation state in memory o
 
 | Data | Tables (key fields) |
 |---|---|
-| Schedule (loaded nightly at 05:30 from the Ministry of Transport GTFS file; buses only; replaced atomically) | schema `gtfs`: `routes` (line_ref, agency_id, short_name, long_name), `stops` (id, code, name, lat, lon; `code` is the public stop id, shared by a station's platforms), `calendar` (service_id, weekdays, start/end date), `trips` (id, line_ref, service_id, headsign, direction_id), `stop_times` (trip_id, seq, stop_id, arrival_s, departure_s, pickup/drop-off type; times are seconds since the service day's midnight and may exceed 24 h; index `(stop_id, departure_s)`), `feed` (last load) |
+| Schedule (loaded nightly at 05:30 from the Ministry of Transport GTFS file; buses only; replaced atomically) | schema `gtfs`: `routes` (line_ref, agency_id, short_name, long_name), `stops` (id, code, name, name_en, city_he, city_en, lat, lon; `code` is the public stop id, shared by a station's platforms; trigram indexes on both names), `calendar` (service_id, weekdays, start/end date), `trips` (id, line_ref, service_id, headsign, direction_id), `stop_times` (trip_id, seq, stop_id, arrival_s, departure_s, pickup/drop-off type; times are seconds since the service day's midnight and may exceed 24 h; index `(stop_id, departure_s)`), `feed` (last load) |
 | Reliability | `stop_stats` (line_ref, stop_id, hour, day_type, on_time_pct, median_delay, p90_delay, n_buses, computed_at). Results only; a row older than 1 day is recomputed |
 
 ## 7. Cloud architecture (AWS)

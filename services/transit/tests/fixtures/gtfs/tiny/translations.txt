@@ -1,0 +1,10 @@
+trans_id,lang,translation
+מרכז,EN,Central
+"קניון עזריאלי, תל אביב",EN,"Azrieli Mall, Tel Aviv"
+שער צפון,EN,North Gate
+לא בשימוש,en,Unused
+רכבת בלבד,EN,Train Only
+תל אביב יפו,EN,Tel Aviv Yafo
+חיפה,EN,Haifa
+חיפה,AR,حيفا
+מרכז,HE,מרכז

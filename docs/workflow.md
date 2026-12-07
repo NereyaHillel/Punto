@@ -82,12 +82,12 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 
 ## Step 3: Stops and places search
 
-**Goal:** turn rider text and map views into stops and addresses.
+**Goal:** turn rider text and map views into stops and places. Design: [2026-12-07-stop-search-design.md](superpowers/specs/2026-12-07-stop-search-design.md).
 
-- `GET /v1/stops?q=`, `GET /v1/stops/in?bbox=`, `GET /v1/places?q=` (stops + Nominatim addresses, Nominatim mocked in tests).
-- Ambiguous text returns several matches (the *"Azrieli Tel Aviv or Jerusalem?"* case).
+- `GET /v1/stops?q=` (Hebrew or English, typo-tolerant with `pg_trgm`, or a sign code; optional `near`), `GET /v1/stops?bbox=` (map view), `GET /v1/places?q=` (stops + Nominatim named places and addresses; Nominatim down → stops only). One result per stop code, with both names and cities.
+- Ambiguous text returns several matches with their cities (the *"Azrieli Tel Aviv or Jerusalem?"* case).
 
-**Done when:** `TestClient` tests per endpoint, happy path + `VALIDATION` + `NOT_FOUND`.
+**Done when:** `TestClient` tests per endpoint, happy path + `VALIDATION`; a search with no match returns an empty list (not `NOT_FOUND`).
 
 ## Step 4: Trip planner
 
@@ -183,6 +183,7 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 **Goal:** merge to `main` deploys.
 
 - EC2 + Elastic IP; systemd units for `web`, `assistant`, `transit`; PostgreSQL installed with apt; only `web`'s port open.
+- The `punto` database must use a UTF-8 locale (`C.UTF-8` or `*.UTF-8`, needed for Hebrew search) and be owned by the app role (it creates the `pg_trgm` extension). Set `NOMINATIM_USER_AGENT` with a contact address.
 - `.env` on the EC2 from `.env.example`; secrets in GitHub Secrets.
 - Turn on `deploy.yml` for pushes to `main`.
 

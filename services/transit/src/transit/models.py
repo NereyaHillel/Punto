@@ -62,6 +62,9 @@ class GtfsStop(Base):
     name: Mapped[str] = mapped_column(Text)
     lat: Mapped[float] = mapped_column(Float)
     lon: Mapped[float] = mapped_column(Float)
+    name_en: Mapped[str | None] = mapped_column(Text)
+    city_he: Mapped[str | None] = mapped_column(Text)
+    city_en: Mapped[str | None] = mapped_column(Text)
 
 
 class GtfsCalendar(Base):
