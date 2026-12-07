@@ -31,6 +31,7 @@ uv run --package transit pytest           # same for --package assistant
 uv run --package transit python -m transit.migrate         # apply DB migrations
 uv run --package transit transit                           # serve transit on :8001
 uv run --package transit python -m transit.openapi contracts/openapi/transit.json   # regenerate contract
+uv run --package transit python -m transit.load_timetable  # download + load the bus timetable (~3 min)
 
 cd services/web
 npm ci
@@ -42,6 +43,7 @@ npx playwright test
 
 **Boundaries**
 - Only `services/transit/.../stride.py` knows Stride's URLs and fields. It returns our own types and owns timeouts and retries. Nothing else imports `httpx` for Stride.
+- Only `services/transit/.../gtfs_feed.py` knows the Ministry of Transport GTFS URL and file format. Outside the `gtfs` schema a stop is identified by its sign `code` (not unique: a station's platforms share it), never by GTFS `stop_id`.
 - `transit` is the data and the rules. `assistant` only calls transit's MCP tools and owns no data (conversation state in memory, 1 h). `web` renders and forwards, it computes nothing.
 - The browser only calls `web`'s `/api/v1/*` route handlers, never `transit` or `assistant` directly.
 - Expanded cards, the map and tracking call `transit` directly, never through the LLM, so they work when the LLM is down.

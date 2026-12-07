@@ -19,6 +19,10 @@ class Settings(BaseSettings):
 
     # No credentials in code: the real URL comes from DATABASE_URL / services/transit/.env.
     database_url: str = "postgresql+psycopg://punto@127.0.0.1:5432/punto"
+
+    # Timetable: Ministry of Transport GTFS file, loaded nightly (step 2)
+    gtfs_url: str = "https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip"
+    gtfs_timeout_s: float = 120
     port: int = 8001
 
     # ETA colour (spec §3)

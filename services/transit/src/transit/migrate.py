@@ -17,6 +17,9 @@ from sqlalchemy.engine import make_url
 from transit.settings import get_settings
 
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
+# Shared with the timetable loader: a migration must not run while a load is
+# building gtfs_new (it would change the old gtfs schema, which the swap then drops).
+SCHEMA_LOCK_KEY = 7203001
 
 _CREATE_LEDGER = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -48,6 +51,7 @@ def upgrade(url: str | None = None, migrations_dir: Path = MIGRATIONS_DIR) -> li
     # on its own (without it, they are savepoints inside one outer transaction and
     # a later failure would roll back files that already succeeded).
     with psycopg.connect(plain_url(url or get_settings().database_url), autocommit=True) as conn:
+        conn.execute("SELECT pg_advisory_lock(%s)", (SCHEMA_LOCK_KEY,))  # waits for a load
         conn.execute(_CREATE_LEDGER)
         done = dict(conn.execute("SELECT version, checksum FROM schema_migrations").fetchall())
         for path in files:

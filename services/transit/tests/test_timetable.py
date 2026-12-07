@@ -1,0 +1,242 @@
+import threading
+from datetime import date
+
+import psycopg
+import pytest
+from gtfs_helpers import make_feed, tiny_text
+
+from transit.gtfs_feed import FeedError
+from transit.migrate import plain_url
+from transit.timetable import LOAD_LOCK_KEY, LoadError, current_feed, load
+
+TODAY = date(2026, 12, 7)
+
+
+def q(url: str, sql: str):
+    with psycopg.connect(plain_url(url)) as conn:
+        row = conn.execute(sql).fetchone()
+    return row[0] if row else None
+
+
+def schemas(url: str) -> set[str]:
+    with psycopg.connect(plain_url(url)) as conn:
+        return {r[0] for r in conn.execute("select nspname from pg_namespace")}
+
+
+def counts(url: str) -> tuple[int, int, int, int]:
+    return tuple(
+        q(url, f"select count(*) from gtfs.{t}") for t in ("routes", "trips", "stop_times", "stops")
+    )
+
+
+TINY_COUNTS = (2, 3, 7, 5)
+
+
+def test_load_fixture(timetable_db, tmp_path):
+    info = load(timetable_db, make_feed(tmp_path), today=TODAY)
+    assert (info.n_routes, info.n_trips, info.n_stop_times, info.n_stops) == TINY_COUNTS
+    assert counts(timetable_db) == TINY_COUNTS
+    sql = "select departure_s from gtfs.stop_times where trip_id='t3' and stop_id=14"
+    assert q(timetable_db, sql) == 88200
+    assert q(timetable_db, "select count(*) from gtfs.stops where id in (15, 16, 90)") == 0
+    assert (info.start_date, info.end_date) == (date(2026, 12, 1), date(2027, 1, 31))
+    assert current_feed(timetable_db) == info
+
+
+def test_bus_stopping_at_a_station_row_keeps_it(timetable_db, tmp_path):
+    # Real feed: bus terminals are station rows (location_type 1) that buses stop at.
+    st = tiny_text("stop_times.txt").replace("t2,09:20:00,09:20:00,12,", "t2,09:20:00,09:20:00,90,")
+    load(timetable_db, make_feed(tmp_path, {"stop_times.txt": st}), today=TODAY)
+    assert q(timetable_db, "select code from gtfs.stops where id = 90") == 21001
+
+
+def test_no_feed_yet(timetable_db):
+    assert current_feed(timetable_db) is None
+
+
+def test_reload_replaces(timetable_db, tmp_path):
+    first = load(timetable_db, make_feed(tmp_path, name="a.zip"), today=TODAY)
+    trips = tiny_text("trips.txt").replace("102,1,t3,Night,1,,1\r\n", "")
+    second = load(
+        timetable_db, make_feed(tmp_path, {"trips.txt": trips}, name="b.zip"), today=TODAY
+    )
+    assert second.n_trips == 2
+    assert second.n_routes == 1  # route 102 has no trips left
+    assert current_feed(timetable_db).loaded_at > first.loaded_at
+    assert "gtfs_old" not in schemas(timetable_db)
+
+
+def _assert_old_kept(url: str) -> None:
+    assert counts(url) == TINY_COUNTS
+    assert not {"gtfs_new", "gtfs_old"} & schemas(url)
+
+
+def test_unknown_stop_keeps_old(timetable_db, tmp_path):
+    load(timetable_db, make_feed(tmp_path, name="a.zip"), today=TODAY)
+    st = tiny_text("stop_times.txt") + "t1,08:30:00,08:30:00,999,4,0,0,1200\n"
+    with pytest.raises(LoadError, match="stop"):
+        load(timetable_db, make_feed(tmp_path, {"stop_times.txt": st}, name="b.zip"), today=TODAY)
+    _assert_old_kept(timetable_db)
+
+
+def test_unknown_service_keeps_old(timetable_db, tmp_path):
+    load(timetable_db, make_feed(tmp_path, name="a.zip"), today=TODAY)
+    cal = tiny_text("calendar.txt").replace("2,0,0,0,0,0,1,1,20261201,20270131\n", "")
+    with pytest.raises(LoadError, match="service"):
+        load(timetable_db, make_feed(tmp_path, {"calendar.txt": cal}, name="b.zip"), today=TODAY)
+    _assert_old_kept(timetable_db)
+
+
+def test_platforms_sharing_a_code_load(timetable_db, tmp_path):
+    # Real feed: a central station's platforms are separate stops with one sign code.
+    stops = tiny_text("stops.txt").replace("13,21004,", "13,21002,")
+    load(timetable_db, make_feed(tmp_path, {"stops.txt": stops}), today=TODAY)
+    assert q(timetable_db, "select count(*) from gtfs.stops where code = 21002") == 2
+
+
+def test_missing_file_keeps_old(timetable_db, tmp_path):
+    load(timetable_db, make_feed(tmp_path, name="a.zip"), today=TODAY)
+    with pytest.raises(FeedError):
+        load(timetable_db, make_feed(tmp_path, drop=("stop_times.txt",), name="b.zip"), today=TODAY)
+    _assert_old_kept(timetable_db)
+
+
+def test_not_covering_today(timetable_db, tmp_path):
+    with pytest.raises(LoadError, match="today"):
+        load(timetable_db, make_feed(tmp_path), today=date(2027, 3, 1))
+    assert counts(timetable_db) == (0, 0, 0, 0)
+
+
+def test_short_trips_dropped(timetable_db, tmp_path):
+    st = tiny_text("stop_times.txt").replace("t2,09:20:00,09:20:00,12,2,,0,900\n", "")
+    info = load(timetable_db, make_feed(tmp_path, {"stop_times.txt": st}), today=TODAY)
+    assert info.n_trips == 2
+    assert q(timetable_db, "select count(*) from gtfs.stop_times where trip_id = 't2'") == 0
+
+
+def test_shrink_guard(timetable_db, tmp_path):
+    load(timetable_db, make_feed(tmp_path, name="a.zip"), today=TODAY)
+    with psycopg.connect(plain_url(timetable_db)) as conn:
+        conn.execute("update gtfs.feed set n_routes = 10")
+    with pytest.raises(LoadError, match="shrink"):
+        load(timetable_db, make_feed(tmp_path, name="b.zip"), today=TODAY)
+    assert load(timetable_db, make_feed(tmp_path, name="c.zip"), today=TODAY, allow_shrink=True)
+
+
+def test_concurrent_load_fails_fast(timetable_db, tmp_path):
+    with psycopg.connect(plain_url(timetable_db), autocommit=True) as other:
+        other.execute("select pg_advisory_lock(%s)", (LOAD_LOCK_KEY,))
+        with pytest.raises(LoadError, match="another"):
+            load(timetable_db, make_feed(tmp_path), today=TODAY)
+    assert counts(timetable_db) == (0, 0, 0, 0)
+
+
+def test_readers_never_blocked_or_partial(timetable_db, tmp_path):
+    load(timetable_db, make_feed(tmp_path, name="a.zip"), today=TODAY)
+    trips = tiny_text("trips.txt").replace("102,1,t3,Night,1,,1\r\n", "")
+    feed_b = make_feed(tmp_path, {"trips.txt": trips}, name="b.zip")
+    errors: list[BaseException] = []
+
+    def reload() -> None:
+        try:
+            for _ in range(5):
+                load(timetable_db, feed_b, today=TODAY)
+        except BaseException as exc:
+            errors.append(exc)
+
+    seen: set[int] = set()
+    t = threading.Thread(target=reload)
+    with psycopg.connect(plain_url(timetable_db), autocommit=True) as reader:
+        reader.execute("set statement_timeout = '1s'")
+        t.start()
+        while t.is_alive() or not seen:
+            seen.add(reader.execute("select count(*) from gtfs.stop_times").fetchone()[0])
+        t.join()
+    assert not errors
+    assert seen <= {7, 5}  # old (7) or new (5) stop times, never empty or partial
+    assert 5 in seen  # the reloads did swap in while the reader was reading
+
+
+INDEX_NAMES = """
+    select c.relname as tbl, i.relname as idx from pg_index x
+    join pg_class i on i.oid = x.indexrelid join pg_class c on c.oid = x.indrelid
+    join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'gtfs'
+    union all
+    select 'constraint', conname from pg_constraint
+    where connamespace = 'gtfs'::regnamespace order by 1, 2"""
+
+
+def test_load_keeps_migration_index_names(timetable_db, tmp_path):
+    # Later migrations refer to these names; a swapped-in copy must keep them.
+    with psycopg.connect(plain_url(timetable_db)) as conn:
+        before = conn.execute(INDEX_NAMES).fetchall()
+    load(timetable_db, make_feed(tmp_path), today=TODAY)
+    with psycopg.connect(plain_url(timetable_db)) as conn:
+        after = conn.execute(INDEX_NAMES).fetchall()
+    assert after == before
+    assert ("stops", "pk_stops") in after
+
+
+def _load_in_thread(url, feed, **kw):
+    result: dict = {}
+
+    def run() -> None:
+        try:
+            result["info"] = load(url, feed, today=TODAY, **kw)
+        except BaseException as exc:
+            result["error"] = exc
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t, result
+
+
+def test_open_reader_transaction_does_not_hang_the_load(timetable_db, tmp_path):
+    # A reader idle in a transaction keeps a lock on the old tables: the swap still
+    # happens, the old schema's drop gives up after its lock timeout, and the load succeeds.
+    load(timetable_db, make_feed(tmp_path, name="a.zip"), today=TODAY)
+    trips = tiny_text("trips.txt").replace("102,1,t3,Night,1,,1\r\n", "")
+    with psycopg.connect(plain_url(timetable_db)) as reader:
+        reader.execute("select count(*) from gtfs.stop_times").fetchone()  # txn stays open
+        t, result = _load_in_thread(
+            timetable_db, make_feed(tmp_path, {"trips.txt": trips}, name="b.zip")
+        )
+        t.join(timeout=20)
+        assert not t.is_alive(), "load hung behind an open reader transaction"
+        reader.rollback()
+    assert "error" not in result, result.get("error")
+    assert result["info"].n_trips == 2
+    assert q(timetable_db, "select count(*) from gtfs.trips") == 2
+
+
+def test_migration_waits_for_a_running_load(timetable_db):
+    from transit.migrate import upgrade
+
+    with psycopg.connect(plain_url(timetable_db), autocommit=True) as loader:
+        loader.execute("select pg_advisory_lock(%s)", (LOAD_LOCK_KEY,))  # a load is running
+        done = threading.Event()
+        t = threading.Thread(target=lambda: (upgrade(timetable_db), done.set()), daemon=True)
+        t.start()
+        assert not done.wait(1.5), "migration ran while a timetable load was in progress"
+        loader.execute("select pg_advisory_unlock(%s)", (LOAD_LOCK_KEY,))
+        assert done.wait(10)
+
+
+def test_two_indexes_on_one_column_keep_their_names(timetable_db, tmp_path):
+    with psycopg.connect(plain_url(timetable_db), autocommit=True) as conn:
+        conn.execute("create index ix_stops_name on gtfs.stops (name)")
+        conn.execute("create index ix_stops_name_prefix on gtfs.stops (name text_pattern_ops)")
+    try:
+        load(timetable_db, make_feed(tmp_path), today=TODAY)
+        with psycopg.connect(plain_url(timetable_db)) as conn:
+            names = {r[1] for r in conn.execute(INDEX_NAMES).fetchall()}
+        assert {"ix_stops_name", "ix_stops_name_prefix"} <= names
+    finally:
+        with psycopg.connect(plain_url(timetable_db), autocommit=True) as conn:
+            conn.execute("drop index if exists gtfs.ix_stops_name, gtfs.ix_stops_name_prefix")
+
+
+def test_unused_stop_without_code_is_ignored(timetable_db, tmp_path):
+    stops = tiny_text("stops.txt") + "17,,Entrance,,32.07,34.79,2,90,1\n"
+    info = load(timetable_db, make_feed(tmp_path, {"stops.txt": stops}), today=TODAY)
+    assert info.n_stops == 5
