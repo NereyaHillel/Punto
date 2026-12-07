@@ -7,21 +7,29 @@ from sqlalchemy import create_engine, inspect
 from transit.migrate import MIGRATIONS_DIR, MigrationError, plain_url, upgrade
 from transit.models import Base
 
-TABLES = {"stops", "routes", "trips", "stop_times", "stop_stats"}
+PUBLIC = {"stop_stats"}
+GTFS = {"routes", "stops", "calendar", "trips", "stop_times", "feed"}
+ALL_VERSIONS = ["001_initial", "002_gtfs_timetable", "003_stop_code_not_unique"]
 
 
 def _reset(url: str) -> None:
     with psycopg.connect(plain_url(url), autocommit=True) as conn:
+        for schema in ("gtfs", "gtfs_new", "gtfs_old"):
+            conn.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
         conn.execute("DROP SCHEMA public CASCADE")
         conn.execute("CREATE SCHEMA public")
 
 
-def _tables(url: str) -> set[str]:
+def _inspect(url: str, fn):
     engine = create_engine(url)
     try:
-        return set(inspect(engine).get_table_names())
+        return fn(inspect(engine))
     finally:
         engine.dispose()
+
+
+def _tables(url: str, schema: str | None = None) -> set[str]:
+    return _inspect(url, lambda i: set(i.get_table_names(schema=schema)))
 
 
 @pytest.fixture(autouse=True)
@@ -40,26 +48,32 @@ def mig_dir(tmp_path):
     return d
 
 
-def test_upgrade_creates_schema(test_db_url):
+def test_upgrade_creates_public_tables(test_db_url):
     upgrade(test_db_url)
-    assert _tables(test_db_url) >= TABLES
-    engine = create_engine(test_db_url)
-    try:
-        indexes = {i["name"]: i["column_names"] for i in inspect(engine).get_indexes("stop_times")}
-    finally:
-        engine.dispose()
-    assert indexes["ix_stop_times_stop_id_scheduled_time"] == ["stop_id", "scheduled_time"]
+    assert _tables(test_db_url) >= PUBLIC
+    assert not {"stops", "routes", "trips", "stop_times"} & _tables(test_db_url)
+
+
+def test_upgrade_creates_gtfs_schema(test_db_url):
+    upgrade(test_db_url)
+    assert _tables(test_db_url, "gtfs") == GTFS
+    indexes = _inspect(test_db_url, lambda i: i.get_indexes("stop_times", schema="gtfs"))
+    assert ["stop_id", "departure_s"] in [ix["column_names"] for ix in indexes]
+    stop_indexes = _inspect(test_db_url, lambda i: i.get_indexes("stops", schema="gtfs"))
+    assert ["code"] in [ix["column_names"] for ix in stop_indexes]  # indexed, not unique
+    uniques = _inspect(test_db_url, lambda i: i.get_unique_constraints("stops", schema="gtfs"))
+    assert ["code"] not in [u["column_names"] for u in uniques]
 
 
 def test_upgrade_twice_is_noop(test_db_url):
-    assert upgrade(test_db_url) == ["001_initial"]
+    assert upgrade(test_db_url) == ALL_VERSIONS
     assert upgrade(test_db_url) == []
 
 
 def test_applies_only_pending_files(test_db_url, mig_dir):
     upgrade(test_db_url, mig_dir)
-    (mig_dir / "002_extra.sql").write_text("CREATE TABLE extra (id int);\n")
-    assert upgrade(test_db_url, mig_dir) == ["002_extra"]
+    (mig_dir / "004_extra.sql").write_text("CREATE TABLE extra (id int);\n")
+    assert upgrade(test_db_url, mig_dir) == ["004_extra"]
     assert "extra" in _tables(test_db_url)
 
 
@@ -73,31 +87,28 @@ def test_edited_applied_migration_is_refused(test_db_url, mig_dir):
 
 def test_failed_migration_rolls_back(test_db_url, mig_dir):
     upgrade(test_db_url, mig_dir)
-    (mig_dir / "002_bad.sql").write_text("CREATE TABLE half_done (id int);\nSELECT 1/0;\n")
-    with pytest.raises(MigrationError, match="002_bad"):
+    (mig_dir / "004_bad.sql").write_text("CREATE TABLE half_done (id int);\nSELECT 1/0;\n")
+    with pytest.raises(MigrationError, match="004_bad"):
         upgrade(test_db_url, mig_dir)
     assert "half_done" not in _tables(test_db_url)
-    assert upgrade(test_db_url, MIGRATIONS_DIR) == []  # 002_bad was not recorded
+    assert upgrade(test_db_url, MIGRATIONS_DIR) == []  # 004_bad was not recorded
+
+
+def test_earlier_files_in_the_same_run_survive_a_later_failure(test_db_url, mig_dir):
+    (mig_dir / "004_good.sql").write_text("CREATE TABLE good (id int);\n")
+    (mig_dir / "005_bad.sql").write_text("SELECT 1/0;\n")
+    with pytest.raises(MigrationError, match="005_bad"):
+        upgrade(test_db_url, mig_dir)
+    assert "good" in _tables(test_db_url)
+    (mig_dir / "005_bad.sql").unlink()
+    assert upgrade(test_db_url, mig_dir) == []  # 001-004 were recorded
 
 
 def test_models_match_schema(test_db_url):
     upgrade(test_db_url)
-    engine = create_engine(test_db_url)
-    try:
-        insp = inspect(engine)
-        for table in Base.metadata.sorted_tables:
-            db_cols = {c["name"]: c["nullable"] for c in insp.get_columns(table.name)}
-            model_cols = {c.name: c.nullable for c in table.columns}
-            assert db_cols == model_cols, table.name
-    finally:
-        engine.dispose()
-
-
-def test_earlier_files_in_the_same_run_survive_a_later_failure(test_db_url, mig_dir):
-    (mig_dir / "002_good.sql").write_text("CREATE TABLE good (id int);\n")
-    (mig_dir / "003_bad.sql").write_text("SELECT 1/0;\n")
-    with pytest.raises(MigrationError, match="003_bad"):
-        upgrade(test_db_url, mig_dir)
-    assert "good" in _tables(test_db_url)
-    (mig_dir / "003_bad.sql").unlink()
-    assert upgrade(test_db_url, mig_dir) == []  # 001 and 002 were recorded
+    for table in Base.metadata.sorted_tables:
+        db_cols = _inspect(
+            test_db_url,
+            lambda i, t=table: {c["name"]: c["nullable"] for c in i.get_columns(t.name, t.schema)},
+        )
+        assert db_cols == {c.name: c.nullable for c in table.columns}, table.fullname

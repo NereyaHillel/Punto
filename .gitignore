@@ -32,3 +32,6 @@ node_modules/
 next-env.d.ts
 
 Docs/workflow.md
+
+# Ministry of Transport GTFS download (157 MB, re-downloaded nightly)
+/israel-public-transportation.zip

@@ -6,7 +6,7 @@ How we build Punto from [spec.md](spec.md), one step at a time. Each step is **o
 
 - **Data before AI before UI.** `transit` owns the data and the rules, `assistant` only calls transit's tools, `web` only renders. Building in that order means every step tests against something real that already exists.
 - **Each step is a vertical slice that runs on its own:** code, tests (from spec §9), the OpenAPI contract in `contracts/openapi/`, and `/health` still passes.
-- **Stride is mocked from day 1.** Every test uses saved Stride/Nominatim responses (`tests/fixtures/`). Live Stride is only touched by the nightly download and by hand.
+- **Stride is mocked from day 1.** Every test uses saved Stride/Nominatim responses (`tests/fixtures/`). Live Stride is only touched by the running service and by hand; the nightly timetable comes from the Ministry of Transport file.
 - **Versioned, contract-first APIs.** Every REST endpoint starts with `/v1/` (web: `/api/v1/`); `/health` and `/mcp` are not versioned. An endpoint's OpenAPI entry is written and committed before the handler, so `web` and `assistant` can be built against it in parallel.
 
 ## Overview
@@ -15,11 +15,11 @@ How we build Punto from [spec.md](spec.md), one step at a time. Each step is **o
 |---|---|---|---|---|
 | 0 | Foundations: layout, CLAUDE.md, skills + evals, CI | repo | §8 | none |
 | 1 | transit skeleton: app, settings, errors, Postgres, health | transit | §4, §6 | 0 |
-| 2 | Stride adapter + nightly schedule download | transit | §1, §4, §6 | 1 |
+| 2 | Nightly timetable load (Ministry of Transport GTFS) | transit | §1, §6 | 1 |
 | 3 | Stops and places search | transit | FR1, FR2 | 2 |
 | 4 | Trip planner | transit | FR3 | 2 |
 | 5 | Live buses: matching, ETA, colour | transit | FR4 | 4 |
-| 6 | Reliability | transit | FR4 | 2 |
+| 6 | Reliability | transit | FR4 | 5 |
 | 7 | Trip tracking | transit | FR6 | 5 |
 | 8 | MCP server (5 tools) | transit | FR7 | 3–7 |
 | 9 | assistant: graph, chat stream, UI events | assistant | FR1–FR3 | 8 |
@@ -71,15 +71,14 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 
 **Done when:** `/health` is 200 with the DB up and `UNAVAILABLE` with it down; tests for the error format.
 
-## Step 2: Stride adapter + nightly schedule
+## Step 2: Nightly timetable load (Ministry of Transport GTFS)
 
-**Goal:** all Stride access lives in `transit/stride.py`, and the schedule tables fill from it.
+**Goal:** the bus timetable for the next 30 days is in Postgres, replaced atomically every night. Design: [2026-12-07-timetable-load-design.md](superpowers/specs/2026-12-07-timetable-load-design.md).
 
-- `stride.py`: the only code that knows Stride URLs and fields. Returns our own types; owns timeout and retries; maps failures to `UNAVAILABLE`.
-- Nightly job: download GTFS stops / routes / trips / stop_times into Postgres (idempotent, replaces the day's data).
-- Queries follow the `stride-api` skill recipes; fixtures recorded with it.
+- `gtfs_feed.py` downloads the Ministry file only when it changed and reads it streaming; `timetable.py` loads buses only into schema `gtfs_new` and swaps it in; `python -m transit.load_timetable` runs it (nightly at 05:30 from step 14).
+- Changed from the original plan (2026-12-07): the timetable comes from the Ministry file, not Stride (Stride has only today and needs ~300 requests a night). Stride code moves to step 5.
 
-**Done when:** tests on saved responses (happy path, timeout, 500 → `UNAVAILABLE`); the loader fills a test DB from a fixture.
+**Done when:** loader tests pass on the hand-made fixture; the real file loads (measured: 3 min, 1.8 GB, 13.1 M stop times).
 
 ## Step 3: Stops and places search
 
@@ -100,6 +99,8 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 **Done when:** the tiny hand-made schedule tests from §9 pass: direct, arrive by, no route, no service (night, Shabbat), each `sort`, bad `sort` → `VALIDATION`.
 
 ## Step 5: Live buses: matching, ETA, colour
+
+- First Stride code: the base client in `stride.py` (HTTP, timeouts, retries, failures → `UNAVAILABLE`), following the `stride-api` skill.
 
 **Goal:** `GET /v1/stops/{id}/arrivals?line=` gives minutes to the next bus, coloured.
 

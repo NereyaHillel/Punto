@@ -1,23 +1,25 @@
-"""transit's tables (spec §6). All times are timestamptz in UTC; delays in seconds.
+"""transit's tables, mirroring the SQL migrations (test_models_match_schema checks it).
 
-Stops are keyed by the stop code on the sign: Stride's own stop ids change
-every day (see the stride-api skill).
+The bus timetable lives in schema `gtfs` (loaded nightly from the Ministry of
+Transport GTFS file, migration 002). Inside `gtfs`, stops join on the GTFS
+`stop_id`; everywhere else a stop is identified by its sign `code`.
+Timetable times are seconds since the service day's midnight (local), and can
+exceed 86400 for trips after midnight. `gtfs.feed` (one bookkeeping row, no key)
+is used only by the loader and has no model.
 """
 
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
     Float,
-    ForeignKey,
-    Index,
     Integer,
     MetaData,
     SmallInteger,
     Text,
-    UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -30,61 +32,90 @@ NAMING = {
 }
 
 DAY_TYPES = ("sun_thu", "fri", "sat")
+GTFS_SCHEMA = {"schema": "gtfs"}  # __table_args__ for the timetable tables
 
 
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING)
 
 
-class Stop(Base):
-    __tablename__ = "stops"
+def _key(type_=Integer):
+    return mapped_column(type_, primary_key=True, autoincrement=False)
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+
+class GtfsRoute(Base):
+    __tablename__ = "routes"
+    __table_args__ = GTFS_SCHEMA
+
+    line_ref: Mapped[int] = _key()
+    agency_id: Mapped[int] = mapped_column(Integer)
+    short_name: Mapped[str] = mapped_column(Text)
+    long_name: Mapped[str] = mapped_column(Text)
+
+
+class GtfsStop(Base):
+    __tablename__ = "stops"
+    __table_args__ = GTFS_SCHEMA
+
+    id: Mapped[int] = _key()
+    code: Mapped[int] = mapped_column(Integer, index=True)  # shared by a station's platforms
     name: Mapped[str] = mapped_column(Text)
     lat: Mapped[float] = mapped_column(Float)
     lon: Mapped[float] = mapped_column(Float)
 
 
-class Route(Base):
-    __tablename__ = "routes"
+class GtfsCalendar(Base):
+    __tablename__ = "calendar"
+    __table_args__ = GTFS_SCHEMA
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    line_ref: Mapped[int] = mapped_column(Integer, unique=True)
-    short_name: Mapped[str] = mapped_column(Text)
+    service_id: Mapped[int] = _key()
+    sun: Mapped[bool] = mapped_column(Boolean)
+    mon: Mapped[bool] = mapped_column(Boolean)
+    tue: Mapped[bool] = mapped_column(Boolean)
+    wed: Mapped[bool] = mapped_column(Boolean)
+    thu: Mapped[bool] = mapped_column(Boolean)
+    fri: Mapped[bool] = mapped_column(Boolean)
+    sat: Mapped[bool] = mapped_column(Boolean)
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
 
 
-class Trip(Base):
+class GtfsTrip(Base):
     __tablename__ = "trips"
-    __table_args__ = (UniqueConstraint("route_id", "start_time"),)
+    __table_args__ = GTFS_SCHEMA
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    route_id: Mapped[int] = mapped_column(ForeignKey("routes.id"))
-    service_date: Mapped[date] = mapped_column(Date)
-    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    id: Mapped[str] = _key(Text)
+    line_ref: Mapped[int] = mapped_column(Integer, index=True)
+    service_id: Mapped[int] = mapped_column(Integer)
+    headsign: Mapped[str] = mapped_column(Text)
+    direction_id: Mapped[int | None] = mapped_column(SmallInteger)
 
 
-class StopTime(Base):
+class GtfsStopTime(Base):
     __tablename__ = "stop_times"
-    __table_args__ = (Index(None, "stop_id", "scheduled_time"),)
+    __table_args__ = GTFS_SCHEMA
 
-    trip_id: Mapped[int] = mapped_column(
-        ForeignKey("trips.id", ondelete="CASCADE"), primary_key=True
-    )
-    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
-    stop_id: Mapped[int] = mapped_column(ForeignKey("stops.id"))
-    scheduled_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    trip_id: Mapped[str] = _key(Text)
+    seq: Mapped[int] = _key()
+    stop_id: Mapped[int] = mapped_column(Integer)
+    arrival_s: Mapped[int] = mapped_column(Integer)
+    departure_s: Mapped[int] = mapped_column(Integer)
+    pickup_type: Mapped[int] = mapped_column(SmallInteger)
+    drop_off_type: Mapped[int] = mapped_column(SmallInteger)
 
 
 class StopStat(Base):
+    """Reliability results (step 6). `stop_id` holds the stop's sign code."""
+
     __tablename__ = "stop_stats"
     __table_args__ = (
         CheckConstraint(f"day_type IN {DAY_TYPES!r}", name="day_type"),
         CheckConstraint("hour BETWEEN 0 AND 23", name="hour"),
     )
 
-    line_ref: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
-    stop_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
-    hour: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    line_ref: Mapped[int] = _key()
+    stop_id: Mapped[int] = _key()
+    hour: Mapped[int] = _key(SmallInteger)
     day_type: Mapped[str] = mapped_column(Text, primary_key=True)
     on_time_pct: Mapped[float | None] = mapped_column(Float)
     median_delay_s: Mapped[int | None] = mapped_column(Integer)

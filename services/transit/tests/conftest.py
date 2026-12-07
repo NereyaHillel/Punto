@@ -50,3 +50,32 @@ def make_client() -> Callable[[str], TestClient]:
         return TestClient(app, raise_server_exceptions=False)
 
     return _make
+
+
+@pytest.fixture
+def timetable_db(test_db_url):
+    """The test DB, migrated, with an empty timetable and no leftover load schemas."""
+    import psycopg
+
+    from transit.migrate import plain_url, upgrade
+
+    upgrade(test_db_url)
+    with psycopg.connect(plain_url(test_db_url), autocommit=True) as conn:
+        conn.execute("DROP SCHEMA IF EXISTS gtfs_new CASCADE")
+        conn.execute("DROP SCHEMA IF EXISTS gtfs_old CASCADE")
+        conn.execute(
+            "TRUNCATE gtfs.routes, gtfs.stops, gtfs.calendar, gtfs.trips,"
+            " gtfs.stop_times, gtfs.feed"
+        )
+    return test_db_url
+
+
+@pytest.fixture
+def timetable_db_env(timetable_db, monkeypatch):
+    """timetable_db, also set as DATABASE_URL for code that reads settings."""
+    from transit.settings import get_settings
+
+    monkeypatch.setenv("DATABASE_URL", timetable_db)
+    get_settings.cache_clear()
+    yield timetable_db
+    get_settings.cache_clear()

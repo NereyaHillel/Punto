@@ -7,7 +7,7 @@
 - **Product:** public transit apps (trip planning, live bus position, arrival times), used by tens of millions of riders.
 - **Users:** daily bus riders in Israel.
 - **Pain:** buses run late or never show up. Apps show minutes with the same confidence whether they come from live GPS or only from the timetable, and never say how reliable a line usually is.
-- **Data:** schedule (GTFS), live bus GPS and ride history, all from the free **Open Bus Stride API**.
+- **Data:** the bus schedule (GTFS) from the **Ministry of Transport**'s public timetable file, downloaded nightly; live bus GPS and ride history from the free **Open Bus Stride API**.
 
 ## 2. The solution
 
@@ -133,7 +133,7 @@ All tables belong to `transit`. `assistant` keeps conversation state in memory o
 
 | Data | Tables (key fields) |
 |---|---|
-| Schedule (downloaded from Stride nightly) | `stops` (id, name, lat, lon), `routes` (id, line_ref, short_name), `trips` (id, route_id, service days), `stop_times` (trip_id, stop_id, seq, scheduled_time; index `(stop_id, scheduled_time)`) |
+| Schedule (loaded nightly at 05:30 from the Ministry of Transport GTFS file; buses only; replaced atomically) | schema `gtfs`: `routes` (line_ref, agency_id, short_name, long_name), `stops` (id, code, name, lat, lon; `code` is the public stop id, shared by a station's platforms), `calendar` (service_id, weekdays, start/end date), `trips` (id, line_ref, service_id, headsign, direction_id), `stop_times` (trip_id, seq, stop_id, arrival_s, departure_s, pickup/drop-off type; times are seconds since the service day's midnight and may exceed 24 h; index `(stop_id, departure_s)`), `feed` (last load) |
 | Reliability | `stop_stats` (line_ref, stop_id, hour, day_type, on_time_pct, median_delay, p90_delay, n_buses, computed_at). Results only; a row older than 1 day is recomputed |
 
 ## 7. Cloud architecture (AWS)
