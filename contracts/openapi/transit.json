@@ -1,6 +1,90 @@
 {
   "components": {
     "schemas": {
+      "CallOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "name_he": {
+            "title": "Name He",
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          },
+          "walk_m": {
+            "title": "Walk M",
+            "type": "integer"
+          },
+          "walk_min": {
+            "title": "Walk Min",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "name_he",
+          "name_en",
+          "lat",
+          "lon",
+          "time",
+          "walk_m",
+          "walk_min"
+        ],
+        "title": "CallOut",
+        "type": "object"
+      },
+      "LineOut": {
+        "properties": {
+          "agency_id": {
+            "title": "Agency Id",
+            "type": "integer"
+          },
+          "headsign": {
+            "title": "Headsign",
+            "type": "string"
+          },
+          "line_ref": {
+            "title": "Line Ref",
+            "type": "integer"
+          },
+          "short_name": {
+            "title": "Short Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "short_name",
+          "line_ref",
+          "agency_id",
+          "headsign"
+        ],
+        "title": "LineOut",
+        "type": "object"
+      },
       "NamedPlaceOut": {
         "properties": {
           "category": {
@@ -33,6 +117,52 @@
           "lon"
         ],
         "title": "NamedPlaceOut",
+        "type": "object"
+      },
+      "OptionOut": {
+        "properties": {
+          "alight": {
+            "$ref": "#/components/schemas/CallOut"
+          },
+          "arrive_at": {
+            "format": "date-time",
+            "title": "Arrive At",
+            "type": "string"
+          },
+          "board": {
+            "$ref": "#/components/schemas/CallOut"
+          },
+          "leave_at": {
+            "format": "date-time",
+            "title": "Leave At",
+            "type": "string"
+          },
+          "line": {
+            "$ref": "#/components/schemas/LineOut"
+          },
+          "total_min": {
+            "title": "Total Min",
+            "type": "integer"
+          },
+          "trip": {
+            "$ref": "#/components/schemas/TripOut"
+          },
+          "walk_m": {
+            "title": "Walk M",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "line",
+          "trip",
+          "board",
+          "alight",
+          "leave_at",
+          "arrive_at",
+          "total_min",
+          "walk_m"
+        ],
+        "title": "OptionOut",
         "type": "object"
       },
       "PlacesOut": {
@@ -68,6 +198,25 @@
           "places_unavailable"
         ],
         "title": "PlacesOut",
+        "type": "object"
+      },
+      "PointIn": {
+        "additionalProperties": false,
+        "properties": {
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "title": "PointIn",
         "type": "object"
       },
       "Problem": {
@@ -141,6 +290,13 @@
         ],
         "title": "ProblemBody",
         "type": "object"
+      },
+      "Sort": {
+        "enum": [
+          "fastest",
+          "least_walking"
+        ],
+        "type": "string"
       },
       "StopOut": {
         "properties": {
@@ -305,6 +461,152 @@
           "items"
         ],
         "title": "StopsOut",
+        "type": "object"
+      },
+      "TimeType": {
+        "enum": [
+          "depart_at",
+          "arrive_by"
+        ],
+        "type": "string"
+      },
+      "TripOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "service_date": {
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "service_date"
+        ],
+        "title": "TripOut",
+        "type": "object"
+      },
+      "TripPlanIn": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "$ref": "#/components/schemas/PointIn"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/PointIn"
+          },
+          "sort": {
+            "$ref": "#/components/schemas/Sort",
+            "default": "fastest"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 8601; without an offset = Asia/Jerusalem local time. Default: now",
+            "title": "Time"
+          },
+          "time_type": {
+            "$ref": "#/components/schemas/TimeType",
+            "default": "depart_at"
+          },
+          "walk_radius_m": {
+            "anyOf": [
+              {
+                "maximum": 1500.0,
+                "minimum": 100.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Straight-line radius for stops at each end; default 500",
+            "title": "Walk Radius M"
+          }
+        },
+        "required": [
+          "origin",
+          "destination"
+        ],
+        "title": "TripPlanIn",
+        "type": "object"
+      },
+      "TripPlanOut": {
+        "properties": {
+          "empty_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_stops_near_origin",
+                  "no_stops_near_destination",
+                  "walk_faster",
+                  "no_service",
+                  "no_route"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Reason"
+          },
+          "next_departure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OptionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "walk_direct": {
+            "$ref": "#/components/schemas/WalkOut"
+          }
+        },
+        "required": [
+          "options",
+          "walk_direct",
+          "empty_reason",
+          "next_departure"
+        ],
+        "title": "TripPlanOut",
+        "type": "object"
+      },
+      "WalkOut": {
+        "properties": {
+          "walk_m": {
+            "title": "Walk M",
+            "type": "integer"
+          },
+          "walk_min": {
+            "title": "Walk Min",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "walk_m",
+          "walk_min"
+        ],
+        "title": "WalkOut",
         "type": "object"
       }
     }
@@ -518,6 +820,55 @@
           }
         },
         "summary": "Get Stops"
+      }
+    },
+    "/v1/trip-plans": {
+      "post": {
+        "description": "Up to 5 direct bus options, one per line, for leaving at or arriving by `time`.\nEmpty `options` come with `empty_reason` (and `next_departure` for `no_service`).",
+        "operationId": "create_trip_plan_v1_trip_plans_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TripPlanIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripPlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request (code VALIDATION)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database unavailable (code UNAVAILABLE)"
+          }
+        },
+        "summary": "Create Trip Plan"
       }
     }
   }

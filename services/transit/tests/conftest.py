@@ -107,3 +107,36 @@ def platforms_client(timetable_db, tmp_path, make_client):
     stops = tiny_text("stops.txt").replace("13,21004,", "13,21003,")
     with _client_with_feed(timetable_db, tmp_path, make_client, {"stops.txt": stops}) as client:
         yield client
+
+
+PLANNER_TODAY = (2026, 12, 7)  # a Monday
+
+
+@pytest.fixture
+def planner_db(timetable_db, tmp_path):
+    """timetable_db with the planner feed (fixtures/gtfs/planner/) loaded."""
+    from datetime import date
+
+    from gtfs_helpers import PLANNER, make_feed
+
+    from transit.timetable import load
+
+    load(timetable_db, make_feed(tmp_path, source=PLANNER), today=date(*PLANNER_TODAY))
+    return timetable_db
+
+
+PLANNER_NOW = (2026, 12, 7, 7, 30)  # Monday 07:30 local
+
+
+@pytest.fixture
+def planner_client(planner_db, make_client):
+    """A TestClient on the planner feed with the clock fixed at PLANNER_NOW."""
+    from datetime import datetime
+
+    from transit.api import get_now
+    from transit.trip_candidates import TZ
+
+    now = datetime(*PLANNER_NOW, tzinfo=TZ)
+    with make_client(planner_db) as client:
+        client.app.dependency_overrides[get_now] = lambda: now
+        yield client

@@ -3,22 +3,26 @@
 import asyncio
 import logging
 from dataclasses import asdict
+from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from transit.db import get_engine
 from transit.nominatim import NamedPlace, NominatimUnavailable
+from transit.planner import Option, PlanRequest, Sort, plan_trip
 from transit.problems import PROBLEM_RESPONSES, Problem
 from transit.stop_search import (
+    in_israel,
     is_stop_code,
     parse_bbox,
     parse_near,
     search_stops,
     stops_in_bbox,
 )
+from transit.trip_candidates import TZ, Point, TimeType
 
 log = logging.getLogger(__name__)
 
@@ -162,3 +166,168 @@ async def get_places(
     items: list[StopPlaceOut | NamedPlaceOut] = [StopPlaceOut(**asdict(s)) for s in stops]
     items += [NamedPlaceOut(**asdict(p)) for p in named or []]
     return PlacesOut(items=items, places_unavailable=named is None)
+
+
+# --- POST /v1/trip-plans (step 4) ---------------------------------------------------
+
+WALK_RADIUS_M = (100, 1500)
+
+
+def get_now() -> datetime:
+    """The current local time; a dependency so tests can fix the clock."""
+    return datetime.now(TZ)
+
+
+class PointIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    lat: float
+    lon: float
+
+
+class TripPlanIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    origin: PointIn
+    destination: PointIn
+    time: AwareDatetime | NaiveDatetime | None = Field(
+        None, description="ISO 8601; without an offset = Asia/Jerusalem local time. Default: now"
+    )
+    time_type: TimeType = "depart_at"
+    sort: Sort = "fastest"
+    walk_radius_m: int | None = Field(
+        None,
+        ge=WALK_RADIUS_M[0],
+        le=WALK_RADIUS_M[1],
+        description="Straight-line radius for stops at each end; default 500",
+    )
+
+
+class LineOut(BaseModel):
+    short_name: str
+    line_ref: int
+    agency_id: int
+    headsign: str
+
+
+class TripOut(BaseModel):
+    id: str
+    service_date: date
+
+
+class CallOut(BaseModel):
+    code: int
+    name_he: str
+    name_en: str | None
+    lat: float
+    lon: float
+    time: datetime
+    walk_m: int
+    walk_min: int
+
+
+class OptionOut(BaseModel):
+    line: LineOut
+    trip: TripOut
+    board: CallOut
+    alight: CallOut
+    leave_at: datetime
+    arrive_at: datetime
+    total_min: int
+    walk_m: int
+
+
+class WalkOut(BaseModel):
+    walk_m: int
+    walk_min: int
+
+
+class TripPlanOut(BaseModel):
+    options: list[OptionOut]
+    walk_direct: WalkOut
+    empty_reason: (
+        Literal[
+            "no_stops_near_origin",
+            "no_stops_near_destination",
+            "walk_faster",
+            "no_service",
+            "no_route",
+        ]
+        | None
+    )
+    next_departure: OptionOut | None
+
+
+def _point(p: PointIn, what: str) -> Point:
+    if not in_israel(p.lat, p.lon):
+        raise Problem("VALIDATION", 422, f"{what} must be inside Israel")
+    return Point(p.lat, p.lon)
+
+
+def _plan_time(raw: datetime | None, now: datetime, past_min: float, horizon_days: int):
+    t = now if raw is None else raw if raw.tzinfo else raw.replace(tzinfo=TZ)
+    earliest, latest = now - timedelta(minutes=past_min), now + timedelta(days=horizon_days)
+    if not earliest <= t <= latest:
+        raise Problem(
+            "VALIDATION",
+            422,
+            f"time must be between {earliest.isoformat(timespec='minutes')}"
+            f" and {latest.isoformat(timespec='minutes')}",
+        )
+    return t.astimezone(TZ)
+
+
+def _call_out(call) -> CallOut:
+    s = call.stop
+    return CallOut(
+        code=s.code,
+        name_he=s.name_he,
+        name_en=s.name_en,
+        lat=s.lat,
+        lon=s.lon,
+        time=call.time,
+        walk_m=call.walk.walk_m,
+        walk_min=call.walk.walk_min,
+    )
+
+
+def _option_out(o: Option) -> OptionOut:
+    c = o.candidate
+    return OptionOut(
+        line=LineOut(
+            short_name=c.short_name, line_ref=c.line_ref, agency_id=c.agency_id, headsign=c.headsign
+        ),
+        trip=TripOut(id=c.trip_id, service_date=c.service_date),
+        board=_call_out(o.board),
+        alight=_call_out(o.alight),
+        leave_at=o.leave_at,
+        arrive_at=o.arrive_at,
+        total_min=o.total_min,
+        walk_m=o.walk_m,
+    )
+
+
+@router.post("/trip-plans", response_model=TripPlanOut)
+async def create_trip_plan(
+    body: TripPlanIn,
+    request: Request,
+    engine: Annotated[AsyncEngine, Depends(get_engine)],
+    now: Annotated[datetime, Depends(get_now)],
+) -> TripPlanOut:
+    """Up to 5 direct bus options, one per line, for leaving at or arriving by `time`.
+    Empty `options` come with `empty_reason` (and `next_departure` for `no_service`)."""
+    settings = request.app.state.settings
+    req = PlanRequest(
+        origin=_point(body.origin, "origin"),
+        destination=_point(body.destination, "destination"),
+        time=_plan_time(body.time, now, settings.plan_past_minutes, settings.plan_horizon_days),
+        time_type=body.time_type,
+        sort=body.sort,
+        walk_radius_m=body.walk_radius_m or int(settings.stop_radius_m),
+    )
+    plan = await plan_trip(engine, req, settings=settings, now=now)
+    nxt = plan.next_departure
+    return TripPlanOut(
+        options=[_option_out(o) for o in plan.options],
+        walk_direct=WalkOut(walk_m=plan.walk_direct.walk_m, walk_min=plan.walk_direct.walk_min),
+        empty_reason=plan.empty_reason,
+        next_departure=_option_out(nxt) if nxt else None,
+    )

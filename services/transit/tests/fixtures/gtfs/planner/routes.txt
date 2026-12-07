@@ -1,0 +1,8 @@
+route_id,agency_id,route_short_name,route_long_name,route_desc,route_type,route_color
+101,3,1,A1-B2,101-1-0,3,
+111,3,1,A1-B2 alternative,111-1-#,3,
+102,3,2,B1-A2,102-1-0,3,
+103,3,3,B1-C,103-1-0,3,
+104,3,4,Far-A2,104-1-0,3,
+105,3,5,X-Y,105-1-0,3,
+106,3,6,Loop B1-A2-A1,106-1-0,3,
