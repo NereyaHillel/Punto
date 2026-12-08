@@ -27,7 +27,26 @@ def server(fail: Exception | None = None) -> MCPServer:
     async def plan_trip(origin: dict, destination: dict, sort: str = "fastest") -> Echo:
         return Echo(got={"origin": origin, "sort": sort})
 
+    @mcp.tool()
+    async def next_buses(stop_code: int, line_ref: int) -> Echo:
+        return Echo(got={"stop_code": stop_code, "line_ref": line_ref})
+
+    @mcp.tool()
+    async def stop_reliability(line_ref: int, stop_code: int, at: str) -> Echo:
+        return Echo(got={"line_ref": line_ref, "stop_code": stop_code, "at": at})
+
     return mcp
+
+
+async def test_explain_calls():
+    transit = McpTransit(server(), timeout_s=5)
+    assert (await transit.next_buses(21426, 2444))["got"] == {"stop_code": 21426, "line_ref": 2444}
+    got = await transit.stop_reliability(2444, 21426, "2026-12-08T14:12:00+02:00")
+    assert got["got"] == {
+        "line_ref": 2444,
+        "stop_code": 21426,
+        "at": "2026-12-08T14:12:00+02:00",
+    }
 
 
 async def test_returns_the_structured_answer():

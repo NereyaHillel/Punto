@@ -75,6 +75,9 @@
             "title": "Buses",
             "type": "array"
           },
+          "colour_rule": {
+            "$ref": "#/components/schemas/ColourRuleOut"
+          },
           "line": {
             "$ref": "#/components/schemas/ArrivalLineOut"
           },
@@ -86,6 +89,13 @@
             "title": "Live",
             "type": "string"
           },
+          "passed": {
+            "items": {
+              "$ref": "#/components/schemas/PassedBusOut"
+            },
+            "title": "Passed",
+            "type": "array"
+          },
           "stop": {
             "$ref": "#/components/schemas/ArrivalStopOut"
           }
@@ -95,7 +105,9 @@
           "line",
           "live",
           "as_of",
-          "buses"
+          "colour_rule",
+          "buses",
+          "passed"
         ],
         "title": "ArrivalsOut",
         "type": "object"
@@ -232,6 +244,30 @@
           "red"
         ],
         "type": "string"
+      },
+      "ColourRuleOut": {
+        "description": "The thresholds behind `colour`: green needs GPS no older than `gps_fresh_min` and\n`on_time_pct` of at least `on_time_pct_green`; red means no GPS within `gps_stale_min`.",
+        "properties": {
+          "gps_fresh_min": {
+            "title": "Gps Fresh Min",
+            "type": "number"
+          },
+          "gps_stale_min": {
+            "title": "Gps Stale Min",
+            "type": "number"
+          },
+          "on_time_pct_green": {
+            "title": "On Time Pct Green",
+            "type": "number"
+          }
+        },
+        "required": [
+          "gps_fresh_min",
+          "gps_stale_min",
+          "on_time_pct_green"
+        ],
+        "title": "ColourRuleOut",
+        "type": "object"
       },
       "HourOut": {
         "properties": {
@@ -434,6 +470,41 @@
           "walk_m"
         ],
         "title": "OptionOut",
+        "type": "object"
+      },
+      "PassedBusOut": {
+        "description": "A bus that has left this stop (`seen_past`), or by its delay should have: its\nlast GPS was still before the stop, so say \"may have passed\", not \"passed\".",
+        "properties": {
+          "delay_min": {
+            "title": "Delay Min",
+            "type": "integer"
+          },
+          "expected_at": {
+            "format": "date-time",
+            "title": "Expected At",
+            "type": "string"
+          },
+          "scheduled_at": {
+            "format": "date-time",
+            "title": "Scheduled At",
+            "type": "string"
+          },
+          "seen_past": {
+            "title": "Seen Past",
+            "type": "boolean"
+          },
+          "trip": {
+            "$ref": "#/components/schemas/TripOut"
+          }
+        },
+        "required": [
+          "trip",
+          "scheduled_at",
+          "expected_at",
+          "delay_min",
+          "seen_past"
+        ],
+        "title": "PassedBusOut",
         "type": "object"
       },
       "PlacesOut": {
@@ -646,6 +717,10 @@
                 "type": "null"
               }
             ]
+          },
+          "window_days": {
+            "title": "Window Days",
+            "type": "integer"
           }
         },
         "required": [
@@ -655,6 +730,7 @@
           "retry_after_s",
           "computed_at",
           "window",
+          "window_days",
           "selected",
           "hours"
         ],

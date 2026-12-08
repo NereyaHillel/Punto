@@ -18,7 +18,13 @@ CONFIRM = ConfirmPlaces(
 
 
 def option(line: str, leave: str) -> dict:
-    return {"line": {"short_name": line}, "leave_at": f"2026-12-08T{leave}:00+02:00"}
+    at = f"2026-12-08T{leave}:00+02:00"
+    return {
+        "line": {"short_name": line, "line_ref": 1},
+        "trip": {"id": f"T{line}", "service_date": "2026-12-08"},
+        "board": {"code": 1, "name_he": "תחנה", "name_en": None, "time": at},
+        "leave_at": at,
+    }
 
 
 def planned(*options, empty_reason=None, next_departure=None, walk_min=40) -> dict:

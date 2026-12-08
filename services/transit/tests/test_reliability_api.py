@@ -29,6 +29,7 @@ def test_calculating_then_ready(reliability_client):
         "retry_after_s": 10,
         "computed_at": None,
         "window": None,
+        "window_days": 30,
         "selected": None,
         "hours": [],
     }

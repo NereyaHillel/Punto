@@ -20,11 +20,22 @@ def said(**fields) -> Understanding:
 
 
 class FakeModel:
-    def __init__(self, *answers) -> None:
+    def __init__(self, *answers, explanations=()) -> None:
         self.answers = list(answers)
         self.calls: list[dict] = []
+        self.explanations = list(explanations)
+        self.explain_calls: list[dict] = []
 
-    async def understand(self, message, *, now, asked, trip):
+    async def explain(self, question, facts, *, lang, problem=None, trace=None):
+        self.explain_calls.append(
+            {"question": question, "facts": facts, "lang": lang, "problem": problem}
+        )
+        answer = self.explanations.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def understand(self, message, *, now, asked, trip, trace=None):
         self.calls.append({"message": message, "now": now, "asked": asked, "trip": trip})
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
@@ -44,6 +55,7 @@ class FakeTransit:
     def __init__(self, places=None, plan=None) -> None:
         self.places = places if places is not None else {}
         self.plan = plan
+        self.arrivals = self.reliability = None
         self.refuse_near = False
         self.calls: list[tuple] = []
 
@@ -62,6 +74,16 @@ class FakeTransit:
             raise self.plan
         return self.plan
 
+    async def next_buses(self, stop_code, line_ref):
+        self.calls.append(("next_buses", stop_code, line_ref))
+        if isinstance(self.arrivals, Exception):
+            raise self.arrivals
+        return self.arrivals
+
+    async def stop_reliability(self, line_ref, stop_code, at):
+        self.calls.append(("stop_reliability", line_ref, stop_code, at))
+        return self.reliability
+
     def named(self, name: str) -> list[tuple]:
         return [c for c in self.calls if c[0] == name]
 
@@ -75,7 +97,7 @@ class Chat:
         self.location = location
         self.conversation = ConversationStore(ttl_s=3600, cap=5).create()
 
-    async def say(self, message="…", action=None):
+    async def say(self, message="…", action=None, selected=None):
         if isinstance(action, ConfirmPlaces) and action.confirmation == LATEST:
             shown = self.conversation.confirmation or "none"
             action = action.model_copy(update={"confirmation": shown})
@@ -85,6 +107,7 @@ class Chat:
             message=None if action else message,
             action=action,
             location=self.location,
+            selected=selected,
             model=self.model,
             transit=self.transit,
             settings=self.settings,

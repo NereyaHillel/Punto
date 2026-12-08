@@ -29,6 +29,20 @@ class Trip:
 
 
 @dataclass
+class ShownOption:
+    """A bus option the rider was shown, so it can be asked about."""
+
+    line: str  # the number on the bus
+    line_ref: int
+    stop_code: int
+    stop_he: str
+    stop_en: str | None
+    trip_id: str
+    service_date: str  # a trip id runs again every day
+    board_time: str  # local ISO, from the option
+
+
+@dataclass
 class Conversation:
     id: str
     lang: str = "he"
@@ -36,6 +50,7 @@ class Conversation:
     trip: Trip = field(default_factory=Trip)
     confirmation: str | None = None  # id of the map the rider may confirm now
     refused_gps: tuple[float, float] | None = None  # transit can't plan from here
+    shown: list[ShownOption] = field(default_factory=list)  # the options on screen
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one turn at a time
 
 

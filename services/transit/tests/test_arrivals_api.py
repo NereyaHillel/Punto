@@ -50,6 +50,8 @@ def test_live_bus(arrivals_client, stride):
         "line": {"line_ref": 106, "short_name": "6", "headsign": "Loop"},
         "live": "ok",
         "as_of": "2026-12-11T09:25:00+02:00",
+        "colour_rule": {"gps_fresh_min": 15, "gps_stale_min": 25, "on_time_pct_green": 70},
+        "passed": [],
         "buses": [
             {
                 "trip": {"id": "L6a", "service_date": "2026-12-11"},
@@ -92,7 +94,13 @@ def test_no_positions_is_ok_but_red(arrivals_client, stride):
 def test_passed_bus_skipped(arrivals_client, stride):
     # Between A1 and FAR: it has left the rider's stop.
     stride.respond(200, json=[ride("09:41", lat=32.0018, lon=34.8037)])
-    assert get(arrivals_client, at(11, "09:42"))["buses"] == []
+    body = get(arrivals_client, at(11, "09:42"))
+    assert body["buses"] == []
+    [gone] = body["passed"]  # said, so a rider isn't left waiting for it
+    assert gone["trip"] == {"id": "L6a", "service_date": "2026-12-11"}
+    assert gone["scheduled_at"] == "2026-12-11T09:40:00+02:00"
+    assert gone["delay_min"] is not None
+    assert gone["seen_past"] is True  # its GPS is beyond the stop
 
 
 def test_late_bus_still_shown(arrivals_client, stride):
@@ -231,7 +239,11 @@ def test_early_bus_whose_eta_has_passed_is_not_listed(arrivals_client, stride):
     # Halfway from A2 to A1 (due there 09:30) already at 09:25: 5 min early, so it was
     # due at the rider's stop at 09:35.
     stride.respond(200, json=[ride("09:25", lat=HALFWAY_A2_A1)])
-    assert get(arrivals_client, at(11, "09:40"))["buses"] == []
+    body = get(arrivals_client, at(11, "09:40"))
+    assert body["buses"] == []
+    [gone] = body["passed"]
+    assert (gone["expected_at"][11:16], gone["delay_min"]) == ("09:35", -5)
+    assert gone["seen_past"] is False  # only the estimate says so: it was seen before it
 
 
 def test_ride_of_a_trip_outside_the_window_is_ignored(arrivals_client, stride):
@@ -241,3 +253,16 @@ def test_ride_of_a_trip_outside_the_window_is_ignored(arrivals_client, stride):
     stride.respond(200, json=[night])
     body = get(arrivals_client, at(7, "08:00"), code=30002, line=102)
     assert times(body) == [("L2a", "08:05"), ("L2b", "08:35")]
+
+
+def test_colour_rule_follows_the_settings(arrivals_client, stride):
+    state = arrivals_client.app.state
+    state.settings = state.settings.model_copy(update={"on_time_pct_green": 80})
+    assert get(arrivals_client, at(11, "09:25"))["colour_rule"]["on_time_pct_green"] == 80
+
+
+def test_a_late_bus_still_at_the_first_stop_has_not_passed(arrivals_client, stride):
+    # Boarding at the first stop (B1): the bus is parked there past its 09:00 departure.
+    stride.respond(200, json=[ride("09:02", lat=31.9991)])
+    body = get(arrivals_client, at(11, "09:03"), code=30002)
+    assert body["passed"] == []

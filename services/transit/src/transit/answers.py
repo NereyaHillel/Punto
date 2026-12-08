@@ -298,12 +298,34 @@ class BusOut(BaseModel):
     colour: Colour
 
 
+class PassedBusOut(BaseModel):
+    """A bus that has left this stop (`seen_past`), or by its delay should have: its
+    last GPS was still before the stop, so say "may have passed", not "passed"."""
+
+    trip: TripOut
+    scheduled_at: datetime
+    expected_at: datetime
+    delay_min: int
+    seen_past: bool
+
+
+class ColourRuleOut(BaseModel):
+    """The thresholds behind `colour`: green needs GPS no older than `gps_fresh_min` and
+    `on_time_pct` of at least `on_time_pct_green`; red means no GPS within `gps_stale_min`."""
+
+    gps_fresh_min: float
+    gps_stale_min: float
+    on_time_pct_green: float
+
+
 class ArrivalsOut(BaseModel):
     stop: ArrivalStopOut
     line: ArrivalLineOut
     live: Literal["ok", "unavailable"]
     as_of: datetime
+    colour_rule: ColourRuleOut
     buses: list[BusOut]
+    passed: list[PassedBusOut]
 
 
 async def arrivals_answer(
@@ -323,12 +345,27 @@ async def arrivals_answer(
         ),
         live=found.live,
         as_of=now,
+        colour_rule=ColourRuleOut(
+            gps_fresh_min=settings.gps_fresh_minutes,
+            gps_stale_min=settings.gps_stale_minutes,
+            on_time_pct_green=settings.on_time_pct_green,
+        ),
         buses=[
             BusOut(
                 trip=TripOut(id=b.trip_id, service_date=b.service_date),
                 **{k: v for k, v in asdict(b).items() if k not in ("trip_id", "service_date")},
             )
             for b in found.buses
+        ],
+        passed=[
+            PassedBusOut(
+                trip=TripOut(id=b.trip_id, service_date=b.service_date),
+                scheduled_at=b.scheduled_at,
+                expected_at=b.expected_at,
+                delay_min=b.delay_min,
+                seen_past=b.seen_past,
+            )
+            for b in found.passed
         ],
     )
 
@@ -367,6 +404,7 @@ class ReliabilityOut(BaseModel):
     retry_after_s: int | None
     computed_at: datetime | None
     window: WindowOut | None
+    window_days: int  # how many days of history the figures cover
     selected: SelectedOut | None
     hours: list[HourOut]
 
@@ -397,6 +435,7 @@ async def reliability_answer(
         retry_after_s=settings.reliability_poll_seconds if report.status == "calculating" else None,
         computed_at=None,
         window=None,
+        window_days=settings.reliability_window_days,
         selected=None,
         hours=[],
     )

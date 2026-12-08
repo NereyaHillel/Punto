@@ -65,6 +65,17 @@
             ],
             "description": "What the rider typed",
             "title": "Message"
+          },
+          "selected": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelectedIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The option card the rider has open, for questions about it"
           }
         },
         "title": "ChatIn",
@@ -223,6 +234,21 @@
           "code"
         ],
         "title": "ProblemBody",
+        "type": "object"
+      },
+      "SelectedIn": {
+        "additionalProperties": false,
+        "properties": {
+          "trip_id": {
+            "maxLength": 100,
+            "title": "Trip Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trip_id"
+        ],
+        "title": "SelectedIn",
         "type": "object"
       },
       "SetSort": {

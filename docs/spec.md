@@ -89,6 +89,8 @@ flowchart LR
 
 **Chat (`POST /v1/chat` on `assistant`):** a typed `message` or a button `action` (`confirm_places` with the event's `confirmation` id and the final points, `set_sort`; a button needs an existing conversation, and an old map's button shows the current one), plus the browser's `location`. Answered as server-sent events: `conversation` (its id), `text`, `confirm_places`, `options` (transit's `plan_trip` answer plus `sort`, `time`, `time_type`), `error`, `done`. A Hebrew message is answered in Hebrew, an English one in English; the sentences are fixed text filled from tool results. The model (Claude on Amazon Bedrock) only reads the rider's message and has no tools. `/v1/places` and `find_place` take `lang` (`he` | `en`).
 
+**Questions about a shown bus** (when that bus has passed or isn't in the next arrivals, the chat uses fixed sentences and no model) (*"why orange?"*): the request's optional `selected` names the open card. Code calls `next_buses` (which carries `colour_rule`, and `passed`: buses that left the stop, `seen_past` when GPS shows it, else only by their delay) and `stop_reliability` (which carries `window_days`), the model writes 2-3 sentences from those facts, and code checks them (no number outside the facts, the rider's language, length): one retry, then fixed sentences. Each turn is traced in a self-hosted Langfuse when its keys are set ([langfuse.md](langfuse.md)).
+
 **API versioning:** every REST endpoint starts with `/v1/` (web: `/api/v1/`). A breaking change gets a new `/v2/` path; the old one keeps working until its callers move. Not versioned: `/health` (fixed for deploy checks) and `/mcp` (MCP versions itself).
 
 **MCP tools (Stride data, computed by code):**
@@ -156,7 +158,7 @@ flowchart LR
 
 | AWS | Used for |
 |---|---|
-| EC2 + Elastic IP | `web` (Node), `assistant` and `transit` (uv), one systemd unit each; PostgreSQL installed on the instance (apt). Only `web`'s port is open |
+| EC2 (`t3.xlarge`, 100 GiB) + Elastic IP | `web` (Node), `assistant` and `transit` (uv), one systemd unit each; PostgreSQL installed on the instance (apt); self-hosted Langfuse with Docker Compose from its repository, on ports 3001 and 5433 ([langfuse.md](langfuse.md)). Only `web`'s port is open |
 
 **Secrets** (Langfuse keys, DB password, SSH key; the model needs no key: Bedrock uses AWS credentials, an instance role on the EC2) live in GitHub Secrets and in a `.env` file on the EC2, never in git.
 
