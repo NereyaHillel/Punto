@@ -60,6 +60,16 @@ class Settings(BaseSettings):
     reliability_min_buses: int = 20
     gps_max_distance_m: float = 200
     stats_max_age_hours: float = 24
+    reliability_batch_size: int = 300  # ride ids per Stride request
+    reliability_parallel: int = 4
+    reliability_stride_timeout_s: float = 75  # per request; Stride's own limit is ~60 s
+    reliability_max_jobs: int = 2
+    reliability_max_pending: int = 10  # running + waiting; beyond it: unavailable
+    reliability_keep_share: float = 0.25  # a recompute with less keeps the old figures
+    reliability_job_timeout_s: float = 300
+    reliability_retry_minutes: float = 5  # a failed computation isn't retried sooner
+    reliability_poll_seconds: int = 10  # told to the client while calculating
+    reliability_colour_max_age_days: float = 7  # an older figure doesn't turn a bus green
 
     # Planner (spec §4)
     stop_radius_m: float = 500

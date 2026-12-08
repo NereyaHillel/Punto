@@ -144,3 +144,13 @@ async def test_bad_body_unavailable_and_not_cached(client, clock, response):
     route.mock(return_value=httpx.Response(200, json=FIXTURE))
     clock.now += 2
     assert len(await client.search("Azrieli")) == 2
+
+
+@respx.mock
+async def test_cache_drops_the_oldest_query_when_full(client, clock, monkeypatch):
+    monkeypatch.setattr("transit.nominatim.CACHE_MAX_ENTRIES", 1)
+    route = respx.get(SEARCH).respond(200, json=FIXTURE)
+    for query in ("first", "second", "first"):
+        await client.search(query)
+        clock.now += 5  # past the one-per-second limit
+    assert route.call_count == 3

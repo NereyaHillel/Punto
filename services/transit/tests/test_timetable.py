@@ -5,6 +5,7 @@ import psycopg
 import pytest
 from gtfs_helpers import make_feed, tiny_text
 
+from transit import timetable
 from transit.gtfs_feed import FeedError
 from transit.migrate import plain_url
 from transit.timetable import LOAD_LOCK_KEY, LoadError, current_feed, load
@@ -277,3 +278,93 @@ def test_load_leaves_no_pending_gin_entries(timetable_db, tmp_path):
         for index in indexes:
             flushed = conn.execute("select gin_clean_pending_list(%s::regclass)", (index,))
             assert flushed.fetchone()[0] == 0, index
+
+
+def test_identical_indexes_are_refused(timetable_db, tmp_path):
+    with psycopg.connect(plain_url(timetable_db), autocommit=True) as conn:
+        conn.execute("create index ix_twin_a on gtfs.stops (name)")
+        conn.execute("create index ix_twin_b on gtfs.stops (name)")
+    try:
+        with pytest.raises(LoadError, match="identical indexes"):
+            load(timetable_db, make_feed(tmp_path), today=TODAY)
+    finally:
+        with psycopg.connect(plain_url(timetable_db), autocommit=True) as conn:
+            conn.execute("drop index if exists gtfs.ix_twin_a, gtfs.ix_twin_b")
+
+
+def test_unpaired_index_is_refused(timetable_db, tmp_path, monkeypatch):
+    monkeypatch.setattr(timetable, "_index_shape", lambda name, _, schema: f"{schema}.{name}")
+    with pytest.raises(LoadError, match="no matching index"):
+        load(timetable_db, make_feed(tmp_path), today=TODAY)
+
+
+def test_no_bus_routes(timetable_db, tmp_path):
+    header, *rows = tiny_text("routes.txt").splitlines()
+    trains = [r for r in rows if r.startswith("900,")]
+    feed = make_feed(tmp_path, {"routes.txt": "\r\n".join([header, *trains])})
+    with pytest.raises(LoadError, match="no bus routes"):
+        load(timetable_db, feed, today=TODAY)
+
+
+def test_old_copy_still_read_stops_the_load(timetable_db, tmp_path, monkeypatch):
+    monkeypatch.setattr(timetable, "DROP_LOCK_TIMEOUT", "200ms")
+    with psycopg.connect(plain_url(timetable_db), autocommit=True) as conn:
+        conn.execute("create schema gtfs_old")
+        conn.execute("create table gtfs_old.t (n int)")
+    with psycopg.connect(plain_url(timetable_db)) as reader:
+        reader.execute("select * from gtfs_old.t")  # txn stays open
+        with pytest.raises(LoadError, match="still in use"):
+            load(timetable_db, make_feed(tmp_path), today=TODAY)
+        reader.rollback()
+
+
+def test_database_error_keeps_old(timetable_db, tmp_path, monkeypatch):
+    load(timetable_db, make_feed(tmp_path, name="a.zip"), today=TODAY)
+    monkeypatch.setattr(timetable, "_PRUNE", ["select 1/0"])
+    with pytest.raises(LoadError, match="database error"):
+        load(timetable_db, make_feed(tmp_path, name="b.zip"), today=TODAY)
+    _assert_old_kept(timetable_db)
+
+
+def test_interrupted_load_cleans_up(timetable_db, tmp_path, monkeypatch):
+    def interrupt(*_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(timetable, "_verify", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        load(timetable_db, make_feed(tmp_path), today=TODAY)
+    assert "gtfs_new" not in schemas(timetable_db)
+
+
+def test_failed_swap_keeps_old(timetable_db, tmp_path, monkeypatch):
+    load(timetable_db, make_feed(tmp_path, name="a.zip"), today=TODAY)
+    build = timetable._build
+
+    def build_then_block_the_rename(conn, *args):
+        info = build(conn, *args)
+        conn.execute("create schema gtfs_old")
+        return info
+
+    monkeypatch.setattr(timetable, "_build", build_then_block_the_rename)
+    with pytest.raises(LoadError, match="could not swap"):
+        load(timetable_db, make_feed(tmp_path, name="b.zip"), today=TODAY)
+    assert "gtfs_new" not in schemas(timetable_db)
+    assert counts(timetable_db) == TINY_COUNTS
+
+
+def test_cleanup_failure_is_only_a_warning(monkeypatch, caplog):
+    def locked(conn, schema):
+        raise psycopg.OperationalError("locked")
+
+    monkeypatch.setattr(timetable, "_drop_schema", locked)
+    timetable._discard_new(None)
+    assert "Could not drop gtfs_new" in caplog.text
+
+
+def test_duplicate_stop_id_keeps_old(timetable_db, tmp_path):
+    load(timetable_db, make_feed(tmp_path, name="a.zip"), today=TODAY)
+    header, first, *rows = tiny_text("stops.txt").splitlines()
+    stops = "\r\n".join([header, first, first, *rows])
+    with pytest.raises(LoadError, match="duplicate key"):
+        load(timetable_db, make_feed(tmp_path, {"stops.txt": stops}, name="b.zip"), today=TODAY)
+    _assert_old_kept(timetable_db)

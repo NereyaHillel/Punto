@@ -6,7 +6,7 @@
 #   web       services/web/package.json
 #   openapi   services/<name>/src/<name>/openapi.py
 #   e2e       services/web/playwright.config.ts
-
+                                    
 name: PR
 
 on:
@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  COVERAGE_MIN: "80"
+  COVERAGE_MIN: "100"
   NODE_VERSION: "24"
 
 jobs:

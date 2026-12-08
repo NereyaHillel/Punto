@@ -11,10 +11,11 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from transit.db import get_engine
-from transit.live import Colour, arrivals
+from transit.live import Colour, arrivals, line_at_stop
 from transit.nominatim import NamedPlace, NominatimUnavailable
 from transit.planner import Option, PlanRequest, Sort, plan_trip
 from transit.problems import NOT_FOUND_RESPONSE, PROBLEM_RESPONSES, Problem
+from transit.reliability import Figure, day_type_of, select
 from transit.stop_search import (
     in_israel,
     is_stop_code,
@@ -403,3 +404,90 @@ async def get_arrivals(
             for b in found.buses
         ],
     )
+
+
+# --- GET /v1/reliability (step 6) -----------------------------------------------------
+
+
+class ReliabilityLineOut(BaseModel):
+    line_ref: int
+    short_name: str
+
+
+class WindowOut(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    from_: date = Field(alias="from")
+    to: date
+
+
+class HourOut(BaseModel):
+    day_type: Literal["sun_thu", "fri", "sat"]
+    hour: int
+    on_time_pct: int | None
+    median_delay_min: int | None
+    p90_delay_min: int | None
+    n_buses: int
+
+
+class SelectedOut(HourOut):
+    scope: Literal["hour", "day_type"] | None
+
+
+class ReliabilityOut(BaseModel):
+    line: ReliabilityLineOut
+    stop: ArrivalStopOut
+    status: Literal["ready", "calculating", "unavailable"]
+    retry_after_s: int | None
+    computed_at: datetime | None
+    window: WindowOut | None
+    selected: SelectedOut | None
+    hours: list[HourOut]
+
+
+def _hour_out(figure: Figure) -> dict:
+    return {k: v for k, v in asdict(figure).items() if k != "scope"}
+
+
+@router.get("/reliability", response_model=ReliabilityOut, responses=NOT_FOUND_RESPONSE)
+async def get_reliability(
+    request: Request,
+    engine: Annotated[AsyncEngine, Depends(get_engine)],
+    now: Annotated[datetime, Depends(get_now)],
+    line: Annotated[int, Query(ge=0, le=MAX_INT, description="line_ref (one direction)")],
+    stop: Annotated[int, Query(ge=0, le=MAX_INT, description="The code on the stop's sign")],
+    at: Annotated[
+        AwareDatetime | NaiveDatetime | None,
+        Query(description="When the rider boards; without an offset = local. Default: now"),
+    ] = None,
+) -> ReliabilityOut:
+    """How often the line is on time at the stop (last 30 days). The first request for a
+    pair answers `calculating` at once; ask again after `retry_after_s`."""
+    settings = request.app.state.settings
+    async with engine.connect() as conn:
+        found = await line_at_stop(conn, stop, line)
+    report = await request.app.state.reliability.get(line, stop)
+    when = now if at is None else at if at.tzinfo else at.replace(tzinfo=TZ)
+    local = when.astimezone(TZ)
+    out = ReliabilityOut(
+        line=ReliabilityLineOut(line_ref=line, short_name=found.short_name),
+        stop=ArrivalStopOut(code=stop, name_he=found.name, name_en=found.name_en),
+        status=report.status,
+        retry_after_s=settings.reliability_poll_seconds if report.status == "calculating" else None,
+        computed_at=None,
+        window=None,
+        selected=None,
+        hours=[],
+    )
+    if report.run is None:
+        return out
+    minimum = settings.reliability_min_buses
+    picked = select(report.cells, day_type_of(local.date()), local.hour, min_buses=minimum)
+    out.computed_at = report.run.computed_at.astimezone(TZ)
+    out.window = WindowOut(from_=report.run.window_from, to=report.run.window_to)
+    out.selected = SelectedOut(**asdict(picked))
+    out.hours = [
+        HourOut(**_hour_out(select(report.cells, c.day_type, c.hour, min_buses=minimum)))
+        for c in report.cells
+        if c.hour >= 0 and c.n_buses >= minimum
+    ]
+    return out

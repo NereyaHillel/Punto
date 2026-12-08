@@ -1,4 +1,5 @@
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from transit.main import create_app
@@ -57,3 +58,11 @@ def test_unexpected_exception_hides_internals(client):
 
 def test_wrong_method(client):
     assert_problem(client.post("/_t/int?n=1"), 405, "VALIDATION")
+
+
+def test_framework_503_is_unavailable(client):
+    @client.app.get("/_t/busy")
+    def busy() -> dict:
+        raise HTTPException(503)
+
+    assert_problem(client.get("/_t/busy"), 503, "UNAVAILABLE")

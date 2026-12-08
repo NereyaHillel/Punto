@@ -1,0 +1,50 @@
+[
+ {
+  "siri_ride_id": 155788762,
+  "order": 18,
+  "siri_ride__scheduled_start_time": "2026-12-03T12:30:00+00:00",
+  "gtfs_ride_stop__arrival_time": "2026-12-03T12:51:28+00:00",
+  "nearest_siri_vehicle_location__recorded_at_time": "2026-12-03T13:05:09+00:00",
+  "nearest_siri_vehicle_location__distance_from_siri_ride_stop_meters": 47
+ },
+ {
+  "siri_ride_id": 155794559,
+  "order": 18,
+  "siri_ride__scheduled_start_time": "2026-12-03T13:15:00+00:00",
+  "gtfs_ride_stop__arrival_time": "2026-12-03T13:36:28+00:00",
+  "nearest_siri_vehicle_location__recorded_at_time": "2026-12-03T14:11:20+00:00",
+  "nearest_siri_vehicle_location__distance_from_siri_ride_stop_meters": 25
+ },
+ {
+  "siri_ride_id": 155797139,
+  "order": 18,
+  "siri_ride__scheduled_start_time": "2026-12-03T13:35:00+00:00",
+  "gtfs_ride_stop__arrival_time": "2026-12-03T13:56:28+00:00",
+  "nearest_siri_vehicle_location__recorded_at_time": "2026-12-03T14:25:53+00:00",
+  "nearest_siri_vehicle_location__distance_from_siri_ride_stop_meters": 27
+ },
+ {
+  "siri_ride_id": 155843098,
+  "order": 18,
+  "siri_ride__scheduled_start_time": "2026-12-03T21:55:00+00:00",
+  "gtfs_ride_stop__arrival_time": "2026-12-03T22:16:28+00:00",
+  "nearest_siri_vehicle_location__recorded_at_time": "2026-12-03T22:19:10+00:00",
+  "nearest_siri_vehicle_location__distance_from_siri_ride_stop_meters": 30
+ },
+ {
+  "siri_ride_id": 155844476,
+  "order": 18,
+  "siri_ride__scheduled_start_time": "2026-12-03T22:55:00+00:00",
+  "gtfs_ride_stop__arrival_time": null,
+  "nearest_siri_vehicle_location__recorded_at_time": "2026-12-03T23:20:25+00:00",
+  "nearest_siri_vehicle_location__distance_from_siri_ride_stop_meters": 32
+ },
+ {
+  "siri_ride_id": 155635700,
+  "order": 18,
+  "siri_ride__scheduled_start_time": "2026-12-02T08:21:00+00:00",
+  "gtfs_ride_stop__arrival_time": "2026-12-03T08:42:28+00:00",
+  "nearest_siri_vehicle_location__recorded_at_time": null,
+  "nearest_siri_vehicle_location__distance_from_siri_ride_stop_meters": null
+ }
+]

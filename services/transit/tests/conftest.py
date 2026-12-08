@@ -67,6 +67,7 @@ def timetable_db(test_db_url):
             "TRUNCATE gtfs.routes, gtfs.stops, gtfs.calendar, gtfs.trips,"
             " gtfs.stop_times, gtfs.feed"
         )
+        conn.execute("TRUNCATE stop_stats, stop_stats_runs")
     return test_db_url
 
 
@@ -179,4 +180,29 @@ def arrivals_client(planner_db, make_client):
             now=lambda: now[0],
         )
         client.set_now = lambda value: now.__setitem__(0, value)
+        yield client
+
+
+@pytest.fixture
+def reliability_client(planner_db, make_client):
+    """A TestClient whose reliability service uses a fake Stride (`client.fake`) and a
+    fixed clock; `client.finish()` waits for its jobs. 10 buses are enough."""
+    from datetime import datetime
+
+    from reliability_fakes import FakeStride
+
+    from transit.api import get_now
+    from transit.reliability import ReliabilityService
+    from transit.trip_candidates import TZ
+
+    now = datetime(*PLANNER_NOW, tzinfo=TZ)
+    with make_client(planner_db) as client:
+        state = client.app.state
+        state.settings = state.settings.model_copy(update={"reliability_min_buses": 10})
+        client.app.dependency_overrides[get_now] = lambda: now
+        client.fake = FakeStride()
+        state.reliability = ReliabilityService(
+            state.engine, client.fake, state.settings, now=lambda: now
+        )
+        client.finish = lambda: client.portal.call(state.reliability.drain)
         yield client

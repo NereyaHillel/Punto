@@ -21,3 +21,7 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.report]
+# `python -m` entry guards only call main(), which is tested directly.
+exclude_also = ["if __name__ == .__main__.:"]
