@@ -144,7 +144,9 @@ def build_mcp(app: FastAPI) -> MCPServer:
     ) -> TripPlanOut:
         """Up to 5 direct bus options, one per line. Each has the line's number
         (`short_name`) and `line_ref`, the trip id and date, and where and when to get on
-        and off. No options come with `empty_reason`."""
+        and off. When an option has `delay_min`, its times are expected from the bus's
+        live position (`gps_age_min` old); when `delay_min` is null they are timetable
+        times only. No options come with `empty_reason`."""
         body = TripPlanIn(
             origin=origin,
             destination=destination,
@@ -153,7 +155,9 @@ def build_mcp(app: FastAPI) -> MCPServer:
             sort=sort,
             walk_radius_m=walk_radius_m,
         )
-        return await trip_plan(state.engine, state.settings, body=body, now=state.now())
+        return await trip_plan(
+            state.engine, state.settings, body=body, now=state.now(), stride=state.stride
+        )
 
     @mcp.tool()
     @_errors

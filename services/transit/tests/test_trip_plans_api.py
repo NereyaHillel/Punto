@@ -43,6 +43,7 @@ def test_direct(planner_client):
         "lat": 32.0036,
         "lon": 34.8,
         "time": "2026-12-07T08:10:00+02:00",
+        "scheduled_time": "2026-12-07T08:10:00+02:00",
         "walk_m": 520,
         "walk_min": 7,
     }
@@ -51,6 +52,7 @@ def test_direct(planner_client):
     assert line1["leave_at"] == "2026-12-07T08:03:00+02:00"
     assert line1["arrive_at"] == "2026-12-07T08:27:00+02:00"
     assert (line1["total_min"], line1["walk_m"]) == (24, 1040)
+    assert (line1["delay_min"], line1["gps_age_min"]) == (None, None)  # timetable only
     assert body["walk_direct"] == {"walk_m": 6505, "walk_min": 79}
     assert body["empty_reason"] is None and body["next_departure"] is None
 
@@ -226,3 +228,34 @@ def test_validation(planner_client, change):
     body = {k: v for k, v in body.items() if v is not None}
     r = planner_client.post("/v1/trip-plans", json=body)
     assert_problem(r, 422, "VALIDATION")
+
+
+def test_next_departure_may_take_longer_than_other_queries(planner_db, make_client, monkeypatch):
+    """The week-ahead search took over the 2 s query limit on a cold real database, so a
+    Saturday search answered 503. Here: a 100 ms limit and a search made 300 ms slow."""
+    from datetime import datetime
+
+    from conftest import PLANNER_NOW, NoLive
+    from sqlalchemy import text
+
+    from transit import db, trip_candidates
+    from transit.api import get_now
+    from transit.trip_candidates import TZ
+
+    slow = trip_candidates._NEXT.replace(
+        "FROM pairs p\n", "FROM pairs p CROSS JOIN (SELECT pg_sleep(0.3)) AS slow\n"
+    )
+    assert slow != trip_candidates._NEXT
+    monkeypatch.setattr(trip_candidates, "_NEXT", slow)
+    monkeypatch.setattr(db, "STATEMENT_TIMEOUT_MS", 100)
+    with make_client(planner_db) as client:
+        client.app.dependency_overrides[get_now] = lambda: datetime(*PLANNER_NOW, tzinfo=TZ)
+        client.app.state.stride = NoLive()
+        body = plan(client, time="2026-12-07T22:00:00")  # no more buses tonight
+        assert body["empty_reason"] == "no_service" and body["next_departure"]
+
+        async def limit():
+            async with client.app.state.engine.connect() as conn:
+                return (await conn.execute(text("SHOW statement_timeout"))).scalar_one()
+
+        assert client.portal.call(limit) == "100ms"  # the longer limit did not stick

@@ -15,7 +15,7 @@ their own `recorded_at`, so serving old ones never makes them look newer.
 import asyncio
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -91,6 +91,7 @@ class StrideClient:
         self._entries: dict[int, _Entry] = {}
         self._locks: dict[int, asyncio.Lock] = {}
         self._refreshing: dict[int, asyncio.Task] = {}
+        self._waiting: set[asyncio.Task] = set()  # asked for, caller no longer waiting
         self._history_timeout = history_timeout_s
         self._batch_size = batch_size
         self._parallel = parallel
@@ -112,9 +113,9 @@ class StrideClient:
         )
 
     async def drain(self) -> None:
-        """Wait for background refreshes to finish."""
-        while self._refreshing:
-            await asyncio.gather(*self._refreshing.values())
+        """Wait for background requests to finish."""
+        while self._refreshing or self._waiting:
+            await asyncio.gather(*self._refreshing.values(), *self._waiting, return_exceptions=True)
 
     async def aclose(self) -> None:
         await self.drain()
@@ -142,6 +143,31 @@ class StrideClient:
             if self._failed_recently(entry):
                 raise StrideUnavailable("failed recently")
             return await self._fetch_into(line_ref, entry)
+
+    async def live_positions_within(
+        self, line_refs: Iterable[int], seconds: float
+    ) -> dict[int, list[LivePosition]]:
+        """Positions for the lines that answer within `seconds` in total; the others are
+        left out, never an error. A request still running carries on and fills the cache,
+        so the next caller has it."""
+        tasks = {line: asyncio.create_task(self.live_positions(line)) for line in set(line_refs)}
+        if not tasks:
+            return {}
+        for task in tasks.values():
+            self._waiting.add(task)
+            task.add_done_callback(self._finished)
+        done, _ = await asyncio.wait(tasks.values(), timeout=seconds)
+        return {
+            line: task.result()
+            for line, task in tasks.items()
+            if task in done and task.exception() is None
+        }
+
+    def _finished(self, task: asyncio.Task) -> None:
+        self._waiting.discard(task)
+        error = None if task.cancelled() else task.exception()
+        if error and not isinstance(error, StrideUnavailable):  # those are logged already
+            log.error("Stride request failed: %s", type(error).__name__)
 
     def _failed_recently(self, entry: _Entry) -> bool:
         return entry.failed_at is not None and self._clock() - entry.failed_at < self._fresh

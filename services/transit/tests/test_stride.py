@@ -353,3 +353,64 @@ async def test_html_body_is_unavailable(client):
 async def test_timestamp_without_offset_dropped(client):
     respx.get(URL).respond(200, json=[point(ride=1, recorded="2026-12-07T15:20:00")])
     assert await client.live_positions(1) == []
+
+
+def by_line(answers):
+    """A respx side effect answering per `siri_routes__line_ref`."""
+
+    async def answer(request):
+        reply = answers[int(request.url.params["siri_routes__line_ref"])]
+        if isinstance(reply, float):  # slow
+            await asyncio.sleep(reply)
+            return httpx.Response(200, json=[point(ride=9)])
+        return reply
+
+    return answer
+
+
+@respx.mock
+async def test_several_lines_at_once(client):
+    ok = httpx.Response(200, json=[point(ride=1)])
+    respx.get(URL).mock(side_effect=by_line({1: ok, 2: httpx.Response(503)}))
+    got = await client.live_positions_within([1, 2], 1)
+    assert list(got) == [1] and [p.ride_id for p in got[1]] == [1]
+    assert await client.live_positions_within([], 1) == {}
+
+
+@respx.mock
+async def test_a_slow_line_is_left_out_but_still_fills_the_cache(client):
+    route = respx.get(URL).mock(
+        side_effect=by_line({1: httpx.Response(200, json=[point(ride=1)]), 2: 0.3})
+    )
+    start = asyncio.get_running_loop().time()
+    got = await client.live_positions_within([1, 2], 0.05)
+    assert list(got) == [1]
+    assert asyncio.get_running_loop().time() - start < 0.2
+    await client.drain()
+    calls = route.call_count
+    assert [p.ride_id for p in (await client.live_positions_within([2], 0.05))[2]] == [9]
+    assert route.call_count == calls  # from the cache
+
+
+@respx.mock
+async def test_closing_while_a_slow_line_is_still_out(clock):
+    respx.get(URL).mock(side_effect=by_line({1: 0.1}))
+    c = StrideClient(
+        base_url=BASE,
+        user_agent="x",
+        timeout_s=5,
+        cache_seconds=60,
+        stale_max_seconds=300,
+        lookback_minutes=30,
+        clock=clock,
+        now=lambda: clock.now,
+    )
+    assert await c.live_positions_within([1], 0.01) == {}
+    await c.aclose()
+
+
+@respx.mock
+async def test_an_unexpected_error_leaves_the_line_out_and_is_logged(client, caplog):
+    respx.get(URL).mock(side_effect=RuntimeError("boom"))
+    assert await client.live_positions_within([1], 1) == {}
+    assert "Stride request failed: RuntimeError" in caplog.text

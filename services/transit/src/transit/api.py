@@ -119,7 +119,8 @@ async def create_trip_plan(
 ) -> TripPlanOut:
     """Up to 5 direct bus options, one per line, for leaving at or arriving by `time`.
     Empty `options` come with `empty_reason` (and `next_departure` for `no_service`)."""
-    return await trip_plan(engine, request.app.state.settings, body=body, now=now)
+    state = request.app.state
+    return await trip_plan(engine, state.settings, body=body, now=now, stride=state.stride)
 
 
 @router.get("/stops/{code}/arrivals", response_model=ArrivalsOut, responses=NOT_FOUND_RESPONSE)

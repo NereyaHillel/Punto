@@ -30,6 +30,22 @@ def require_test_database(url: str) -> str:
     return url
 
 
+@pytest.fixture(autouse=True)
+def _never_the_real_stride(monkeypatch):
+    """An unmocked Stride call fails to resolve instead of reaching the internet."""
+    monkeypatch.setenv("STRIDE_URL", "http://stride.invalid")
+
+
+class NoLive:
+    """Stride with nothing to say, for tests about the timetable."""
+
+    async def live_positions_within(self, line_refs, seconds):
+        return {}
+
+    async def aclose(self):
+        pass
+
+
 @pytest.fixture(scope="session")
 def test_db_url() -> str:
     """The test database. Never the dev database `punto`."""
@@ -140,6 +156,7 @@ def planner_client(planner_db, make_client):
     now = datetime(*PLANNER_NOW, tzinfo=TZ)
     with make_client(planner_db) as client:
         client.app.dependency_overrides[get_now] = lambda: now
+        client.app.state.stride = NoLive()
         yield client
 
 

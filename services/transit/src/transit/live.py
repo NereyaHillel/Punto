@@ -9,12 +9,17 @@ from typing import Literal
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from transit.planner import service_windows
 from transit.problems import Problem
 from transit.reliability import day_type_of, select, stored
 from transit.settings import Settings
 from transit.stride import LivePosition, StrideClient, StrideUnavailable
-from transit.trip_candidates import EARTH_RADIUS_M, TZ, instant, runs_on
+from transit.trip_candidates import (
+    EARTH_RADIUS_M,
+    TZ,
+    instant,
+    runs_on,
+    service_windows,
+)
 
 # Segments within this of the nearest one are a tie (a street driven both ways): the
 # one whose timetable time is closest to now wins.

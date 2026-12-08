@@ -210,6 +210,11 @@
             "title": "Name He",
             "type": "string"
           },
+          "scheduled_time": {
+            "format": "date-time",
+            "title": "Scheduled Time",
+            "type": "string"
+          },
           "time": {
             "format": "date-time",
             "title": "Time",
@@ -231,6 +236,7 @@
           "lat",
           "lon",
           "time",
+          "scheduled_time",
           "walk_m",
           "walk_min"
         ],
@@ -439,6 +445,28 @@
           "board": {
             "$ref": "#/components/schemas/CallOut"
           },
+          "delay_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delay Min"
+          },
+          "gps_age_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gps Age Min"
+          },
           "leave_at": {
             "format": "date-time",
             "title": "Leave At",
@@ -467,7 +495,9 @@
           "leave_at",
           "arrive_at",
           "total_min",
-          "walk_m"
+          "walk_m",
+          "delay_min",
+          "gps_age_min"
         ],
         "title": "OptionOut",
         "type": "object"

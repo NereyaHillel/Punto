@@ -81,6 +81,13 @@ class Settings(BaseSettings):
     max_options: int = 5
     plan_window_minutes: float = 60  # departures (or arrivals for arrive_by) searched
     plan_horizon_days: int = 7  # how far ahead a plan may be asked for (user decision)
+    # Live delays in trip plans: how long to wait for Stride, which departures count as
+    # "about now", and how far back a late bus is looked for.
+    plan_next_departure_timeout_s: float = 10  # the week-ahead search, when no service
+    plan_live_wait_s: float = 3
+    plan_live_ahead_minutes: float = 45
+    plan_late_lookback_minutes: float = 30
+    plan_live_late_lines: int = 3  # lines asked beyond the chosen ones, to find late buses
     plan_past_minutes: float = 60  # "the 8:00 bus" asked at 8:05 still works
 
     @field_validator("database_url")
