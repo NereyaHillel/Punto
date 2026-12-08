@@ -45,8 +45,9 @@ sequenceDiagram
   A->>T: MCP next_buses, stop_reliability
   A-->>W: 2-3 sentences from the tool results only
   U->>W: Start
+  W->>T: GET /v1/trips/{id}/shape (once)
   loop every 30 s
-    W->>T: GET /v1/trips/{id}/tracking
+    W->>T: GET /v1/trips/{id}/tracking?service_date=
   end
 ```
 
@@ -80,11 +81,11 @@ flowchart LR
 
 | Service | Responsibility | Interface | Owns |
 |---|---|---|---|
-| **web** (Next.js) | The page: chat (left), map (right; top half on a phone), option cards in the chat, tracking screen. The **only API the browser calls** (`/api/v1/*` route handlers forward to the services). shadcn/ui: Input + ScrollArea for the chat, Card + Accordion for options, Skeleton while loading, Toggle Group for sorting; react-leaflet with OpenStreetMap tiles | `/api/v1/chat`, `/api/v1/stops`, `/api/v1/reliability`, `/api/v1/arrivals`, `/api/v1/tracking/{id}` | nothing |
+| **web** (Next.js) | The page: chat (left), map (right; top half on a phone), option cards in the chat, tracking screen. The **only API the browser calls** (`/api/v1/*` route handlers forward to the services). shadcn/ui: Input + ScrollArea for the chat, Card + Accordion for options, Skeleton while loading, Toggle Group for sorting; react-leaflet with OpenStreetMap tiles | `/api/v1/chat`, `/api/v1/stops`, `/api/v1/reliability`, `/api/v1/arrivals`, `/api/v1/tracking/{id}`, `/api/v1/shapes/{id}` | nothing |
 | **assistant** | The chat agent: understands the request, asks when unclear, calls transit's tools, explains. Streams text plus **UI events** (`confirm_places`, `options`) that `web` renders as the map card and the option cards | `POST /v1/chat` (server-sent events) | conversation state in memory (1 h) |
 | **transit** | All bus data: schedule, planning, reliability, live positions, ETA and colour. The **only service that talks to Stride**. Runs the **Stride MCP server** for the assistant and outside AI clients | REST (below) + `/mcp` | Postgres |
 
-**transit REST:** `/v1/stops?q=` (name in Hebrew or English, or sign code; optional `near=lat,lon`), `/v1/stops?bbox=` (stops in a map view), `/v1/places?q=` (stops + named places and addresses), `POST /v1/trip-plans`, `/v1/reliability?line=&stop=`, `/v1/stops/{id}/arrivals`, `/v1/trips/{id}/tracking`.
+**transit REST:** `/v1/stops?q=` (name in Hebrew or English, or sign code; optional `near=lat,lon`), `/v1/stops?bbox=` (stops in a map view), `/v1/places?q=` (stops + named places and addresses), `POST /v1/trip-plans`, `/v1/reliability?line=&stop=`, `/v1/stops/{id}/arrivals`, `/v1/trips/{id}/tracking?service_date=` (stops with expected times, and the bus where it should be now: `live` from recent GPS, else `estimated`), `/v1/trips/{id}/shape` (the road line to draw; straight lines between stops where the road can't be matched).
 
 **API versioning:** every REST endpoint starts with `/v1/` (web: `/api/v1/`). A breaking change gets a new `/v2/` path; the old one keeps working until its callers move. Not versioned: `/health` (fixed for deploy checks) and `/mcp` (MCP versions itself).
 
@@ -96,7 +97,7 @@ flowchart LR
 | `plan_trip(origin, destination, time, sort)` | Up to 5 options |
 | `stop_reliability(line, stop)` | On-time % per hour, typical and bad-day delay |
 | `next_buses(stop, line)` | Minutes + colour + GPS age |
-| `bus_position(trip)` | Where the bus is now, live or estimated |
+| `bus_position(trip, service_date)` | Where the bus is now, live or estimated |
 
 **Stride in one place:** `transit/stride.py` is the only code that knows Stride's URLs and fields; it returns our own types and holds the timeout and retries. Changing provider later = replacing this one file.
 
@@ -135,7 +136,7 @@ All tables belong to `transit`. `assistant` keeps conversation state in memory o
 
 | Data | Tables (key fields) |
 |---|---|
-| Schedule (loaded nightly at 05:30 from the Ministry of Transport GTFS file; buses only; replaced atomically) | schema `gtfs`: `routes` (line_ref, agency_id, short_name, long_name), `stops` (id, code, name, name_en, city_he, city_en, lat, lon; `code` is the public stop id, shared by a station's platforms; trigram indexes on both names), `calendar` (service_id, weekdays, start/end date), `trips` (id, line_ref, service_id, headsign, direction_id), `stop_times` (trip_id, seq, stop_id, arrival_s, departure_s, pickup/drop-off type; times are seconds since the service day's midnight and may exceed 24 h; index `(stop_id, departure_s)`), `feed` (last load) |
+| Schedule (loaded nightly at 05:30 from the Ministry of Transport GTFS file; buses only; replaced atomically) | schema `gtfs`: `routes` (line_ref, agency_id, short_name, long_name), `stops` (id, code, name, name_en, city_he, city_en, lat, lon; `code` is the public stop id, shared by a station's platforms; trigram indexes on both names), `calendar` (service_id, weekdays, start/end date), `trips` (id, line_ref, service_id, headsign, direction_id, shape_id), `shapes` (id, lats, lons: the road each trip follows), `stop_times` (trip_id, seq, stop_id, arrival_s, departure_s, pickup/drop-off type; times are seconds since the service day's midnight and may exceed 24 h; index `(stop_id, departure_s)`), `feed` (last load) |
 | Reliability | `stop_stats` (line_ref, stop_id, hour, day_type, on_time_pct, median_delay, p90_delay, n_buses, computed_at). Results only; a row older than 1 day is recomputed |
 
 ## 7. Cloud architecture (AWS)

@@ -14,6 +14,7 @@ from transit.db import make_engine
 from transit.nominatim import NominatimClient
 from transit.problems import install_problem_handlers, install_problem_schema, problem_response
 from transit.reliability import ReliabilityService
+from transit.route_line import LineCache
 from transit.settings import Settings, get_settings
 from transit.stride import StrideClient
 
@@ -25,6 +26,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.engine = make_engine(app.state.settings.database_url)
     app.state.nominatim = NominatimClient.from_settings(app.state.settings)
     app.state.stride = StrideClient.from_settings(app.state.settings)
+    app.state.route_lines = LineCache()
     app.state.reliability = ReliabilityService(
         app.state.engine, app.state.stride, app.state.settings
     )

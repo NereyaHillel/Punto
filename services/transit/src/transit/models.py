@@ -11,6 +11,8 @@ is used only by the loader and has no model.
 from datetime import date, datetime
 
 from sqlalchemy import (
+    ARRAY,
+    REAL,
     Boolean,
     CheckConstraint,
     Date,
@@ -92,6 +94,16 @@ class GtfsTrip(Base):
     service_id: Mapped[int] = mapped_column(Integer)
     headsign: Mapped[str] = mapped_column(Text)
     direction_id: Mapped[int | None] = mapped_column(SmallInteger)
+    shape_id: Mapped[str | None] = mapped_column(Text)
+
+
+class GtfsShape(Base):
+    __tablename__ = "shapes"
+    __table_args__ = GTFS_SCHEMA
+
+    id: Mapped[str] = _key(Text)
+    lats: Mapped[list[float]] = mapped_column(ARRAY(REAL))
+    lons: Mapped[list[float]] = mapped_column(ARRAY(REAL))
 
 
 class GtfsStopTime(Base):

@@ -297,6 +297,30 @@
         "title": "HourOut",
         "type": "object"
       },
+      "LastSeenOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lon",
+          "at"
+        ],
+        "title": "LastSeenOut",
+        "type": "object"
+      },
       "LineOut": {
         "properties": {
           "agency_id": {
@@ -710,10 +734,73 @@
         "title": "SelectedOut",
         "type": "object"
       },
+      "ShapeOut": {
+        "properties": {
+          "points": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "trip": {
+            "$ref": "#/components/schemas/ShapeTripOut"
+          }
+        },
+        "required": [
+          "trip",
+          "source",
+          "points"
+        ],
+        "title": "ShapeOut",
+        "type": "object"
+      },
+      "ShapeTripOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ShapeTripOut",
+        "type": "object"
+      },
       "Sort": {
         "enum": [
           "fastest",
           "least_walking"
+        ],
+        "type": "string"
+      },
+      "Source": {
+        "enum": [
+          "road",
+          "mixed",
+          "stops"
+        ],
+        "type": "string"
+      },
+      "State": {
+        "enum": [
+          "not_started",
+          "on_route",
+          "finished"
         ],
         "type": "string"
       },
@@ -888,6 +975,172 @@
           "arrive_by"
         ],
         "type": "string"
+      },
+      "TrackBusOut": {
+        "properties": {
+          "delay_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delay Min"
+          },
+          "gps_age_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gps Age Min"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastSeenOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "source": {
+            "enum": [
+              "live",
+              "estimated"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          }
+        },
+        "required": [
+          "source",
+          "state",
+          "lat",
+          "lon",
+          "delay_min",
+          "gps_age_min",
+          "last_seen"
+        ],
+        "title": "TrackBusOut",
+        "type": "object"
+      },
+      "TrackStopOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
+          "expected_at": {
+            "format": "date-time",
+            "title": "Expected At",
+            "type": "string"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "name_he": {
+            "title": "Name He",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "scheduled_at": {
+            "format": "date-time",
+            "title": "Scheduled At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name_he",
+          "name_en",
+          "lat",
+          "lon",
+          "scheduled_at",
+          "expected_at",
+          "passed"
+        ],
+        "title": "TrackStopOut",
+        "type": "object"
+      },
+      "TrackingOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "bus": {
+            "$ref": "#/components/schemas/TrackBusOut"
+          },
+          "line": {
+            "$ref": "#/components/schemas/ArrivalLineOut"
+          },
+          "live": {
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "title": "Live",
+            "type": "string"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/TrackStopOut"
+            },
+            "title": "Stops",
+            "type": "array"
+          },
+          "trip": {
+            "$ref": "#/components/schemas/TripOut"
+          }
+        },
+        "required": [
+          "trip",
+          "line",
+          "live",
+          "as_of",
+          "bus",
+          "stops"
+        ],
+        "title": "TrackingOut",
+        "type": "object"
       },
       "TripOut": {
         "properties": {
@@ -1481,6 +1734,142 @@
           }
         },
         "summary": "Create Trip Plan"
+      }
+    },
+    "/v1/trips/{trip_id}/shape": {
+      "get": {
+        "description": "The line to draw for a trip, as [lat, lon] points; fetch it once. `road` follows\nthe streets, `stops` is straight lines between stops, `mixed` is some of each.",
+        "operationId": "get_shape_v1_trips__trip_id__shape_get",
+        "parameters": [
+          {
+            "description": "trip.id from trip-plans or arrivals",
+            "in": "path",
+            "name": "trip_id",
+            "required": true,
+            "schema": {
+              "description": "trip.id from trip-plans or arrivals",
+              "title": "Trip Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShapeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource (code NOT_FOUND)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request (code VALIDATION)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database unavailable (code UNAVAILABLE)"
+          }
+        },
+        "summary": "Get Shape"
+      }
+    },
+    "/v1/trips/{trip_id}/tracking": {
+      "get": {
+        "description": "The trip's stops and where its bus should be now: `live` from recent GPS, else\n`estimated` from the timetable. Live data being unavailable is never an error.",
+        "operationId": "get_tracking_v1_trips__trip_id__tracking_get",
+        "parameters": [
+          {
+            "description": "trip.id from trip-plans or arrivals",
+            "in": "path",
+            "name": "trip_id",
+            "required": true,
+            "schema": {
+              "description": "trip.id from trip-plans or arrivals",
+              "title": "Trip Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "trip.service_date from the same answer",
+            "in": "query",
+            "name": "service_date",
+            "required": true,
+            "schema": {
+              "description": "trip.service_date from the same answer",
+              "format": "date",
+              "title": "Service Date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource (code NOT_FOUND)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request (code VALIDATION)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database unavailable (code UNAVAILABLE)"
+          }
+        },
+        "summary": "Get Tracking"
       }
     }
   }

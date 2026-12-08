@@ -136,6 +136,31 @@ async def trip_stops(conn: AsyncConnection, trip_id: str) -> list[TripStop]:
     return [TripStop(*row) for row in rows]
 
 
+def believed(
+    stops: list[TripStop],
+    service_date: date,
+    position: LivePosition,
+    now: datetime,
+    settings: Settings,
+) -> Located | None:
+    """Where the bus was on this trip, if its GPS point can be trusted: recent, not from
+    the future, on the route and not absurdly early or late. Arrivals and tracking both
+    ask here, so they never disagree about a bus."""
+    if position.recorded_at > now or _age_min(position, now) > settings.gps_stale_minutes:
+        return None
+    located = locate(
+        stops,
+        service_date,
+        position,
+        off_route_m=settings.live_off_route_m,
+        off_route_share=settings.live_off_route_share,
+        terminal_radius_m=settings.live_terminal_radius_m,
+    )
+    if located and abs(located.delay_s) <= settings.live_max_delay_minutes * 60:
+        return located
+    return None
+
+
 _MATCH = f"""
     WITH w AS (
         SELECT * FROM unnest(CAST(:days AS date[]), CAST(:secs AS int[]),
@@ -306,18 +331,11 @@ async def arrivals(
             dates = sorted({day for _, day in calls})
             matched = await match_rides(conn, line_ref, positions, dates)
             for key, position in matched.items():
-                if key not in calls or _age_min(position, now) > settings.gps_stale_minutes:
+                if key not in calls:
                     continue
                 stops = await trip_stops(conn, key[0])
-                located = locate(
-                    stops,
-                    key[1],
-                    position,
-                    off_route_m=settings.live_off_route_m,
-                    off_route_share=settings.live_off_route_share,
-                    terminal_radius_m=settings.live_terminal_radius_m,
-                )
-                if located and abs(located.delay_s) <= settings.live_max_delay_minutes * 60:
+                located = believed(stops, key[1], position, now, settings)
+                if located:
                     delays[key] = (position, located, stops)
 
     buses: list[tuple[Bus, str]] = []

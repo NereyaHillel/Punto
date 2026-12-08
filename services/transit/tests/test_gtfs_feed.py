@@ -1,7 +1,8 @@
+import zipfile
 from datetime import date
 
 import pytest
-from gtfs_helpers import make_feed
+from gtfs_helpers import SHAPES, make_feed
 
 from transit.gtfs_feed import Feed, FeedError, parse_gtfs_time
 
@@ -61,7 +62,7 @@ def test_feed_without_translations(tmp_path):
 def test_empty_optional_fields(tmp_path):
     feed = Feed(make_feed(tmp_path))
     t2 = next(t for t in feed.trips({101}) if t[0] == "t2")
-    assert t2 == ("t2", 101, 2, "", None)
+    assert t2 == ("t2", 101, 2, "", None, None)  # no direction, no shape
     rows = list(feed.stop_times({"t2"}))
     assert rows[1][5] == 0  # empty pickup_type
 
@@ -110,3 +111,23 @@ def test_bad_time_names_the_file(tmp_path):
     feed = Feed(make_feed(tmp_path, replace={"stop_times.txt": bad}))
     with pytest.raises(FeedError, match=r"stop_times\.txt"):
         list(feed.stop_times({"t1"}))
+
+
+def test_shapes_sorted_and_forgiving(tmp_path):
+    feed = Feed(make_feed(tmp_path, {"shapes.txt": SHAPES}))
+    [(shape_id, lats, lons)] = list(feed.shapes({"s1", "s2"}))
+    assert shape_id == "s1"
+    assert lats == pytest.approx([32.07, 32.0745, 32.08], abs=1e-5)
+    assert lons == pytest.approx([34.79, 34.792, 34.795], abs=1e-5)
+
+
+def test_no_shapes_file(tmp_path):
+    assert list(Feed(make_feed(tmp_path)).shapes({"s1"})) == []
+
+
+def test_unreadable_shapes_file_gives_no_shapes(tmp_path, caplog):
+    path = make_feed(tmp_path)
+    with zipfile.ZipFile(path, "a") as z:
+        z.writestr("shapes.txt", SHAPES.encode() + b"s1,32.0,\xff,9\n")
+    assert list(Feed(path).shapes({"s1"})) == []
+    assert "shapes.txt is unreadable" in caplog.text

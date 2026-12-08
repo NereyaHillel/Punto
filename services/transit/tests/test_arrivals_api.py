@@ -7,23 +7,12 @@ from datetime import datetime
 
 import psycopg
 import pytest
-import respx
 from test_problems import assert_problem
 
 from transit.migrate import plain_url
-from transit.settings import Settings
 from transit.trip_candidates import TZ
 
-STRIDE = Settings(_env_file=None).stride_url + "/siri_vehicle_locations/list"
 L6A_START = "2026-12-11T07:00:00+00:00"  # Friday 09:00 local
-
-
-@pytest.fixture
-def stride():
-    with respx.mock(assert_all_called=False) as mock:
-        route = mock.get(STRIDE)
-        route.respond(200, json=[])
-        yield route
 
 
 def at(day: int, hhmm: str) -> datetime:
@@ -243,3 +232,12 @@ def test_early_bus_whose_eta_has_passed_is_not_listed(arrivals_client, stride):
     # due at the rider's stop at 09:35.
     stride.respond(200, json=[ride("09:25", lat=HALFWAY_A2_A1)])
     assert get(arrivals_client, at(11, "09:40"))["buses"] == []
+
+
+def test_ride_of_a_trip_outside_the_window_is_ignored(arrivals_client, stride):
+    # Tonight's 24:40 bus already reports at 07:55: it is not one of the next three hours'.
+    night = {**ride("08:00", scheduled="2026-12-07T22:40:00+00:00")}
+    night["recorded_at_time"] = at(7, "07:55").isoformat()
+    stride.respond(200, json=[night])
+    body = get(arrivals_client, at(7, "08:00"), code=30002, line=102)
+    assert times(body) == [("L2a", "08:05"), ("L2b", "08:35")]
