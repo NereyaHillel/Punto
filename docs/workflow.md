@@ -39,7 +39,7 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 
 **Goal:** the repo has a layout, rules and automation in place before any feature code.
 
-- **Layout:** a uv workspace. The root `pyproject.toml` becomes the workspace root (the current `src/punto` placeholder is removed), with members `services/transit/` and `services/assistant/`. `services/web/` is a Next.js app (npm). Plus `contracts/openapi/`, `deploy/` (systemd units, step 14), and `.env.example`.
+- **Layout:** `services/transit/` and `services/assistant/` are separate uv projects, each with its own `pyproject.toml`, `uv.lock` and `.venv` (no root project; shared lint rules in `ruff.toml`). `services/web/` is a Next.js app (npm). Plus `contracts/openapi/`, `deploy/` (systemd units, step 14), and `.env.example`.
 - **`CLAUDE.md` (root):** what Punto is (one paragraph plus a link to the spec), the layout, the commands per service (run, test, lint), the rules that are easy to break (only `transit/stride.py` talks to Stride; `web` is the only API the browser calls; every REST endpoint starts with `/v1/` (web `/api/v1/`), except `/health` and `/mcp`; `assistant` owns no data; errors are RFC 9457 with `VALIDATION`/`NOT_FOUND`/`UNAVAILABLE`; no invented numbers in chat; thresholds are settings, not constants; secrets never in git), and how work flows (branch per step, this file is the order).
 - **Claude Code skills** in `.claude/skills/`, each with an `evals/` folder of test prompts and the expected behaviour:
   - `add-transit-endpoint`: `/v1/` route prefix (new `/v2/` only for a breaking change; evals fail on an unversioned route), contract first in `contracts/openapi/`, handler, problem+json errors, `TestClient` happy path + error tests, Stride mocked.
@@ -51,7 +51,7 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
   - `.github/workflows/deploy.yml` on merge to `main`: SSH to EC2 → `git pull` → `uv sync --locked` → `npm ci && npm run build` → restart the systemd units → curl `/health` on every service (any failure fails the job). Inactive until step 14 (manual trigger only).
   - Secrets named up front: `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`, `EC2_KNOWN_HOSTS` (pins the server's SSH key).
   - **What the pipelines expect from later steps** (each job switches on when its file appears):
-    - Root `pyproject.toml` is a uv workspace with a dev group holding `ruff`, `pytest`, `pytest-cov`; `uv.lock` committed.
+    - Each Python service has a dev group holding `ruff`, `pytest`, `pytest-cov`, and commits its own `uv.lock`.
     - Each Python service has `services/<name>/pyproject.toml`, package `<name>`, and `python -m <name>.openapi <path>` that writes its contract (step 1).
     - `python -m transit.migrate` applies DB migrations (step 1).
     - `services/web/package.json` has `lint`, `typecheck`, `build` scripts; `package-lock.json` committed (step 11); `playwright.config.ts` (step 13).

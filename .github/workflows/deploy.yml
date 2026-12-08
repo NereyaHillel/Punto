@@ -69,8 +69,10 @@ jobs:
           echo "::endgroup::"
 
           echo "::group::Python services"
-          uv sync --locked --all-packages --no-dev
-          uv run --no-sync --package transit python -m transit.migrate
+          for dir in services/*/; do
+            [ -f "$dir/pyproject.toml" ] && (cd "$dir" && uv sync --locked --no-dev)
+          done
+          (cd services/transit && uv run --no-sync python -m transit.migrate)
           echo "::endgroup::"
 
           echo "::group::web"

@@ -206,3 +206,11 @@ async def test_next_departure_prefers_rides_that_beat_walking(conn):
         max_door_to_door_s=20 * 60,  # nothing that fast (L6a on Friday takes 24 min)
     )
     assert (slow.candidate.trip_id, slow.beats_walking) == ("L2n", False)
+
+
+async def test_no_service_windows_means_no_candidates():
+    point = Point(32.0, 34.8)
+    found = await find_candidates(
+        None, origin=point, destination=point, radius_m=500, windows=[], time_type="depart_at"
+    )
+    assert found == []

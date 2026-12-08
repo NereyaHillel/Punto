@@ -233,6 +233,70 @@
         ],
         "type": "string"
       },
+      "HourOut": {
+        "properties": {
+          "day_type": {
+            "enum": [
+              "sun_thu",
+              "fri",
+              "sat"
+            ],
+            "title": "Day Type",
+            "type": "string"
+          },
+          "hour": {
+            "title": "Hour",
+            "type": "integer"
+          },
+          "median_delay_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Delay Min"
+          },
+          "n_buses": {
+            "title": "N Buses",
+            "type": "integer"
+          },
+          "on_time_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Time Pct"
+          },
+          "p90_delay_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90 Delay Min"
+          }
+        },
+        "required": [
+          "day_type",
+          "hour",
+          "on_time_pct",
+          "median_delay_min",
+          "p90_delay_min",
+          "n_buses"
+        ],
+        "title": "HourOut",
+        "type": "object"
+      },
       "LineOut": {
         "properties": {
           "agency_id": {
@@ -465,6 +529,185 @@
           "code"
         ],
         "title": "ProblemBody",
+        "type": "object"
+      },
+      "ReliabilityLineOut": {
+        "properties": {
+          "line_ref": {
+            "title": "Line Ref",
+            "type": "integer"
+          },
+          "short_name": {
+            "title": "Short Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line_ref",
+          "short_name"
+        ],
+        "title": "ReliabilityLineOut",
+        "type": "object"
+      },
+      "ReliabilityOut": {
+        "properties": {
+          "computed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed At"
+          },
+          "hours": {
+            "items": {
+              "$ref": "#/components/schemas/HourOut"
+            },
+            "title": "Hours",
+            "type": "array"
+          },
+          "line": {
+            "$ref": "#/components/schemas/ReliabilityLineOut"
+          },
+          "retry_after_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After S"
+          },
+          "selected": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelectedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "calculating",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stop": {
+            "$ref": "#/components/schemas/ArrivalStopOut"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WindowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "line",
+          "stop",
+          "status",
+          "retry_after_s",
+          "computed_at",
+          "window",
+          "selected",
+          "hours"
+        ],
+        "title": "ReliabilityOut",
+        "type": "object"
+      },
+      "SelectedOut": {
+        "properties": {
+          "day_type": {
+            "enum": [
+              "sun_thu",
+              "fri",
+              "sat"
+            ],
+            "title": "Day Type",
+            "type": "string"
+          },
+          "hour": {
+            "title": "Hour",
+            "type": "integer"
+          },
+          "median_delay_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Delay Min"
+          },
+          "n_buses": {
+            "title": "N Buses",
+            "type": "integer"
+          },
+          "on_time_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Time Pct"
+          },
+          "p90_delay_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90 Delay Min"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "hour",
+                  "day_type"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          }
+        },
+        "required": [
+          "day_type",
+          "hour",
+          "on_time_pct",
+          "median_delay_min",
+          "p90_delay_min",
+          "n_buses",
+          "scope"
+        ],
+        "title": "SelectedOut",
         "type": "object"
       },
       "Sort": {
@@ -784,6 +1027,26 @@
         ],
         "title": "WalkOut",
         "type": "object"
+      },
+      "WindowOut": {
+        "properties": {
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "WindowOut",
+        "type": "object"
       }
     }
   },
@@ -883,6 +1146,102 @@
           }
         },
         "summary": "Get Places"
+      }
+    },
+    "/v1/reliability": {
+      "get": {
+        "description": "How often the line is on time at the stop (last 30 days). The first request for a\npair answers `calculating` at once; ask again after `retry_after_s`.",
+        "operationId": "get_reliability_v1_reliability_get",
+        "parameters": [
+          {
+            "description": "line_ref (one direction)",
+            "in": "query",
+            "name": "line",
+            "required": true,
+            "schema": {
+              "description": "line_ref (one direction)",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Line",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The code on the stop's sign",
+            "in": "query",
+            "name": "stop",
+            "required": true,
+            "schema": {
+              "description": "The code on the stop's sign",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Stop",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "When the rider boards; without an offset = local. Default: now",
+            "in": "query",
+            "name": "at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "When the rider boards; without an offset = local. Default: now",
+              "title": "At"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReliabilityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource (code NOT_FOUND)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request (code VALIDATION)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database unavailable (code UNAVAILABLE)"
+          }
+        },
+        "summary": "Get Reliability"
       }
     },
     "/v1/stops": {

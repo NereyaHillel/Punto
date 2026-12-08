@@ -18,20 +18,24 @@ deploy/              systemd units (step 14)
 .github/workflows/   pr.yml (every PR), deploy.yml (merge to main)
 ```
 
-The Python services are members of one uv workspace (root `pyproject.toml`), Python 3.14.
+Each Python service is its own uv project (`pyproject.toml`, `uv.lock`, `.venv` in its folder), Python 3.14. There is no root project; the shared lint rules are in `ruff.toml`.
 
 ## Commands
 
 ```bash
-uv sync                                   # install Python deps for all services
-uv run ruff check . && uv run ruff format --check .
-uv run --package transit pytest           # same for --package assistant
+# Python: run inside the service's folder (same for services/assistant)
+cd services/transit
+uv sync                                   # install this service's deps into its .venv
+uv run pytest
 # Postgres runs locally (no Docker): dev DB punto, test DB punto_test, URLs in services/transit/.env
 
-uv run --package transit python -m transit.migrate         # apply DB migrations
-uv run --package transit transit                           # serve transit on :8001
-uv run --package transit python -m transit.openapi contracts/openapi/transit.json   # regenerate contract
-uv run --package transit python -m transit.load_timetable  # download + load the bus timetable (~3 min)
+uv run python -m transit.migrate          # apply DB migrations
+uv run transit                            # serve transit on :8001
+uv run python -m transit.openapi ../../contracts/openapi/transit.json   # regenerate contract
+uv run python -m transit.load_timetable   # download + load the bus timetable (~3 min)
+
+# Lint and format: from the repo root
+uv run --project services/transit ruff check . && uv run --project services/transit ruff format --check .
 
 cd services/web
 npm ci

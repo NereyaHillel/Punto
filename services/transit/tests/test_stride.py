@@ -313,3 +313,43 @@ async def test_request_joins_a_refresh_already_running(client, clock):
     release.set()
     assert [p.ride_id for p in await waiting] == [2]
     assert route.call_count == 2
+
+
+@respx.mock
+async def test_waiting_request_does_not_repeat_a_failed_fetch(client):
+    async def slow_503(request):
+        await asyncio.sleep(0.02)
+        return httpx.Response(503)
+
+    route = respx.get(URL).mock(side_effect=slow_503)
+    results = await asyncio.gather(
+        client.live_positions(1), client.live_positions(1), return_exceptions=True
+    )
+    assert [type(r) for r in results] == [StrideUnavailable, StrideUnavailable]
+    assert route.call_count == 2  # one request and its retry, not two of each
+
+
+@respx.mock
+async def test_unexpected_refresh_error_is_logged_and_keeps_old(client, clock, caplog):
+    route = respx.get(URL).respond(200, json=[point(ride=1)])
+    await client.live_positions(1)
+    route.mock(side_effect=RuntimeError("boom"))
+    clock.t += 90
+    await client.live_positions(1)
+    await client.drain()
+    assert "Stride refresh failed for line 1" in caplog.text
+    assert [p.ride_id for p in await client.live_positions(1)] == [1]
+    await client.drain()
+
+
+@respx.mock
+async def test_html_body_is_unavailable(client):
+    respx.get(URL).respond(200, text="<html>maintenance</html>")
+    with pytest.raises(StrideUnavailable):
+        await client.live_positions(1)
+
+
+@respx.mock
+async def test_timestamp_without_offset_dropped(client):
+    respx.get(URL).respond(200, json=[point(ride=1, recorded="2026-12-07T15:20:00")])
+    assert await client.live_positions(1) == []

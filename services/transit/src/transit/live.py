@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from transit.planner import service_windows
 from transit.problems import Problem
+from transit.reliability import day_type_of, select, stored
 from transit.settings import Settings
 from transit.stride import LivePosition, StrideClient, StrideUnavailable
 from transit.trip_candidates import EARTH_RADIUS_M, TZ, instant, runs_on
@@ -243,6 +244,17 @@ _CALLS = f"""
 """
 
 
+async def line_at_stop(conn: AsyncConnection, code: int, line_ref: int):
+    """The stop's names and the line's number; NOT_FOUND unless riders can board that
+    line at that stop code."""
+    stop = (await conn.execute(text(_LINE_AT_STOP), {"code": code, "line": line_ref})).first()
+    if stop is None:
+        raise Problem("NOT_FOUND", 404, f"no stop with code {code}")
+    if not stop.served:
+        raise Problem("NOT_FOUND", 404, f"line {line_ref} does not stop at {code}")
+    return stop
+
+
 async def arrivals(
     engine: AsyncEngine,
     stride: StrideClient,
@@ -258,11 +270,12 @@ async def arrivals(
     ahead = timedelta(minutes=settings.arrivals_ahead_minutes)
     windows = service_windows(now - late, now + ahead)
     async with engine.connect() as conn:
-        stop = (await conn.execute(text(_LINE_AT_STOP), {"code": code, "line": line_ref})).first()
-        if stop is None:
-            raise Problem("NOT_FOUND", 404, f"no stop with code {code}")
-        if not stop.served:
-            raise Problem("NOT_FOUND", 404, f"line {line_ref} does not stop at {code}")
+        stop = await line_at_stop(conn, code, line_ref)
+        # Stored figures only: arrivals never starts a computation (it would not wait).
+        run, cells = await stored(conn, line_ref, code)
+        max_age = timedelta(days=settings.reliability_colour_max_age_days)
+        if run is None or now - run.computed_at > max_age:
+            cells = []  # too old to vouch for the line
         rows = await conn.execute(
             text(_CALLS),
             {
@@ -326,6 +339,13 @@ async def arrivals(
             scheduled = eta = upcoming[0]
         if eta < now:
             continue
+        local = scheduled.astimezone(TZ)
+        on_time = select(
+            cells,
+            day_type_of(local.date()),
+            local.hour,
+            min_buses=settings.reliability_min_buses,
+        ).on_time_pct
         bus = Bus(
             trip_id=trip_id,
             service_date=day,
@@ -334,10 +354,10 @@ async def arrivals(
             minutes=math.ceil((eta - now).total_seconds() / 60),
             delay_min=delay_min,
             gps_age_min=age,
-            on_time_pct=None,  # step 6
+            on_time_pct=on_time,
             colour=colour(
                 age,
-                None,
+                on_time,
                 fresh=settings.gps_fresh_minutes,
                 stale=settings.gps_stale_minutes,
                 on_time_green=settings.on_time_pct_green,

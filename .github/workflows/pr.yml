@@ -2,11 +2,11 @@
 #
 # Each job runs only once the code it checks exists, so this is green from
 # workflow step 0 and tightens itself as services land:
-#   python    services/<name>/pyproject.toml   (uv workspace members)
+#   python    services/<name>/pyproject.toml   (one uv project each)
 #   web       services/web/package.json
 #   openapi   services/<name>/src/<name>/openapi.py
 #   e2e       services/web/playwright.config.ts
-
+                                    
 name: PR
 
 on:
@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  COVERAGE_MIN: "80"
+  COVERAGE_MIN: "100"
   NODE_VERSION: "24"
 
 jobs:
@@ -58,9 +58,9 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --locked --all-packages
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
+      # From the repo root, so docs and every service are checked with one pinned ruff.
+      - run: uv run --project services/transit --locked ruff check .
+      - run: uv run --project services/transit --locked ruff format --check .
 
   python-test:
     name: Python · pytest (${{ matrix.service }})
@@ -94,12 +94,13 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --locked --all-packages
+      - run: uv sync --locked
+        working-directory: services/${{ matrix.service }}
       # Tests never call Stride, Nominatim or a real LLM (CLAUDE.md), so no secrets here.
       - name: pytest with coverage gate
         working-directory: services/${{ matrix.service }}
         run: >
-          uv run --package ${{ matrix.service }} pytest
+          uv run pytest
           --cov=${{ matrix.service }} --cov-report=term-missing
           --cov-fail-under=${{ env.COVERAGE_MIN }}
 
@@ -134,10 +135,14 @@ jobs:
         if: needs.detect.outputs.python != '[]'
       - name: Python (pip-audit on the locked dependencies)
         if: needs.detect.outputs.python != '[]'
+        env:
+          SERVICES: ${{ join(fromJSON(needs.detect.outputs.python), ' ') }}
         run: |
-          uv export --locked --all-packages --no-dev --no-emit-workspace --no-hashes \
-            --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
-          uvx pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+          for name in $SERVICES; do
+            uv export --project "services/$name" --locked --no-dev --no-emit-project --no-hashes \
+              --format requirements-txt -o "$RUNNER_TEMP/$name.txt"
+            uvx pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/$name.txt"
+          done
       - uses: actions/setup-node@v5
         if: needs.detect.outputs.web == 'true'
         with:
@@ -157,13 +162,12 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --locked --all-packages
       - name: Regenerate contracts/openapi/<service>.json
         env:
           SERVICES: ${{ join(fromJSON(needs.detect.outputs.openapi), ' ') }}
         run: |
           for name in $SERVICES; do
-            uv run --package "$name" python -m "$name.openapi" "contracts/openapi/$name.json"
+            uv run --project "services/$name" --locked python -m "$name.openapi" "contracts/openapi/$name.json"
           done
       - name: Fail if a committed contract is stale or missing
         run: |

@@ -113,7 +113,7 @@ class StopStat(Base):
     __tablename__ = "stop_stats"
     __table_args__ = (
         CheckConstraint(f"day_type IN {DAY_TYPES!r}", name="day_type"),
-        CheckConstraint("hour BETWEEN 0 AND 23", name="hour"),
+        CheckConstraint("hour BETWEEN -1 AND 23", name="hour"),  # -1: whole day type,
     )
 
     line_ref: Mapped[int] = _key()
@@ -125,3 +125,15 @@ class StopStat(Base):
     p90_delay_s: Mapped[int | None] = mapped_column(Integer)
     n_buses: Mapped[int] = mapped_column(Integer)
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class StopStatRun(Base):
+    """That a line + stop was computed (even with nothing usable)."""
+
+    __tablename__ = "stop_stats_runs"
+
+    line_ref: Mapped[int] = _key()
+    stop_id: Mapped[int] = _key()
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    window_from: Mapped[date] = mapped_column(Date)
+    window_to: Mapped[date] = mapped_column(Date)

@@ -119,3 +119,14 @@ def test_health_server_that_never_replies_is_bounded(make_client):
         srv.close()
     assert r.status_code == 503
     assert elapsed < 3.5
+
+
+def test_run_serves_on_the_configured_port(monkeypatch):
+    from transit import main
+    from transit.settings import get_settings
+
+    served = []
+    monkeypatch.setattr(main.uvicorn, "run", lambda app, **kw: served.append((app, kw)))
+    main.run()
+    port = get_settings().port
+    assert served == [("transit.main:app", {"host": "127.0.0.1", "port": port})]

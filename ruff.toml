@@ -1,0 +1,10 @@
+# Lint and format rules shared by every Python service. Each service is its own uv
+# project with its own .venv; there is no root project.
+target-version = "py314"
+line-length = 100
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[lint.isort]
+known-first-party = ["transit", "assistant"]
