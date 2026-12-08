@@ -160,7 +160,7 @@ flowchart LR
 | Trigger | Steps |
 |---|---|
 | Every PR (branches from day 1, never push to `main`) | Python: ruff → pytest with coverage gate. web: lint → type check → build. Dependency audit, OpenAPI files in `contracts/openapi/` up to date, Playwright |
-| Merge to `main` | SSH to EC2: pull, `uv sync --locked`, `npm ci && npm run build`, restart units, `/health` on every service (fails the job) |
+| Merge to `main` | SSH to EC2: pull, `uv sync --locked` in each Python service, `npm ci && npm run build`, restart units, `/health` on every service (fails the job) |
 
 ## 9. Test plan
 
