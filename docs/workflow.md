@@ -157,8 +157,8 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 
 **Goal:** the page layout and the only API the browser calls.
 
-- Next.js + shadcn/ui; chat on the left, map on the right (top half on a phone); react-leaflet with OpenStreetMap tiles.
-- `/api/v1/chat`, `/api/v1/stops`, `/api/v1/reliability`, `/api/v1/arrivals`, `/api/v1/tracking/{id}` route handlers forwarding to the services.
+- Next.js + shadcn/ui, Hebrew and right to left; the opening chat screen ([web design](superpowers/specs/2026-12-08-web-design.md)).
+- `/api/v1/chat`, `/api/v1/stops`, `/api/v1/reliability`, `/api/v1/arrivals`, `/api/v1/tracking/{id}`, `/api/v1/shapes/{id}` route handlers forwarding to the services.
 
 **Done when:** route handler tests with the services mocked; lint, type check and build green.
 
@@ -166,7 +166,7 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 
 **Goal:** the full Ask → Confirm → Choose flow from spec §2.
 
-- Chat with streaming (Input + ScrollArea); `confirm_places` → pins with **Confirm** / **Change**, draggable; several matches → rider taps one.
+- Chat with streaming; `confirm_places` → a map card inside the chat (react-leaflet, OpenStreetMap) with **Confirm** / **Change**, draggable pins; several matches → rider taps one.
 - `options` → up to 5 cards (Card + Accordion), top one expanded, sort Toggle Group; expanded card loads reliability and arrivals directly (Skeleton while loading), coloured minutes.
 - GPS origin when allowed; otherwise the assistant asks.
 
@@ -174,7 +174,7 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 
 ## Step 13: web tracking + Playwright
 
-**Goal:** *Start* opens a full-screen map with the stops and the bus (dashed when estimated), refreshed every 30 s.
+**Goal:** *Start* opens the trip screen: a map and a stop list with the bus on the line (dashed when estimated), refreshed every 30 s.
 
 **Done when:** Playwright: chat → map confirm → option cards, top one expanded → *Start* → map (services mocked). Added to `pr.yml`.
 

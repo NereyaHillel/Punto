@@ -44,8 +44,9 @@ uv run --project services/transit ruff check . && uv run --project services/tran
 
 cd services/web
 npm ci
-npm run lint && npm run typecheck && npm run build
-npx playwright test
+npm run lint && npm run typecheck && npm test && npm run build
+npm run dev                               # :3000; needs transit (and assistant for the chat)
+npx playwright test                       # from step 13
 ```
 
 ## Rules that are easy to break

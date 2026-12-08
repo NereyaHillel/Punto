@@ -1,0 +1,59 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* The design's tokens (docs/superpowers/specs/2026-12-08-web-design.md "Look"), and
+   shadcn's names mapped onto them. One light theme: no dark one is designed. */
+@theme inline {
+  --color-ink: #142038;
+  --color-ink-soft: #4a5568;
+  --color-ground: #f2f4f7;
+  --color-line: #dde2ea;
+  --color-road: #1b4fd1;
+  --color-plate: #ffc928;
+  --color-passed: #9aa5b5;
+  --color-sure: #0f7040;
+  --color-partial: #9a5300;
+  --color-schedule: #a8261c;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --radius-lg: var(--radius);
+
+  --font-sans: var(--font-plex), sans-serif;
+  --font-heading: var(--font-sign), var(--font-plex), sans-serif;
+}
+
+:root {
+  --background: #f2f4f7;
+  --foreground: #142038;
+  --primary: #1b4fd1;
+  --primary-foreground: #ffffff;
+  --muted: #e3e8ef;
+  --muted-foreground: #4a5568;
+  --border: #dde2ea;
+  --input: #c5ccd8;
+  --ring: #1b4fd1;
+  --destructive: #a8261c;
+  --radius: 0.875rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
