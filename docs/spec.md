@@ -93,11 +93,13 @@ flowchart LR
 
 | Tool | Returns |
 |---|---|
-| `find_place(text)` | Matching stops and addresses |
-| `plan_trip(origin, destination, time, sort)` | Up to 5 options |
-| `stop_reliability(line, stop)` | On-time % per hour, typical and bad-day delay |
-| `next_buses(stop, line)` | Minutes + colour + GPS age |
-| `bus_position(trip, service_date)` | Where the bus is now, live or estimated |
+| `find_place(text, near?)` | Matching stops and addresses |
+| `plan_trip(origin, destination, time?, time_type?, sort?, walk_radius_m?)` | Up to 5 options |
+| `stop_reliability(line_ref, stop_code, at?)` | On-time % per hour, typical and bad-day delay |
+| `next_buses(stop_code, line_ref)` | Minutes + colour + GPS age |
+| `bus_position(trip_id, service_date)` | Where the bus is now, live or estimated, and its next 3 stops |
+
+Each tool answers what its REST endpoint answers, from the same code. Errors carry the same codes (`VALIDATION`, `NOT_FOUND`, `UNAVAILABLE`). `/mcp` is reachable **from the same machine only** until the deploy step decides how outside AI clients (FR7) get in, since only `web`'s port is open (§7).
 
 **Stride in one place:** `transit/stride.py` is the only code that knows Stride's URLs and fields; it returns our own types and holds the timeout and retries. Changing provider later = replacing this one file.
 
