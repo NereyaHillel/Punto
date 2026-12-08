@@ -23,12 +23,13 @@ log = logging.getLogger(__name__)
 
 LOAD_LOCK_KEY = SCHEMA_LOCK_KEY  # one load at a time, and no migration during a load
 DROP_LOCK_TIMEOUT = "5s"  # never wait on readers of an old schema for longer
-TABLES = ("routes", "stops", "calendar", "trips", "stop_times", "feed")
+TABLES = ("routes", "stops", "calendar", "trips", "stop_times", "shapes", "feed")
 COLUMNS = {
     "routes": "line_ref, agency_id, short_name, long_name",
     "stops": "id, code, name, lat, lon, name_en, city_he, city_en",
     "calendar": "service_id, sun, mon, tue, wed, thu, fri, sat, start_date, end_date",
-    "trips": "id, line_ref, service_id, headsign, direction_id",
+    "trips": "id, line_ref, service_id, headsign, direction_id, shape_id",
+    "shapes": "id, lats, lons",
     "stop_times": "trip_id, seq, stop_id, arrival_s, departure_s, pickup_type, drop_off_type",
 }
 _FEED_COLS = (
@@ -50,6 +51,8 @@ _PRUNE = (
        WHERE NOT EXISTS (SELECT 1 FROM gtfs_new.trips t WHERE t.line_ref = r.line_ref)""",
     """DELETE FROM gtfs_new.stops s
        WHERE NOT EXISTS (SELECT 1 FROM gtfs_new.stop_times st WHERE st.stop_id = s.id)""",
+    """DELETE FROM gtfs_new.shapes s
+       WHERE NOT EXISTS (SELECT 1 FROM gtfs_new.trips t WHERE t.shape_id = s.id)""",
 )
 
 
@@ -202,8 +205,18 @@ def _build(conn, feed, today, last_modified, previous, allow_shrink) -> FeedInfo
             _copy(cur, "routes", (r for r in feed.routes() if not line_refs.add(r[0])))
             _copy(cur, "stops", feed.stops())
             _copy(cur, "calendar", feed.calendar())
-            _copy(cur, "trips", (t for t in feed.trips(line_refs) if not trip_ids.add(t[0])))
+            shape_ids: set[str] = set()
+
+            def trips():
+                for trip in feed.trips(line_refs):
+                    trip_ids.add(trip[0])
+                    if trip[5]:
+                        shape_ids.add(trip[5])
+                    yield trip
+
+            _copy(cur, "trips", trips())
             _copy(cur, "stop_times", feed.stop_times(trip_ids))
+            _copy(cur, "shapes", feed.shapes(shape_ids))
             for sql in _PRUNE:
                 cur.execute(sql)
             start, end = _verify(cur, today, previous, allow_shrink)

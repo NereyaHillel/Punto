@@ -3,7 +3,7 @@ from datetime import date
 
 import psycopg
 import pytest
-from gtfs_helpers import make_feed, tiny_text
+from gtfs_helpers import SHAPES, make_feed, tiny_text
 
 from transit import timetable
 from transit.gtfs_feed import FeedError
@@ -368,3 +368,14 @@ def test_duplicate_stop_id_keeps_old(timetable_db, tmp_path):
     with pytest.raises(LoadError, match="duplicate key"):
         load(timetable_db, make_feed(tmp_path, {"stops.txt": stops}, name="b.zip"), today=TODAY)
     _assert_old_kept(timetable_db)
+
+
+def test_load_keeps_the_shapes_of_bus_trips(timetable_db, tmp_path):
+    trips = tiny_text("trips.txt").replace("t1,North,0,,", "t1,North,0,s1,")
+    trips = trips.replace("t9,Haifa,0,,", "t9,Haifa,0,zz,")
+    load(timetable_db, make_feed(tmp_path, {"trips.txt": trips, "shapes.txt": SHAPES}), today=TODAY)
+    with psycopg.connect(plain_url(timetable_db)) as conn:
+        shapes = conn.execute("select id, cardinality(lats) from gtfs.shapes").fetchall()
+        rows = conn.execute("select id, shape_id from gtfs.trips order by id").fetchall()
+    assert shapes == [("s1", 3)]
+    assert rows == [("t1", "s1"), ("t2", None), ("t3", None)]

@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     live_off_route_m: float = 300  # farther from the route than this: not this ride
     live_off_route_share: float = 0.25  # ... or this share of a long stop-to-stop gap
     live_terminal_radius_m: float = 50  # this close to the first stop = still waiting
+    # Tracking: a stop further than this from the road shape is not matched to it.
+    route_match_max_m: float = 100
     arrivals_count: int = 3
     arrivals_ahead_minutes: float = 180
 

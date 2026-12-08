@@ -16,6 +16,7 @@ from transit.nominatim import NamedPlace, NominatimUnavailable
 from transit.planner import Option, PlanRequest, Sort, plan_trip
 from transit.problems import NOT_FOUND_RESPONSE, PROBLEM_RESPONSES, Problem
 from transit.reliability import Figure, day_type_of, select
+from transit.route_line import Source
 from transit.stop_search import (
     in_israel,
     is_stop_code,
@@ -24,6 +25,7 @@ from transit.stop_search import (
     search_stops,
     stops_in_bbox,
 )
+from transit.tracking import State, tracking, trip_line
 from transit.trip_candidates import TZ, Point, TimeType
 
 log = logging.getLogger(__name__)
@@ -491,3 +493,107 @@ async def get_reliability(
         if c.hour >= 0 and c.n_buses >= minimum
     ]
     return out
+
+
+# --- GET /v1/trips/{id}/tracking (step 7) ---------------------------------------------
+
+
+class TrackStopOut(BaseModel):
+    code: int
+    name_he: str
+    name_en: str | None
+    lat: float
+    lon: float
+    scheduled_at: datetime
+    expected_at: datetime
+    passed: bool
+
+
+class LastSeenOut(BaseModel):
+    lat: float
+    lon: float
+    at: datetime
+
+
+class TrackBusOut(BaseModel):
+    source: Literal["live", "estimated"]
+    state: State
+    lat: float
+    lon: float
+    delay_min: int | None
+    gps_age_min: int | None
+    last_seen: LastSeenOut | None
+
+
+class TrackingOut(BaseModel):
+    trip: TripOut
+    line: ArrivalLineOut
+    live: Literal["ok", "unavailable"]
+    as_of: datetime
+    bus: TrackBusOut
+    stops: list[TrackStopOut]
+
+
+@router.get("/trips/{trip_id}/tracking", response_model=TrackingOut, responses=NOT_FOUND_RESPONSE)
+async def get_tracking(
+    request: Request,
+    engine: Annotated[AsyncEngine, Depends(get_engine)],
+    now: Annotated[datetime, Depends(get_now)],
+    trip_id: Annotated[str, Path(description="trip.id from trip-plans or arrivals")],
+    service_date: Annotated[date, Query(description="trip.service_date from the same answer")],
+) -> TrackingOut:
+    """The trip's stops and where its bus should be now: `live` from recent GPS, else
+    `estimated` from the timetable. Live data being unavailable is never an error."""
+    found = await tracking(
+        engine,
+        request.app.state.stride,
+        request.app.state.route_lines,
+        trip_id=trip_id,
+        service_date=service_date,
+        now=now,
+        settings=request.app.state.settings,
+    )
+    return TrackingOut(
+        trip=TripOut(id=trip_id, service_date=service_date),
+        line=ArrivalLineOut(
+            line_ref=found.line_ref, short_name=found.short_name, headsign=found.headsign
+        ),
+        live=found.live,
+        as_of=now,
+        bus=TrackBusOut(**asdict(found.bus)),
+        stops=[TrackStopOut(**asdict(s)) for s in found.stops],
+    )
+
+
+# --- GET /v1/trips/{id}/shape (step 7) ------------------------------------------------
+
+
+class ShapeTripOut(BaseModel):
+    id: str
+
+
+class ShapeOut(BaseModel):
+    trip: ShapeTripOut
+    source: Source
+    points: list[tuple[float, float]]
+
+
+@router.get("/trips/{trip_id}/shape", response_model=ShapeOut, responses=NOT_FOUND_RESPONSE)
+async def get_shape(
+    request: Request,
+    engine: Annotated[AsyncEngine, Depends(get_engine)],
+    trip_id: Annotated[str, Path(description="trip.id from trip-plans or arrivals")],
+) -> ShapeOut:
+    """The line to draw for a trip, as [lat, lon] points; fetch it once. `road` follows
+    the streets, `stops` is straight lines between stops, `mixed` is some of each."""
+    line = await trip_line(
+        engine,
+        request.app.state.route_lines,
+        trip_id=trip_id,
+        settings=request.app.state.settings,
+    )
+    return ShapeOut(
+        trip=ShapeTripOut(id=trip_id),
+        source=line.source,
+        points=[(round(lat, 6), round(lon, 6)) for lat, lon in line.points],
+    )

@@ -7,8 +7,11 @@ in the column order of the `gtfs.*` tables, ready for COPY. Buses only.
 
 import csv
 import io
+import logging
 import re
 import zipfile
+import zlib
+from array import array
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from email.utils import format_datetime, parsedate_to_datetime
@@ -16,6 +19,8 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
+
+log = logging.getLogger(__name__)
 
 REQUIRED_FILES = ("routes.txt", "stops.txt", "calendar.txt", "trips.txt", "stop_times.txt")
 BUS_ROUTE_TYPE = "3"  # spec §2: buses only (no trains, light rail, ferries, on-demand)
@@ -179,9 +184,44 @@ class Feed:
                 int(r["service_id"]),
                 r.get("trip_headsign", ""),
                 direction,
+                r.get("shape_id") or None,
             )
 
         return self._read("trips.txt", conv)
+
+    def shapes(self, ids: set[str]) -> Iterator[tuple[str, list[float], list[float]]]:
+        """(shape_id, lats, lons) in point order, from shapes.txt (optional file). The
+        road line is a nicety, so a broken row is skipped rather than failing the load."""
+        if "shapes.txt" not in self._zip.namelist():
+            return
+        # ~7 million rows: packed arrays, not Python objects (sequence, lat, lon).
+        found: dict[str, tuple[array, array, array]] = {}
+        try:
+            for row in self._rows("shapes.txt"):
+                shape_id = row.get("shape_id")
+                if shape_id not in ids:
+                    continue
+                try:
+                    seq = int(row["shape_pt_sequence"])
+                    lat, lon = float(row["shape_pt_lat"]), float(row["shape_pt_lon"])
+                    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                        continue
+                    points = found.get(shape_id)
+                    if points is None:
+                        points = found[shape_id] = (array("q"), array("f"), array("f"))
+                    points[0].append(seq)
+                    points[1].append(lat)
+                    points[2].append(lon)
+                except KeyError, TypeError, ValueError, OverflowError:
+                    continue
+        except (UnicodeDecodeError, csv.Error, zipfile.BadZipFile, zlib.error) as exc:
+            log.warning("shapes.txt is unreadable, loading without road routes: %s", exc)
+            return
+        for shape_id, (seqs, lats, lons) in found.items():
+            if len(seqs) < 2:
+                continue  # one point is not a line
+            order = sorted(range(len(seqs)), key=seqs.__getitem__)
+            yield shape_id, [lats[i] for i in order], [lons[i] for i in order]
 
     def stop_times(self, trip_ids: set[str]) -> Iterator[tuple]:
         def conv(r: dict[str, str]) -> tuple | None:

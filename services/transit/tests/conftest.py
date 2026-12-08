@@ -65,7 +65,7 @@ def timetable_db(test_db_url):
         conn.execute("DROP SCHEMA IF EXISTS gtfs_old CASCADE")
         conn.execute(
             "TRUNCATE gtfs.routes, gtfs.stops, gtfs.calendar, gtfs.trips,"
-            " gtfs.stop_times, gtfs.feed"
+            " gtfs.stop_times, gtfs.shapes, gtfs.feed"
         )
         conn.execute("TRUNCATE stop_stats, stop_stats_runs")
     return test_db_url
@@ -157,6 +157,18 @@ def live_db(timetable_db, tmp_path):
 
 
 @pytest.fixture
+def stride():
+    """Stride's live-positions request, mocked: no buses unless a test says otherwise."""
+    import respx
+
+    url = Settings(_env_file=None).stride_url + "/siri_vehicle_locations/list"
+    with respx.mock(assert_all_called=False) as mock:
+        route = mock.get(url)
+        route.respond(200, json=[])
+        yield route
+
+
+@pytest.fixture
 def arrivals_client(planner_db, make_client):
     """A TestClient on the planner feed; `client.set_now(datetime)` fixes the clock for
     both the API and the Stride client (which drops points from the "future")."""
@@ -206,3 +218,42 @@ def reliability_client(planner_db, make_client):
         )
         client.finish = lambda: client.portal.call(state.reliability.drain)
         yield client
+
+
+# A road for L6a that bends east between B1 and A2, then runs straight back to A1.
+L6A_SHAPE = [
+    (31.9991, 34.8),
+    (32.02, 34.81),
+    (32.0441, 34.8),
+    (32.02, 34.8),
+    (32.0036, 34.8),
+    (32.0, 34.8074),
+]
+
+
+def road_feed(tmp_path):
+    """The planner feed with a road shape for L6a."""
+    from gtfs_helpers import PLANNER, make_feed
+
+    trips = (PLANNER / "trips.txt").read_text("utf-8-sig")
+    assert "L6a,Loop,0,," in trips
+    shapes = "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n" + "".join(
+        f"s6,{lat},{lon},{seq}\n" for seq, (lat, lon) in enumerate(L6A_SHAPE)
+    )
+    return make_feed(
+        tmp_path,
+        {"trips.txt": trips.replace("L6a,Loop,0,,", "L6a,Loop,0,s6,"), "shapes.txt": shapes},
+        name="road.zip",
+        source=PLANNER,
+    )
+
+
+@pytest.fixture
+def road_client(arrivals_client, timetable_db, tmp_path):
+    """arrivals_client after loading the road feed over the planner feed."""
+    from datetime import date
+
+    from transit.timetable import load
+
+    load(timetable_db, road_feed(tmp_path), today=date(*PLANNER_TODAY))
+    return arrivals_client
