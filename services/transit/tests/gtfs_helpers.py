@@ -12,6 +12,8 @@ from pathlib import Path
 
 TINY = Path(__file__).parent / "fixtures" / "gtfs" / "tiny"
 PLANNER = Path(__file__).parent / "fixtures" / "gtfs" / "planner"
+# One real trip of line 40 (2026-12-07), copied from the Ministry feed for live matching.
+LIVE = Path(__file__).parent / "fixtures" / "gtfs" / "live"
 
 
 def make_feed(

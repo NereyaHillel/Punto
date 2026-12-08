@@ -1,0 +1,2 @@
+route_id,agency_id,route_short_name,route_long_name,route_desc,route_type,route_color
+2444,5,40,מסוף אוניברסיטת ת''א -תל אביב יפו<->ת.רק''ל הקוממיות/דרך בגין-בת ים-10,2444-1-0,3,

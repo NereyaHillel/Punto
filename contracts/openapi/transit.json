@@ -1,6 +1,174 @@
 {
   "components": {
     "schemas": {
+      "ArrivalLineOut": {
+        "properties": {
+          "headsign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headsign"
+          },
+          "line_ref": {
+            "title": "Line Ref",
+            "type": "integer"
+          },
+          "short_name": {
+            "title": "Short Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line_ref",
+          "short_name",
+          "headsign"
+        ],
+        "title": "ArrivalLineOut",
+        "type": "object"
+      },
+      "ArrivalStopOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "name_he": {
+            "title": "Name He",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name_he",
+          "name_en"
+        ],
+        "title": "ArrivalStopOut",
+        "type": "object"
+      },
+      "ArrivalsOut": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "buses": {
+            "items": {
+              "$ref": "#/components/schemas/BusOut"
+            },
+            "title": "Buses",
+            "type": "array"
+          },
+          "line": {
+            "$ref": "#/components/schemas/ArrivalLineOut"
+          },
+          "live": {
+            "enum": [
+              "ok",
+              "unavailable"
+            ],
+            "title": "Live",
+            "type": "string"
+          },
+          "stop": {
+            "$ref": "#/components/schemas/ArrivalStopOut"
+          }
+        },
+        "required": [
+          "stop",
+          "line",
+          "live",
+          "as_of",
+          "buses"
+        ],
+        "title": "ArrivalsOut",
+        "type": "object"
+      },
+      "BusOut": {
+        "properties": {
+          "colour": {
+            "$ref": "#/components/schemas/Colour"
+          },
+          "delay_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delay Min"
+          },
+          "eta": {
+            "format": "date-time",
+            "title": "Eta",
+            "type": "string"
+          },
+          "gps_age_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gps Age Min"
+          },
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "on_time_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Time Pct"
+          },
+          "scheduled_at": {
+            "format": "date-time",
+            "title": "Scheduled At",
+            "type": "string"
+          },
+          "trip": {
+            "$ref": "#/components/schemas/TripOut"
+          }
+        },
+        "required": [
+          "trip",
+          "scheduled_at",
+          "eta",
+          "minutes",
+          "delay_min",
+          "gps_age_min",
+          "on_time_pct",
+          "colour"
+        ],
+        "title": "BusOut",
+        "type": "object"
+      },
       "CallOut": {
         "properties": {
           "code": {
@@ -56,6 +224,14 @@
         ],
         "title": "CallOut",
         "type": "object"
+      },
+      "Colour": {
+        "enum": [
+          "green",
+          "orange",
+          "red"
+        ],
+        "type": "string"
       },
       "LineOut": {
         "properties": {
@@ -820,6 +996,83 @@
           }
         },
         "summary": "Get Stops"
+      }
+    },
+    "/v1/stops/{code}/arrivals": {
+      "get": {
+        "description": "The next buses of a line at a stop with a colour for how far to trust the minutes.\nIf live data is unavailable the timetable times come back red, never an error.",
+        "operationId": "get_arrivals_v1_stops__code__arrivals_get",
+        "parameters": [
+          {
+            "description": "The code on the stop's sign",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "description": "The code on the stop's sign",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Code",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "line_ref (one direction)",
+            "in": "query",
+            "name": "line",
+            "required": true,
+            "schema": {
+              "description": "line_ref (one direction)",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Line",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArrivalsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource (code NOT_FOUND)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request (code VALIDATION)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database unavailable (code UNAVAILABLE)"
+          }
+        },
+        "summary": "Get Arrivals"
       }
     },
     "/v1/trip-plans": {

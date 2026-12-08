@@ -44,6 +44,9 @@ PROBLEM_RESPONSES: dict[int | str, dict[str, Any]] = {
     422: _problem_response_doc("Invalid request (code VALIDATION)"),
     503: _problem_response_doc("Database unavailable (code UNAVAILABLE)"),
 }
+NOT_FOUND_RESPONSE: dict[int | str, dict[str, Any]] = {
+    404: _problem_response_doc("No such resource (code NOT_FOUND)")
+}
 
 
 class Problem(Exception):

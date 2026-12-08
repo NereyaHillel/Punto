@@ -33,10 +33,26 @@ class Settings(BaseSettings):
     nominatim_cache_hours: float = 24
     port: int = 8001
 
-    # ETA colour (spec §3)
-    gps_fresh_minutes: float = 2
-    gps_stale_minutes: float = 5
+    # ETA colour (spec §3). Fitted to Stride's ~12 min delay; with the Ministry's
+    # real-time feed these go back to 2 and 5.
+    gps_fresh_minutes: float = 15
+    gps_stale_minutes: float = 25
     on_time_pct_green: float = 70
+
+    # Live buses (step 5)
+    stride_url: str = "https://open-bus-stride-api.hasadna.org.il"
+    stride_user_agent: str = "Punto/0.1"
+    stride_live_timeout_s: float = 12  # includes the one retry; a line takes 3-10 s
+    live_cache_seconds: float = 60
+    live_stale_max_seconds: float = 300  # older positions are served while refreshing
+    live_lookback_minutes: float = 30
+    live_ride_max_hours: float = 8  # longest ride asked for (Tel Aviv - Eilat is ~5 h)
+    live_max_delay_minutes: float = 90
+    live_off_route_m: float = 300  # farther from the route than this: not this ride
+    live_off_route_share: float = 0.25  # ... or this share of a long stop-to-stop gap
+    live_terminal_radius_m: float = 50  # this close to the first stop = still waiting
+    arrivals_count: int = 3
+    arrivals_ahead_minutes: float = 180
 
     # Reliability (spec §3)
     on_time_window_minutes: float = 5

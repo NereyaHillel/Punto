@@ -52,11 +52,13 @@ sequenceDiagram
 
 | Colour | Rule (thresholds are settings) |
 |---|---|
-| 🟢 Green | Bus GPS seen **≤ 2 min** ago and the line is on time **≥ 70%** at this stop and hour |
-| 🟠 Orange | GPS **2-5 min** old, or the line is on time **< 70%** |
-| 🔴 Red | No GPS or older than 5 min: schedule only (bus drawn dashed on the map) |
+| 🟢 Green | Bus GPS seen **≤ 15 min** ago and the line is on time **≥ 70%** at this stop and hour |
+| 🟠 Orange | GPS **15-25 min** old, or the line is on time **< 70%**, or no reliability data yet |
+| 🔴 Red | No GPS or older than 25 min: schedule only (bus drawn dashed on the map) |
 
-**ETA** = scheduled arrival at the rider's stop + the bus's current delay (now − scheduled time at its last GPS position).
+Stride's live positions arrive about 12 minutes late, so the thresholds are wide; with the Ministry of Transport's real-time (SIRI) feed they go back to 2 / 5 minutes.
+
+**ETA** = scheduled arrival at the rider's stop + the bus's current delay (time of its last GPS point − the scheduled time at that point on the route).
 
 **Reliability (the edge):** computed **only for an option the rider expands**, for its **line at the boarding stop**. Over the last 30 days, per **hour + day type** (Sun-Thu / Fri / Sat): % of buses within **5 min** of schedule at that stop, median and 90th-percentile delay. Data from Stride: planned time at the stop (`gtfs_ride_stops`) vs. the time of the bus's GPS point nearest to the stop (`siri_ride_stops`), about 1,800 rows per line and stop. Stride fills these in by the next day; a point more than 200 m from the stop is ignored. Only the results are stored, for 1 day. Under 20 buses → *"not enough data"*.
 
@@ -165,7 +167,7 @@ flowchart LR
 | What | How |
 |---|---|
 | Planner | Tiny hand-made schedule with known answers: direct, *arrive by*, no route, no service; each `sort`; bad `sort` → `VALIDATION` |
-| ETA colour | Table-driven: GPS age 1 / 3 / 6 min / none × on time 80% / 50% / no data |
+| ETA colour | Table-driven: GPS age 10 / 20 / 30 min / none × on time 80% / 50% / no data |
 | Reliability | Saved Stride sample with a known answer (6 of 10 within 5 min → 60%); < 20 buses → "not enough data"; a point > 200 m ignored; stored result reused, older than 1 day recomputed |
 | Live matching | A saved live ride is matched to the right scheduled trip by line + start time |
 | transit APIs + MCP | `TestClient` per endpoint and each MCP tool, happy path + errors; Stride and Nominatim mocked with saved responses; timeout / 500 → `UNAVAILABLE` |
