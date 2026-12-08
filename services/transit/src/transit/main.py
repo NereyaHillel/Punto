@@ -14,6 +14,7 @@ from transit.db import make_engine
 from transit.nominatim import NominatimClient
 from transit.problems import install_problem_handlers, install_problem_schema, problem_response
 from transit.settings import Settings, get_settings
+from transit.stride import StrideClient
 
 log = logging.getLogger(__name__)
 
@@ -22,9 +23,11 @@ log = logging.getLogger(__name__)
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.engine = make_engine(app.state.settings.database_url)
     app.state.nominatim = NominatimClient.from_settings(app.state.settings)
+    app.state.stride = StrideClient.from_settings(app.state.settings)
     try:
         yield
     finally:
+        await app.state.stride.aclose()
         await app.state.nominatim.aclose()
         await app.state.engine.dispose()
 

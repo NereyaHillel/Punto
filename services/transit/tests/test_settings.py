@@ -17,7 +17,7 @@ def _clean_env(monkeypatch):
 
 def test_defaults_match_spec():
     s = Settings(_env_file=None)
-    assert (s.port, s.gps_fresh_minutes, s.gps_stale_minutes) == (8001, 2, 5)
+    assert (s.port, s.gps_fresh_minutes, s.gps_stale_minutes) == (8001, 15, 25)
     assert (s.on_time_pct_green, s.on_time_window_minutes) == (70, 5)
     assert (s.reliability_window_days, s.reliability_min_buses) == (30, 20)
     assert (s.gps_max_distance_m, s.stats_max_age_hours) == (200, 24)

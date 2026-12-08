@@ -140,3 +140,43 @@ def planner_client(planner_db, make_client):
     with make_client(planner_db) as client:
         client.app.dependency_overrides[get_now] = lambda: now
         yield client
+
+
+@pytest.fixture
+def live_db(timetable_db, tmp_path):
+    """timetable_db with the live feed (fixtures/gtfs/live/) loaded."""
+    from datetime import date
+
+    from gtfs_helpers import LIVE, make_feed
+
+    from transit.timetable import load
+
+    load(timetable_db, make_feed(tmp_path, source=LIVE), today=date(*PLANNER_TODAY))
+    return timetable_db
+
+
+@pytest.fixture
+def arrivals_client(planner_db, make_client):
+    """A TestClient on the planner feed; `client.set_now(datetime)` fixes the clock for
+    both the API and the Stride client (which drops points from the "future")."""
+    from datetime import datetime
+
+    from transit.api import get_now
+    from transit.stride import StrideClient
+    from transit.trip_candidates import TZ
+
+    now = [datetime(*PLANNER_NOW, tzinfo=TZ)]
+    with make_client(planner_db) as client:
+        settings = client.app.state.settings
+        client.app.dependency_overrides[get_now] = lambda: now[0]
+        client.app.state.stride = StrideClient(
+            base_url=settings.stride_url,
+            user_agent="Punto/test",
+            timeout_s=5,
+            cache_seconds=60,
+            stale_max_seconds=300,
+            lookback_minutes=30,
+            now=lambda: now[0],
+        )
+        client.set_now = lambda value: now.__setitem__(0, value)
+        yield client

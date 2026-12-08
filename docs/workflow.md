@@ -105,10 +105,10 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 **Goal:** `GET /v1/stops/{id}/arrivals?line=` gives minutes to the next bus, coloured.
 
 - Match live rides to scheduled trips by `line_ref` + scheduled start time.
-- ETA = scheduled arrival + current delay (now − scheduled time at last GPS point). Bus already passed → next bus.
+- ETA = scheduled arrival + current delay (time of the last GPS point − scheduled time at that point). Bus already passed → next bus.
 - Colour rules from §3 (green / orange / red); needs on-time % from step 6 when it exists, otherwise "no data".
 
-**Done when:** table-driven colour test (GPS age 1 / 3 / 6 min / none × on time 80% / 50% / no data); live matching test on a saved ride.
+**Done when:** table-driven colour test (GPS age 10 / 20 / 30 min / none × on time 80% / 50% / no data); live matching test on a saved ride.
 
 ## Step 6: Reliability
 

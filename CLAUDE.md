@@ -1,6 +1,6 @@
 # Punto
 
-A web app for bus riders in Israel. Other apps say when the bus is scheduled; Punto says **whether it will actually come and how much to trust the minutes**: a chat plans the trip, a map confirms it, and each option shows the line's reliability at the rider's stop and a green / orange / red ETA. All data comes from the free Open Bus Stride API.
+A web app for bus riders in Israel. Other apps say when the bus is scheduled; Punto says **whether it will actually come and how much to trust the minutes**: a chat plans the trip, a map confirms it, and each option shows the line's reliability at the rider's stop and a green / orange / red ETA. The bus timetable comes from the Ministry of Transport's public GTFS file; live positions and ride history from the free Open Bus Stride API.
 
 - **What to build:** [docs/spec.md](docs/spec.md). The spec is the source of truth; if code and spec disagree, raise it, don't silently pick one.
 - **In what order:** [docs/workflow.md](docs/workflow.md). One step = one branch = one PR. Don't start work from a later step.

@@ -6,14 +6,15 @@ from dataclasses import asdict
 from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from transit.db import get_engine
+from transit.live import Colour, arrivals
 from transit.nominatim import NamedPlace, NominatimUnavailable
 from transit.planner import Option, PlanRequest, Sort, plan_trip
-from transit.problems import PROBLEM_RESPONSES, Problem
+from transit.problems import NOT_FOUND_RESPONSE, PROBLEM_RESPONSES, Problem
 from transit.stop_search import (
     in_israel,
     is_stop_code,
@@ -330,4 +331,75 @@ async def create_trip_plan(
         walk_direct=WalkOut(walk_m=plan.walk_direct.walk_m, walk_min=plan.walk_direct.walk_min),
         empty_reason=plan.empty_reason,
         next_departure=_option_out(nxt) if nxt else None,
+    )
+
+
+# --- GET /v1/stops/{code}/arrivals (step 5) -------------------------------------------
+
+MAX_INT = 2_147_483_647  # Postgres integer
+
+
+class ArrivalStopOut(BaseModel):
+    code: int
+    name_he: str
+    name_en: str | None
+
+
+class ArrivalLineOut(BaseModel):
+    line_ref: int
+    short_name: str
+    headsign: str | None
+
+
+class BusOut(BaseModel):
+    trip: TripOut
+    scheduled_at: datetime
+    eta: datetime
+    minutes: int
+    delay_min: int | None
+    gps_age_min: int | None
+    on_time_pct: float | None
+    colour: Colour
+
+
+class ArrivalsOut(BaseModel):
+    stop: ArrivalStopOut
+    line: ArrivalLineOut
+    live: Literal["ok", "unavailable"]
+    as_of: datetime
+    buses: list[BusOut]
+
+
+@router.get("/stops/{code}/arrivals", response_model=ArrivalsOut, responses=NOT_FOUND_RESPONSE)
+async def get_arrivals(
+    request: Request,
+    engine: Annotated[AsyncEngine, Depends(get_engine)],
+    now: Annotated[datetime, Depends(get_now)],
+    code: Annotated[int, Path(ge=0, le=MAX_INT, description="The code on the stop's sign")],
+    line: Annotated[int, Query(ge=0, le=MAX_INT, description="line_ref (one direction)")],
+) -> ArrivalsOut:
+    """The next buses of a line at a stop with a colour for how far to trust the minutes.
+    If live data is unavailable the timetable times come back red, never an error."""
+    found = await arrivals(
+        engine,
+        request.app.state.stride,
+        code=code,
+        line_ref=line,
+        now=now,
+        settings=request.app.state.settings,
+    )
+    return ArrivalsOut(
+        stop=ArrivalStopOut(code=found.code, name_he=found.name_he, name_en=found.name_en),
+        line=ArrivalLineOut(
+            line_ref=found.line_ref, short_name=found.short_name, headsign=found.headsign
+        ),
+        live=found.live,
+        as_of=now,
+        buses=[
+            BusOut(
+                trip=TripOut(id=b.trip_id, service_date=b.service_date),
+                **{k: v for k, v in asdict(b).items() if k not in ("trip_id", "service_date")},
+            )
+            for b in found.buses
+        ],
     )

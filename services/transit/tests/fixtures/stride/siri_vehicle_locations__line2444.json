@@ -1,0 +1,128 @@
+[
+ {
+  "siri_ride__id": 156125645,
+  "siri_ride__scheduled_start_time": "2026-12-07T14:00:00+00:00",
+  "recorded_at_time": "2026-12-07T15:16:07+00:00",
+  "lat": 32.055168,
+  "lon": 34.76487
+ },
+ {
+  "siri_ride__id": 156123545,
+  "siri_ride__scheduled_start_time": "2026-12-07T13:40:00+00:00",
+  "recorded_at_time": "2026-12-07T15:15:58+00:00",
+  "lat": 32.010101,
+  "lon": 34.744339
+ },
+ {
+  "siri_ride__id": 156130498,
+  "siri_ride__scheduled_start_time": "2026-12-07T14:40:00+00:00",
+  "recorded_at_time": "2026-12-07T15:15:57+00:00",
+  "lat": 32.073078,
+  "lon": 34.790005
+ },
+ {
+  "siri_ride__id": 156133856,
+  "siri_ride__scheduled_start_time": "2026-12-07T15:10:00+00:00",
+  "recorded_at_time": "2026-12-07T15:15:24+00:00",
+  "lat": 32.113148,
+  "lon": 34.798206
+ },
+ {
+  "siri_ride__id": 156125645,
+  "siri_ride__scheduled_start_time": "2026-12-07T14:00:00+00:00",
+  "recorded_at_time": "2026-12-07T15:15:07+00:00",
+  "lat": 32.057556,
+  "lon": 34.764435
+ },
+ {
+  "siri_ride__id": 156133856,
+  "siri_ride__scheduled_start_time": "2026-12-07T15:10:00+00:00",
+  "recorded_at_time": "2026-12-07T15:14:47+00:00",
+  "lat": 32.113392,
+  "lon": 34.800266
+ },
+ {
+  "siri_ride__id": 156123545,
+  "siri_ride__scheduled_start_time": "2026-12-07T13:40:00+00:00",
+  "recorded_at_time": "2026-12-07T15:14:37+00:00",
+  "lat": 32.011818,
+  "lon": 34.746258
+ },
+ {
+  "siri_ride__id": 156130498,
+  "siri_ride__scheduled_start_time": "2026-12-07T14:40:00+00:00",
+  "recorded_at_time": "2026-12-07T15:13:45+00:00",
+  "lat": 32.075069,
+  "lon": 34.790821
+ },
+ {
+  "siri_ride__id": 156130498,
+  "siri_ride__scheduled_start_time": "2026-12-07T14:40:00+00:00",
+  "recorded_at_time": "2026-12-07T15:13:45+00:00",
+  "lat": 32.075069,
+  "lon": 34.790821
+ },
+ {
+  "siri_ride__id": 156123545,
+  "siri_ride__scheduled_start_time": "2026-12-07T13:40:00+00:00",
+  "recorded_at_time": "2026-12-07T15:13:12+00:00",
+  "lat": 32.013649,
+  "lon": 34.748055
+ },
+ {
+  "siri_ride__id": 156133856,
+  "siri_ride__scheduled_start_time": "2026-12-07T15:10:00+00:00",
+  "recorded_at_time": "2026-12-07T15:13:00+00:00",
+  "lat": 32.117809,
+  "lon": 34.801533
+ },
+ {
+  "siri_ride__id": 156132059,
+  "siri_ride__scheduled_start_time": "2026-12-07T14:55:00+00:00",
+  "recorded_at_time": "2026-12-07T15:12:41+00:00",
+  "lat": 32.091034,
+  "lon": 34.795326
+ },
+ {
+  "siri_ride__id": 156132059,
+  "siri_ride__scheduled_start_time": "2026-12-07T14:55:00+00:00",
+  "recorded_at_time": "2026-12-07T15:12:41+00:00",
+  "lat": 32.091034,
+  "lon": 34.795326
+ },
+ {
+  "siri_ride__id": 156132059,
+  "siri_ride__scheduled_start_time": "2026-12-07T14:55:00+00:00",
+  "recorded_at_time": "2026-12-07T15:12:41+00:00",
+  "lat": 32.091034,
+  "lon": 34.795326
+ },
+ {
+  "siri_ride__id": 156128213,
+  "siri_ride__scheduled_start_time": "2026-12-07T14:20:00+00:00",
+  "recorded_at_time": "2026-12-07T15:12:36+00:00",
+  "lat": 32.065815,
+  "lon": 34.78323
+ },
+ {
+  "siri_ride__id": 156128213,
+  "siri_ride__scheduled_start_time": "2026-12-07T14:20:00+00:00",
+  "recorded_at_time": "2026-12-07T15:12:36+00:00",
+  "lat": 32.065815,
+  "lon": 34.78323
+ },
+ {
+  "siri_ride__id": 156128213,
+  "siri_ride__scheduled_start_time": "2026-12-07T14:20:00+00:00",
+  "recorded_at_time": "2026-12-07T15:12:36+00:00",
+  "lat": 32.065815,
+  "lon": 34.78323
+ },
+ {
+  "siri_ride__id": 156125645,
+  "siri_ride__scheduled_start_time": "2026-12-07T14:00:00+00:00",
+  "recorded_at_time": "2026-12-07T15:11:23+00:00",
+  "lat": 32.059414,
+  "lon": 34.767132
+ }
+]

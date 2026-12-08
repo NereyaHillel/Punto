@@ -1,0 +1,2 @@
+service_id,sunday,monday,tuesday,wednesday,thursday,friday,saturday,start_date,end_date
+26226,1,1,1,1,1,0,0,20261207,20261211

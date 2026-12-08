@@ -116,7 +116,7 @@ def _near_params(prefix: str, point: Point, radius_m: float) -> dict:
     }
 
 
-def _runs_on(day: str) -> str:
+def runs_on(day: str) -> str:
     """The calendar row `c` runs on date expression `day` (date range + weekday flag)."""
     return f"""{day} BETWEEN c.start_date AND c.end_date
         AND CASE extract(isodow FROM {day})
@@ -159,7 +159,7 @@ def _candidates_sql(time_type: str) -> str:
         JOIN gtfs.stop_times st ON st.stop_id = n.id AND st.{flag} <> 1
         JOIN w ON st.{col} BETWEEN w.s0 AND w.s1
         JOIN gtfs.trips t ON t.id = st.trip_id
-        JOIN gtfs.calendar c ON c.service_id = t.service_id AND {_runs_on("w.day")}
+        JOIN gtfs.calendar c ON c.service_id = t.service_id AND {runs_on("w.day")}
     ),
     y AS MATERIALIZED (
         SELECT x.trip_id, x.seq AS x_seq, x.day, st.stop_id, st.{other_col} AS t_s
@@ -224,7 +224,7 @@ _NEXT = f"""
     FROM pairs p
     JOIN gtfs.trips t ON t.id = p.trip_id
     JOIN gtfs.calendar c ON c.service_id = t.service_id
-    JOIN w ON {_runs_on("w.day")}
+    JOIN w ON {runs_on("w.day")}
          AND p.departure_s >= w.s_min + p.walk_s AND p.departure_s <= w.s_max
     JOIN gtfs.routes r ON r.line_ref = t.line_ref
     ORDER BY p.beats_walking DESC,
