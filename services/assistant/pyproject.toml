@@ -1,0 +1,35 @@
+[project]
+name = "assistant"
+version = "0.1.0"
+description = "Punto assistant: the chat that plans bus trips with transit's MCP tools"
+requires-python = ">=3.14"
+dependencies = [
+    "anthropic[bedrock]>=2.18",
+    "fastapi>=0.165.2",
+    "langgraph>=1.2",
+    "mcp>=2.3",
+    "pydantic-settings>=2.16.4",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[project.scripts]
+assistant = "assistant.main:run"
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.report]
+# `python -m` entry guards only call main(), which is tested directly.
+exclude_also = ["if __name__ == .__main__.:"]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+]

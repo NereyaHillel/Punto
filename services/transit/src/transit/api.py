@@ -30,6 +30,7 @@ from transit.answers import (
     trip_plan,
 )
 from transit.db import get_engine
+from transit.nominatim import Lang
 from transit.problems import NOT_FOUND_RESPONSE, PROBLEM_RESPONSES, Problem
 from transit.route_line import Source
 from transit.stop_search import parse_bbox, parse_near, search_stops, stops_in_bbox
@@ -101,11 +102,12 @@ async def get_places(
     near: Annotated[
         str | None, Query(description="lat,lon inside Israel: prefer stops near here")
     ] = None,
+    lang: Annotated[Lang, Query(description="Language of place and address names")] = "he",
 ) -> PlacesOut:
     """Stops (up to 5) then Nominatim places and addresses (up to 5). If Nominatim is
     unavailable, the stops come back with `places_unavailable: true`."""
     state = request.app.state
-    return await places(engine, state.nominatim, state.settings, q=q, near=near)
+    return await places(engine, state.nominatim, state.settings, q=q, near=near, lang=lang)
 
 
 @router.post("/trip-plans", response_model=TripPlanOut)

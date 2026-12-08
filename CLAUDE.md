@@ -34,6 +34,10 @@ uv run transit                            # serve transit on :8001 (MCP: http://
 uv run python -m transit.openapi ../../contracts/openapi/transit.json   # regenerate contract
 uv run python -m transit.load_timetable   # download + load the bus timetable (~3 min)
 
+cd services/assistant                     # the chat; needs transit running and AWS credentials
+uv run assistant                          # serve on :8002
+uv run python -m assistant.openapi ../../contracts/openapi/assistant.json
+
 # Lint and format: from the repo root
 uv run --project services/transit ruff check . && uv run --project services/transit ruff format --check .
 
@@ -71,7 +75,7 @@ npx playwright test
 - Real-LLM agent evals (`services/assistant/evals/`) run by hand, not in CI.
 
 **Secrets**
-- LLM key, Langfuse keys, DB password and SSH key live in GitHub Secrets and the EC2 `.env`. Never in git; `.env.example` lists the names only.
+- The model runs on Amazon Bedrock through AWS credentials (no model key). Langfuse keys, DB password and SSH key live in GitHub Secrets and the EC2 `.env`. Never in git; `.env.example` lists the names only.
 
 ## Skills
 

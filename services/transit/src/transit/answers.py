@@ -12,7 +12,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from transit.live import Colour, arrivals, line_at_stop
-from transit.nominatim import NamedPlace, NominatimClient, NominatimUnavailable
+from transit.nominatim import Lang, NamedPlace, NominatimClient, NominatimUnavailable
 from transit.planner import Option, PlanRequest, Sort, plan_trip
 from transit.problems import Problem
 from transit.reliability import Figure, ReliabilityService, day_type_of, select
@@ -79,13 +79,13 @@ class PlacesOut(BaseModel):
     places_unavailable: bool
 
 
-async def _named_places(nominatim: NominatimClient, q: str) -> list[NamedPlace] | None:
+async def _named_places(nominatim: NominatimClient, q: str, lang: Lang) -> list[NamedPlace] | None:
     """Nominatim results, or None when it is down, slow or busy (never an error).
     A stop code is not looked up: Nominatim would spend its rate limit on house numbers."""
     if is_stop_code(q):
         return []
     try:
-        return await nominatim.search(q)
+        return await nominatim.search(q, lang)
     except NominatimUnavailable as exc:
         log.warning("Nominatim unavailable: %s", exc)
         return None
@@ -98,6 +98,7 @@ async def places(
     *,
     q: str,
     near: str | None,
+    lang: Lang = "he",
 ) -> PlacesOut:
     q = check_q(q)
     near_point = parse_near(near) if near else None
@@ -109,7 +110,7 @@ async def places(
             near=near_point,
             min_similarity=settings.stop_search_min_similarity,
         ),
-        _named_places(nominatim, q),
+        _named_places(nominatim, q, lang),
     )
     items: list[StopPlaceOut | NamedPlaceOut] = [StopPlaceOut(**asdict(s)) for s in stops]
     items += [NamedPlaceOut(**asdict(p)) for p in named or []]
