@@ -15,10 +15,13 @@ from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, ConfigDict, Field
 
+from assistant import check
+from assistant.facts import facts_for
 from assistant.settings import Settings
-from assistant.state import Conversation, Place
+from assistant.state import Conversation, Place, ShownOption
+from assistant.tracing import Trace, TracedTransit
 from assistant.transit_tools import Transit, TransitRefused
-from assistant.understand import Model, Understanding
+from assistant.understand import Model, ModelUnavailable, Understanding
 from assistant.words import say
 
 
@@ -53,10 +56,14 @@ class Turn(TypedDict, total=False):
     message: str | None
     action: Action | None
     location: tuple[float, float] | None
+    selected: str | None  # trip id of the card the rider has open
+    explaining: bool  # the message is a question about a shown bus
+    line: str | None  # the line number it names
     model: Model
     transit: Transit
     settings: Settings
     now: datetime
+    trace: Trace
     done: bool  # the reply is complete: nothing else to do
 
 
@@ -106,13 +113,19 @@ def _merge(conversation: Conversation, said: Understanding, settings: Settings) 
 async def understand(turn: Turn) -> Turn:
     conversation = turn["conversation"]
     said = await turn["model"].understand(
-        turn["message"], now=turn["now"], asked=conversation.asked, trip=conversation.trip
+        turn["message"],
+        now=turn["now"],
+        asked=conversation.asked,
+        trip=conversation.trip,
+        trace=turn["trace"],
     )
     if said.language:
         conversation.lang = said.language
     if said.intent == "off_topic":
         _tell(conversation, "off_topic")
         return {"done": True}
+    if said.intent == "explain":  # the trip, and what we asked for, stay as they are
+        return {"explaining": True, "line": said.line}
     conversation.asked = None
     _merge(conversation, said, turn["settings"])
     return {}
@@ -145,6 +158,8 @@ def _gps(turn: Turn) -> tuple[float, float] | None:
 def next_step(turn: Turn) -> str:
     if turn.get("done"):
         return END
+    if turn.get("explaining"):
+        return "explain"
     trip = turn["conversation"].trip
     has_origin = trip.origin or trip.origin_text or _gps(turn)
     if not (trip.destination or trip.destination_text) or not trip.time or not has_origin:
@@ -307,8 +322,116 @@ async def plan(turn: Turn) -> Turn:
         _ask_again(turn, refused)
         return {}
     trip.latest_leave = max((o["leave_at"] for o in result["options"]), default=None)
+    conversation.shown = [
+        ShownOption(
+            line=o["line"]["short_name"],
+            line_ref=o["line"]["line_ref"],
+            stop_code=o["board"]["code"],
+            stop_he=o["board"]["name_he"],
+            stop_en=o["board"]["name_en"],
+            trip_id=o["trip"]["id"],
+            service_date=o["trip"]["service_date"],
+            board_time=o["board"]["time"],
+        )
+        for o in result["options"]
+    ]
     _emit("options", {**result, "sort": trip.sort, "time": trip.time, "time_type": time_type})
     _summarise(conversation, result)
+    return {}
+
+
+# --- questions about a shown bus ------------------------------------------------------
+
+
+def _pick(shown: list[ShownOption], line: str | None, selected: str | None) -> ShownOption | None:
+    """The line named, else the open card, else the first. None if a named line wasn't
+    shown: never explain a different bus than the one asked about."""
+    if line:
+        shown = [o for o in shown if o.line.casefold() == line.strip().casefold()]
+    return next((o for o in shown if o.trip_id == selected), shown[0] if shown else None)
+
+
+async def _written(turn: Turn, facts: dict) -> str | None:
+    """The model's explanation if it passes the check, with one retry; else None."""
+    lang, wrong = turn["conversation"].lang, None
+    for attempt in ("passed", "retried"):
+        try:
+            reply = await turn["model"].explain(
+                turn["message"], facts, lang=lang, problem=wrong, trace=turn["trace"]
+            )
+        except ModelUnavailable:
+            break
+        wrong = check.problem(reply, facts, lang=lang, max_chars=turn["settings"].explain_max_chars)
+        if wrong is None:
+            turn["trace"].note(explanation=attempt)
+            return reply
+    turn["trace"].note(explanation="fallback")
+    return None
+
+
+def _no_bus(facts: dict, lang: str) -> str:
+    """The option's bus isn't among the arrivals: it has gone, or it is far off."""
+    line, gone = facts["line"], facts.get("passed")
+    if gone:
+        key = "explain_passed" if gone["seen_past"] else "explain_maybe_passed"
+        parts = [say(key, lang, line=line, time=gone["expected_at"])]
+        if next_at := facts.get("next_expected_at"):
+            parts.append(say("explain_next", lang, time=next_at))
+    else:
+        parts = [say("explain_not_yet", lang, line=line)]
+    if (pct := facts["reliability"].get("on_time_pct")) is not None:
+        parts.append(say("explain_history", lang, pct=pct))
+    return " ".join(parts)
+
+
+def _stated(facts: dict, lang: str) -> str:
+    """The facts in fixed sentences, for when the model's words can't be used."""
+    bus, line = facts["bus"], facts["line"]
+    rule = facts["colour_rule"]
+    parts = [say("explain_colour", lang, line=line, colour=say(f"colour_{bus['colour']}", lang))]
+    if bus["gps_age_min"] is None:
+        parts.append(say("explain_no_gps", lang))
+    else:
+        parts.append(say("explain_gps", lang, age=bus["gps_age_min"], fresh=rule["gps_fresh_min"]))
+    if bus["on_time_pct"] is None:
+        parts.append(say("explain_no_figures", lang))
+    else:
+        parts.append(
+            say(
+                "explain_on_time",
+                lang,
+                pct=bus["on_time_pct"],
+                green=rule["on_time_pct_green"],
+            )
+        )
+    return " ".join(parts)
+
+
+async def explain(turn: Turn) -> Turn:
+    conversation = turn["conversation"]
+    if not conversation.shown:
+        _tell(conversation, "plan_first")
+        return {}
+    option = _pick(conversation.shown, turn["line"], turn["selected"])
+    if option is None:
+        _tell(conversation, "line_not_shown", line=turn["line"][:10])
+        return {}
+    transit = turn["transit"]
+    try:
+        arrivals = await transit.next_buses(option.stop_code, option.line_ref)
+        reliability = await transit.stop_reliability(
+            option.line_ref, option.stop_code, option.board_time
+        )
+    except TransitRefused:  # e.g. the timetable was reloaded since
+        _tell(conversation, "plan_first")
+        return {}
+    facts = facts_for(option, arrivals, reliability, conversation.lang)
+    if facts["bus"]:
+        text = await _written(turn, facts) or _stated(facts, conversation.lang)
+    else:  # no colour to explain, and a model asked anyway made one up
+        turn["trace"].note(explanation="fixed")
+        text = _no_bus(facts, conversation.lang)
+    _emit("text", {"text": text})
     return {}
 
 
@@ -317,7 +440,7 @@ async def plan(turn: Turn) -> Turn:
 
 def _build():
     graph = StateGraph(Turn)
-    for node in (understand, apply_action, ask, confirm, plan):
+    for node in (understand, apply_action, ask, confirm, plan, explain):
         graph.add_node(node.__name__, node)
     graph.add_conditional_edges(
         START,
@@ -325,8 +448,8 @@ def _build():
         ["understand", "apply_action"],
     )
     for first in ("understand", "apply_action"):
-        graph.add_conditional_edges(first, next_step, ["ask", "confirm", "plan", END])
-    for last in ("ask", "confirm", "plan"):
+        graph.add_conditional_edges(first, next_step, ["ask", "confirm", "plan", "explain", END])
+    for last in ("ask", "confirm", "plan", "explain"):
         graph.add_edge(last, END)
     return graph.compile()
 
@@ -340,19 +463,24 @@ async def run_turn(
     message: str | None,
     action: Action | None,
     location: tuple[float, float] | None,
+    selected: str | None = None,
     model: Model,
     transit: Transit,
     settings: Settings,
     now: datetime,
+    trace: Trace | None = None,
 ) -> AsyncIterator[tuple[str, dict]]:
     """One rider turn; yields (event, data) as they happen."""
+    trace = trace or Trace()
     start: Turn = {
         "conversation": conversation,
         "message": message,
         "action": action,
         "location": location,
+        "selected": selected,
         "model": model,
-        "transit": transit,
+        "transit": TracedTransit(transit, trace),
+        "trace": trace,
         "settings": settings,
         "now": now,
     }

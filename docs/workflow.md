@@ -186,6 +186,7 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 - The `punto` database must use a UTF-8 locale (`C.UTF-8` or `*.UTF-8`, needed for Hebrew search) and be owned by the app role (it creates the `pg_trgm` extension). Set `NOMINATIM_USER_AGENT` with a contact address.
 - `.env` on the EC2 from `.env.example`; secrets in GitHub Secrets.
 - Turn on `deploy.yml` for pushes to `main`.
+- Langfuse on the same `t3.xlarge`: Docker, its repository cloned, ports moved to 3001 / 5433 ([langfuse.md](langfuse.md)); keys in the assistant's `.env`; the model price added in Langfuse.
 
 **Done when:** a merge deploys and every `/health` passes; a broken service fails the job.
 

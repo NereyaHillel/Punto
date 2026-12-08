@@ -196,3 +196,20 @@ def test_default_clients_are_built_from_settings(settings):
     app = create_app(settings)
     assert type(app.state.model).__name__ == "BedrockModel"
     assert type(app.state.transit).__name__ == "McpTransit"
+
+
+def test_selected_reaches_the_chat(settings, monkeypatch):
+    seen = []
+
+    async def spy(conversation, *, selected, **_):
+        seen.append(selected)
+        return
+        yield
+
+    monkeypatch.setattr("assistant.api.run_turn", spy)
+    with client(settings, FakeModel()) as c:
+        events(post(c, message="why?", selected={"trip_id": "T7"}))
+        events(post(c, message="why?"))
+        long = {"trip_id": "x" * 101}
+        assert_problem(post(c, message="why?", selected=long), 422, "VALIDATION")
+    assert seen == ["T7", None]

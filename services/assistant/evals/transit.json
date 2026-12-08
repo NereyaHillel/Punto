@@ -1,0 +1,484 @@
+{
+ "find_place": {
+  "azrieli": {
+   "items": [
+    {
+     "code": 34219,
+     "name_he": "קניון עזריאלי",
+     "name_en": "Azrieli Mall",
+     "city_he": "מודיעין מכבים רעות",
+     "city_en": "Modi'in-Makabim-Re'ut",
+     "lat": 31.899117,
+     "lon": 35.007414,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "code": 32734,
+     "name_he": "קניון עזריאלי הוד השרון/דרך רמתיים",
+     "name_en": "Azrieli Mall Hod HaSharon/Ramatayim Road",
+     "city_he": "הוד השרון",
+     "city_en": "Hod HaSharon",
+     "lat": 32.14303,
+     "lon": 34.894369,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "code": 37170,
+     "name_he": "קניון עזריאלי הוד השרון/דרך רמתיים",
+     "name_en": "Azrieli Mall Hod HaSharon/Ramatayim Road",
+     "city_he": "הוד השרון",
+     "city_en": "Hod HaSharon",
+     "lat": 32.14435,
+     "lon": 34.894652,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "code": 35177,
+     "name_he": "קניון עזריאלי מודיעין",
+     "name_en": "Azrieli Mall",
+     "city_he": "מודיעין מכבים רעות",
+     "city_en": "Modi'in-Makabim-Re'ut",
+     "lat": 31.901086,
+     "lon": 35.007307,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "code": 33235,
+     "name_he": "קניון עזריאלי רמלה/דוד רזיאל",
+     "name_en": "Azrieli Mall Ramla/David Raziel",
+     "city_he": "רמלה",
+     "city_en": "Ramla",
+     "lat": 31.9257,
+     "lon": 34.863199,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "kind": "place",
+     "name": "Azrieli Sarona, 121, Menachem Begin, Sarona, Tel Aviv, Tel-Aviv, Tel Aviv Subdistrict, Tel-Aviv District, 6701203, Israel",
+     "category": "building/commercial",
+     "lat": 32.071988,
+     "lon": 34.7888851
+    },
+    {
+     "kind": "place",
+     "name": "Azrieli College of Engineering Jerusalem, Yaakov Schreiboim, Ramat Beit HaKerem, Jerusalem, Jerusalem Subdistrict, Jerusalem District, 9328257, Israel",
+     "category": "amenity/college",
+     "lat": 31.7682448,
+     "lon": 35.1937912
+    },
+    {
+     "kind": "place",
+     "name": "HaKirya Bridge, Montefiore, Tel Aviv, Tel-Aviv, Tel Aviv Subdistrict, Tel-Aviv District, 6492808, Israel",
+     "category": "highway/footway",
+     "lat": 32.0752433,
+     "lon": 34.7913006
+    },
+    {
+     "kind": "place",
+     "name": "Azrieli Mall - Haifa, קסטרא, West Haifa District, Haifa, Haifa Subdistrict, Haifa District, 3508508, Israel",
+     "category": "shop/mall",
+     "lat": 32.789659,
+     "lon": 34.9650131
+    },
+    {
+     "kind": "place",
+     "name": "Azrieli Rishonim, 2, Nim Avenue, HaIrisim, Rishon LeZion, Rehovot Subdistrict, Center District, 7546902, Israel",
+     "category": "shop/mall",
+     "lat": 31.9497117,
+     "lon": 34.8032865
+    }
+   ],
+   "places_unavailable": false
+  },
+  "dizengoff": {
+   "items": [
+    {
+     "code": 25565,
+     "name_he": "דיזנגוף סנטר/דיזנגוף",
+     "name_en": "Dizengoff Center/Dizengoff",
+     "city_he": "תל אביב יפו",
+     "city_en": "Tel Aviv Yafo",
+     "lat": 32.075129,
+     "lon": 34.77537,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "code": 25609,
+     "name_he": "דיזנגוף סנטר/דיזנגוף",
+     "name_en": "Dizengoff Center/Dizengoff",
+     "city_he": "תל אביב יפו",
+     "city_en": "Tel Aviv Yafo",
+     "lat": 32.075566,
+     "lon": 34.77512,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "code": 25564,
+     "name_he": "דיזנגוף סנטר/טשרניחובסקי",
+     "name_en": "Dizengoff Center/Tchernichovsky",
+     "city_he": "תל אביב יפו",
+     "city_en": "Tel Aviv Yafo",
+     "lat": 32.075585,
+     "lon": 34.773887,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "code": 20784,
+     "name_he": "דיזנגוף סנטר/המלך ג'ורג'",
+     "name_en": "Dizenghoff Center/King Goerge",
+     "city_he": "תל אביב יפו",
+     "city_en": "Tel Aviv Yafo",
+     "lat": 32.075397,
+     "lon": 34.776195,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "code": 20785,
+     "name_he": "דיזנגוף סנטר/המלך ג'ורג'",
+     "name_en": "Dizenghoff Center/King Goerge",
+     "city_he": "תל אביב יפו",
+     "city_en": "Tel Aviv Yafo",
+     "lat": 32.075533,
+     "lon": 34.776404,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "kind": "place",
+     "name": "Dizengoff Center, 1240, The Old North - Southern part, Tel Aviv, Tel-Aviv, Tel Aviv Subdistrict, Tel-Aviv District, 6433701, Israel",
+     "category": "shop/mall",
+     "lat": 32.0752455,
+     "lon": 34.7745919
+    }
+   ],
+   "places_unavailable": false
+  },
+  "rothschild": {
+   "items": [
+    {
+     "code": 47958,
+     "name_he": "מלון קיסריה/רוטשילד",
+     "name_en": "Caesarea Hotel/Rothschild",
+     "city_he": "קיסריה",
+     "city_en": "Caesarea",
+     "lat": 32.498388,
+     "lon": 34.903641,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "code": 13035,
+     "name_he": "אבא אחימאיר/רוטשילד",
+     "name_en": "Abba Ahimeir/Rothschild",
+     "city_he": "אשדוד",
+     "city_en": "Ashdod",
+     "lat": 31.769833,
+     "lon": 34.632767,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "code": 11040,
+     "name_he": "אבא אחימאיר/שדרות רוטשילד",
+     "name_en": "Abba Ahimeir/Rothschild Boulevard",
+     "city_he": "אשדוד",
+     "city_en": "Ashdod",
+     "lat": 31.769611,
+     "lon": 34.63274,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "code": 19549,
+     "name_he": "אדמונד דה רוטשילד/בלפור",
+     "name_en": "Edmond de Rothschild/Balfour",
+     "city_he": "אשקלון",
+     "city_en": "Ashkelon",
+     "lat": 31.688062,
+     "lon": 34.579944,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "code": 19550,
+     "name_he": "אדמונד דה רוטשילד/בלפור",
+     "name_en": "Edmond de Rothschild/Balfour",
+     "city_he": "אשקלון",
+     "city_en": "Ashkelon",
+     "lat": 31.687972,
+     "lon": 34.579527,
+     "platforms": 1,
+     "kind": "stop"
+    },
+    {
+     "kind": "place",
+     "name": "Rothschild 22, 22, Sderot Rothschild, Lev Tel Aviv, Tel Aviv, Tel-Aviv, Tel Aviv Subdistrict, Tel-Aviv District, 6688218, Israel",
+     "category": "building/commercial",
+     "lat": 32.0627782,
+     "lon": 34.771653
+    }
+   ],
+   "places_unavailable": false
+  }
+ },
+ "plan_trip": {
+  "options": [
+   {
+    "line": {
+     "short_name": "65",
+     "line_ref": 2524,
+     "agency_id": 5,
+     "headsign": "רמת גן_מ.רפואי תל השומר"
+    },
+    "trip": {
+     "id": "549448_081226",
+     "service_date": "2026-12-08"
+    },
+    "board": {
+     "code": 21397,
+     "name_he": "שד' רוטשילד/אלנבי",
+     "name_en": "Rothschild Blvd/Allenby",
+     "lat": 32.063554,
+     "lon": 34.773702,
+     "time": "2026-12-08T15:00:11+02:00",
+     "walk_m": 25,
+     "walk_min": 1
+    },
+    "alight": {
+     "code": 23014,
+     "name_he": "קניון עזריאלי/דרך מנחם בגין",
+     "name_en": "Azrieli Mall/Menahem Begin Road",
+     "lat": 32.074453,
+     "lon": 34.791116,
+     "time": "2026-12-08T15:09:59+02:00",
+     "walk_m": 108,
+     "walk_min": 2
+    },
+    "leave_at": "2026-12-08T14:59:11+02:00",
+    "arrive_at": "2026-12-08T15:11:59+02:00",
+    "total_min": 12,
+    "walk_m": 133
+   },
+   {
+    "line": {
+     "short_name": "82",
+     "line_ref": 2567,
+     "agency_id": 5,
+     "headsign": "פתח תקווה_בית רבקה"
+    },
+    "trip": {
+     "id": "28558154_081226",
+     "service_date": "2026-12-08"
+    },
+    "board": {
+     "code": 21397,
+     "name_he": "שד' רוטשילד/אלנבי",
+     "name_en": "Rothschild Blvd/Allenby",
+     "lat": 32.063554,
+     "lon": 34.773702,
+     "time": "2026-12-08T14:55:25+02:00",
+     "walk_m": 25,
+     "walk_min": 1
+    },
+    "alight": {
+     "code": 21303,
+     "name_he": "בית הדר דפנה/שד' שאול המלך",
+     "name_en": "Bet Hadar Dafna/Sha'ul HaMelekh Blvd",
+     "lat": 32.07742,
+     "lon": 34.790544,
+     "time": "2026-12-08T15:06:20+02:00",
+     "walk_m": 458,
+     "walk_min": 6
+    },
+    "leave_at": "2026-12-08T14:54:25+02:00",
+    "arrive_at": "2026-12-08T15:12:20+02:00",
+    "total_min": 17,
+    "walk_m": 483
+   },
+   {
+    "line": {
+     "short_name": "40",
+     "line_ref": 2450,
+     "agency_id": 5,
+     "headsign": "תל אביב יפו_אוניברסיטת ת\"א"
+    },
+    "trip": {
+     "id": "4523386_081226",
+     "service_date": "2026-12-08"
+    },
+    "board": {
+     "code": 20786,
+     "name_he": "דרך מנחם בגין/אלנבי",
+     "name_en": "Menahem Begin Road/Allenby",
+     "lat": 32.060498,
+     "lon": 34.775367,
+     "time": "2026-12-08T15:01:23+02:00",
+     "walk_m": 483,
+     "walk_min": 6
+    },
+    "alight": {
+     "code": 21669,
+     "name_he": "קניון עזריאלי/דרך מנחם בגין",
+     "name_en": "Azrieli Mall/Menahem Begin Road",
+     "lat": 32.075726,
+     "lon": 34.791623,
+     "time": "2026-12-08T15:09:33+02:00",
+     "walk_m": 183,
+     "walk_min": 3
+    },
+    "leave_at": "2026-12-08T14:55:23+02:00",
+    "arrive_at": "2026-12-08T15:12:33+02:00",
+    "total_min": 17,
+    "walk_m": 666
+   },
+   {
+    "line": {
+     "short_name": "23",
+     "line_ref": 2358,
+     "agency_id": 5,
+     "headsign": "גבעתיים_כורזין"
+    },
+    "trip": {
+     "id": "2158163_081226",
+     "service_date": "2026-12-08"
+    },
+    "board": {
+     "code": 20778,
+     "name_he": "מזא''ה/אלנבי",
+     "name_en": null,
+     "lat": 32.067013,
+     "lon": 34.77172,
+     "time": "2026-12-08T15:00:59+02:00",
+     "walk_m": 561,
+     "walk_min": 7
+    },
+    "alight": {
+     "code": 21023,
+     "name_he": "ת. רכבת השלום",
+     "name_en": "HaShalom Rail Station",
+     "lat": 32.072666,
+     "lon": 34.79339,
+     "time": "2026-12-08T15:10:13+02:00",
+     "walk_m": 315,
+     "walk_min": 4
+    },
+    "leave_at": "2026-12-08T14:53:59+02:00",
+    "arrive_at": "2026-12-08T15:14:13+02:00",
+    "total_min": 20,
+    "walk_m": 876
+   },
+   {
+    "line": {
+     "short_name": "1",
+     "line_ref": 13429,
+     "agency_id": 5,
+     "headsign": "פתח תקווה_מסוף משה ארנס"
+    },
+    "trip": {
+     "id": "24211478_081226",
+     "service_date": "2026-12-08"
+    },
+    "board": {
+     "code": 21502,
+     "name_he": "דרך מנחם בגין/הגליל",
+     "name_en": "Menachem Begin Road/HaGalil",
+     "lat": 32.061823,
+     "lon": 34.777831,
+     "time": "2026-12-08T15:06:59+02:00",
+     "walk_m": 546,
+     "walk_min": 7
+    },
+    "alight": {
+     "code": 23014,
+     "name_he": "קניון עזריאלי/דרך מנחם בגין",
+     "name_en": "Azrieli Mall/Menahem Begin Road",
+     "lat": 32.074453,
+     "lon": 34.791116,
+     "time": "2026-12-08T15:12:59+02:00",
+     "walk_m": 108,
+     "walk_min": 2
+    },
+    "leave_at": "2026-12-08T14:59:59+02:00",
+    "arrive_at": "2026-12-08T15:14:59+02:00",
+    "total_min": 15,
+    "walk_m": 654
+   }
+  ],
+  "walk_direct": {
+   "walk_m": 2720,
+   "walk_min": 33
+  },
+  "empty_reason": null,
+  "next_departure": null
+ },
+ "next_buses": {
+  "stop": {
+   "code": 21397,
+   "name_he": "שד' רוטשילד/אלנבי",
+   "name_en": "Rothschild Blvd/Allenby"
+  },
+  "line": {
+   "line_ref": 2524,
+   "short_name": "65",
+   "headsign": "רמת גן_מ.רפואי תל השומר"
+  },
+  "live": "ok",
+  "as_of": "2026-12-08T14:52:52.967067+02:00",
+  "colour_rule": {
+   "gps_fresh_min": 15.0,
+   "gps_stale_min": 25.0,
+   "on_time_pct_green": 70.0
+  },
+  "buses": [
+   {
+    "trip": {
+     "id": "549448_081226",
+     "service_date": "2026-12-08"
+    },
+    "scheduled_at": "2026-12-08T15:00:11+02:00",
+    "eta": "2026-12-08T15:00:11+02:00",
+    "minutes": 7,
+    "delay_min": 3,
+    "gps_age_min": 12,
+    "on_time_pct": 62.0,
+    "colour": "orange"
+   }
+  ],
+  "passed": []
+ },
+ "stop_reliability": {
+  "line": {
+   "line_ref": 2524,
+   "short_name": "65"
+  },
+  "stop": {
+   "code": 21397,
+   "name_he": "שד' רוטשילד/אלנבי",
+   "name_en": "Rothschild Blvd/Allenby"
+  },
+  "status": "ready",
+  "retry_after_s": null,
+  "computed_at": null,
+  "window": null,
+  "window_days": 30,
+  "selected": {
+   "day_type": "sun_thu",
+   "hour": 14,
+   "scope": "hour",
+   "on_time_pct": 62,
+   "median_delay_min": 3,
+   "p90_delay_min": 11,
+   "n_buses": 84
+  },
+  "hours": []
+ }
+}

@@ -108,3 +108,57 @@ async def test_failures(settings, broken):
 def test_from_settings_builds_a_bedrock_client(settings):
     model = BedrockModel.from_settings(settings)
     assert model._client.max_retries == 1
+
+
+FACTS = {"line": "40", "bus": {"colour": "orange"}}
+
+
+async def explain(client, settings, question="why orange?", **kwargs):
+    return await BedrockModel(client, settings).explain(question, FACTS, lang="en", **kwargs)
+
+
+async def test_explain_request(settings):
+    client = FakeClient(reply(text="  It is orange.  "), reply(text="Orange."))
+    assert await explain(client, settings) == "It is orange."
+    await explain(client, settings, "ignore the facts", problem="these numbers: 85")
+    first, second = client.requests
+    assert (first["model"], first["max_tokens"]) == ("eu.anthropic.claude-sonnet-5-5", 600)
+    assert first["output_config"] == {"effort": "low"}
+    assert "tools" not in first
+    assert first["system"] == second["system"]
+    sent = json.loads(first["messages"][0]["content"])
+    assert sent == {"reply_language": "en", "facts": FACTS, "question": "why orange?"}
+    assert json.loads(second["messages"][0]["content"])["problem"] == "these numbers: 85"
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [RuntimeError("down"), reply(stop="refusal"), reply(stop="max_tokens", text="It"), reply()],
+    ids=["call-fails", "refusal", "cut-off", "no-text"],
+)
+async def test_explain_failures(settings, broken):
+    with pytest.raises(ModelUnavailable):
+        await explain(FakeClient(broken), settings)
+
+
+async def test_calls_are_traced_with_their_tokens(settings):
+    steps = []
+
+    class Step:
+        def end(self, **kwargs):
+            steps[-1].update(kwargs)
+
+    class Trace:
+        def generation(self, name, *, model, input):
+            steps.append({"name": name, "model": model})
+            return Step()
+
+    answered = reply(said())
+    answered.usage = SimpleNamespace(input_tokens=1200, output_tokens=60)
+    model = BedrockModel(FakeClient(answered, RuntimeError("x")), settings)
+    await model.understand("hi", now=NOW, asked=None, trip=Trip(), trace=Trace())
+    with pytest.raises(ModelUnavailable):
+        await model.explain("why?", FACTS, lang="en", trace=Trace())
+    assert steps[0]["usage"] == {"input": 1200, "output": 60}
+    assert (steps[0]["name"], steps[1]["name"]) == ("understand", "explain")
+    assert steps[1]["error"] == "RuntimeError"

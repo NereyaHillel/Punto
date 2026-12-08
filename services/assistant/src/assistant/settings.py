@@ -4,6 +4,7 @@ Bedrock uses the standard AWS chain."""
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"  # services/assistant/.env
@@ -24,14 +25,26 @@ class Settings(BaseSettings):
     model_effort: str = "low"
     model_max_tokens: int = 1000
     model_timeout_s: float = 20
+    explain_max_tokens: int = 600  # includes the model's thinking
+    explain_max_chars: int = 500  # a longer reply is not shown
 
     # Conversations live in memory only.
     conversation_ttl_minutes: float = 60  # idle time
     conversation_max: int = 1000
     message_max_chars: int = 500
 
+    # Tracing: off unless both keys are set (docs/langfuse.md). Never commit them.
+    langfuse_public_key: SecretStr | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_base_url: str = "http://localhost:3001"  # 3000 is Punto's web app
+
     candidates_shown: int = 5  # places offered on the map for each end
     more_walking_radius_m: int = 1000  # transit allows 100-1500
+
+    @field_validator("langfuse_public_key", "langfuse_secret_key", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, value):
+        return value or None
 
 
 @lru_cache

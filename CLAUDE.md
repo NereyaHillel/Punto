@@ -37,6 +37,7 @@ uv run python -m transit.load_timetable   # download + load the bus timetable (~
 cd services/assistant                     # the chat; needs transit running and AWS credentials
 uv run assistant                          # serve on :8002
 uv run python -m assistant.openapi ../../contracts/openapi/assistant.json
+uv run python -m evals.run                # real model, by hand (costs money); tracing: docs/langfuse.md
 
 # Lint and format: from the repo root
 uv run --project services/transit ruff check . && uv run --project services/transit ruff format --check .

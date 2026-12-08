@@ -209,6 +209,18 @@ async def match_rides(
 
 
 @dataclass(frozen=True)
+class PassedBus:
+    """A live bus that has, or may have, left the rider's stop."""
+
+    trip_id: str
+    service_date: date
+    scheduled_at: datetime
+    expected_at: datetime  # when it got there, by its delay
+    delay_min: int
+    seen_past: bool  # its GPS was beyond the stop; else only the estimate says it passed
+
+
+@dataclass(frozen=True)
 class Bus:
     trip_id: str
     service_date: date
@@ -231,6 +243,7 @@ class Arrivals:
     headsign: str | None
     live: Literal["ok", "unavailable"]
     buses: list[Bus]
+    passed: list[PassedBus]
 
 
 @dataclass(frozen=True)
@@ -339,14 +352,32 @@ async def arrivals(
                     delays[key] = (position, located, stops)
 
     buses: list[tuple[Bus, str]] = []
+    passed: list[PassedBus] = []
+
+    def gone(key: tuple[str, date], index: int, *, seen_past: bool) -> None:
+        _, located, stops = delays[key]
+        scheduled = instant(key[1], stops[index].departure_s)
+        passed.append(
+            PassedBus(
+                key[0],
+                key[1],
+                scheduled,
+                scheduled + timedelta(seconds=located.delay_s),
+                round(located.delay_s / 60),
+                seen_past,
+            )
+        )
+
     for key, call in calls.items():
         trip_id, day = key
         age = delay_min = None
         if key in delays:
             position, located, stops = delays[key]
             index = next_stop_index(stops, code, located)
-            if index is None:
-                continue  # already left the rider's stop
+            if index is None:  # already left the rider's stop
+                if (first := next_stop_index(stops, code, None)) is not None:
+                    gone(key, first, seen_past=True)
+                continue
             scheduled = instant(day, stops[index].departure_s)
             eta = scheduled + timedelta(seconds=located.delay_s)
             age, delay_min = _age_min(position, now), round(located.delay_s / 60)
@@ -356,6 +387,10 @@ async def arrivals(
                 continue
             scheduled = eta = upcoming[0]
         if eta < now:
+            # Its last GPS was still before the stop. Say it may have passed, except at
+            # the first stop, where a bus that reported from there hasn't gone yet.
+            if key in delays and not delays[key][1].at_terminal:
+                gone(key, index, seen_past=False)
             continue
         local = scheduled.astimezone(TZ)
         on_time = select(
@@ -393,6 +428,7 @@ async def arrivals(
         headsign=buses[0][1] if buses else None,
         live=live,
         buses=[bus for bus, _ in buses],
+        passed=sorted(passed, key=lambda b: (b.expected_at, b.trip_id)),
     )
 
 

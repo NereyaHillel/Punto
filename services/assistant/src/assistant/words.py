@@ -53,6 +53,51 @@ SENTENCES: dict[str, dict[str, str]] = {
         "he": "נתוני האוטובוסים לא זמינים כרגע. נסו שוב.",
     },
     "my_location": {"en": "My location", "he": "המיקום שלי"},
+    # Questions about a shown bus. The fixed explanation states facts and thresholds; it
+    # doesn't judge them, so transit's colour rule is not copied here.
+    "plan_first": {
+        "en": "Plan a trip first, then ask me about one of the buses.",
+        "he": "תכננו קודם נסיעה, ואז שאלו אותי על אחד האוטובוסים.",
+    },
+    "line_not_shown": {
+        "en": "I can only explain buses I've shown, and line {line} isn't one of them.",
+        "he": "אני יכול להסביר רק אוטובוסים שהצגתי, וקו {line} לא ביניהם.",
+    },
+    "explain_colour": {"en": "Line {line} is {colour}.", "he": "קו {line} מסומן ב{colour}."},
+    "colour_green": {"en": "green", "he": "ירוק"},
+    "colour_orange": {"en": "orange", "he": "כתום"},
+    "colour_red": {"en": "red", "he": "אדום"},
+    "explain_gps": {
+        "en": "Its GPS was seen {age} minutes ago (green needs {fresh} or less).",
+        "he": "ה-GPS שלו נראה לפני {age} דקות (לירוק צריך {fresh} או פחות).",
+    },
+    "explain_no_gps": {"en": "There is no recent GPS for it.", "he": "אין לו GPS עדכני."},
+    "explain_on_time": {
+        "en": "At this stop it is on time {pct}% of the time (green needs {green}% or more).",
+        "he": "בתחנה הזו הוא בזמן ב-{pct}% מהמקרים (לירוק צריך {green}% או יותר).",
+    },
+    "explain_no_figures": {
+        "en": "There are no on-time figures for it yet.",
+        "he": "אין עדיין נתוני דיוק עבורו.",
+    },
+    "explain_passed": {
+        "en": "Line {line}'s bus has probably already passed your stop, around {time}.",
+        "he": "כנראה שהאוטובוס של קו {line} כבר עבר את התחנה שלכם, בערך ב-{time}.",
+    },
+    "explain_maybe_passed": {
+        "en": "Line {line}'s bus was expected at your stop around {time} and may already "
+        "have passed.",
+        "he": "האוטובוס של קו {line} היה צפוי בתחנה שלכם בערך ב-{time}, וייתכן שכבר עבר.",
+    },
+    "explain_next": {"en": "The next one is expected at {time}.", "he": "הבא צפוי ב-{time}."},
+    "explain_history": {
+        "en": "At this stop it is on time {pct}% of the time.",
+        "he": "בתחנה הזו הוא בזמן ב-{pct}% מהמקרים.",
+    },
+    "explain_not_yet": {
+        "en": "Line {line}'s bus isn't in the next arrivals, so it has no colour.",
+        "he": "האוטובוס של קו {line} לא מופיע בהגעות הקרובות, ולכן אין לו צבע.",
+    },
 }
 
 

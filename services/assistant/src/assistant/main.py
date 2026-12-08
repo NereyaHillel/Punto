@@ -1,5 +1,7 @@
 """assistant app factory. Building the app never calls the model or transit."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -10,10 +12,19 @@ from assistant import api
 from assistant.problems import install_problem_handlers, install_problem_schema
 from assistant.settings import Settings, get_settings
 from assistant.state import ConversationStore
+from assistant.tracing import Tracer, tracer_from_settings
 from assistant.transit_tools import McpTransit, Transit
 from assistant.understand import BedrockModel, Model
 
 TZ = ZoneInfo("Asia/Jerusalem")
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    try:
+        yield
+    finally:
+        app.state.tracer.close()
 
 
 def create_app(
@@ -21,9 +32,10 @@ def create_app(
     *,
     model: Model | None = None,
     transit: Transit | None = None,
+    tracer: Tracer | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
-    app = FastAPI(title="Punto assistant", version="0.1.0")
+    app = FastAPI(title="Punto assistant", version="0.1.0", lifespan=_lifespan)
     app.state.settings = settings
     app.state.model = model or BedrockModel.from_settings(settings)
     app.state.transit = transit or McpTransit(
@@ -33,6 +45,7 @@ def create_app(
         ttl_s=settings.conversation_ttl_minutes * 60, cap=settings.conversation_max
     )
     app.state.now = lambda: datetime.now(TZ)
+    app.state.tracer = tracer or tracer_from_settings(settings)
     install_problem_handlers(app)
     install_problem_schema(app)
 

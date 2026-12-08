@@ -33,6 +33,10 @@ class Transit(Protocol):
 
     async def plan_trip(self, args: dict) -> dict: ...
 
+    async def next_buses(self, stop_code: int, line_ref: int) -> dict: ...
+
+    async def stop_reliability(self, line_ref: int, stop_code: int, at: str) -> dict: ...
+
 
 class McpTransit:
     def __init__(self, server, *, timeout_s: float) -> None:
@@ -46,6 +50,14 @@ class McpTransit:
 
     async def plan_trip(self, args: dict) -> dict:
         return await self._call("plan_trip", args)
+
+    async def next_buses(self, stop_code: int, line_ref: int) -> dict:
+        return await self._call("next_buses", {"stop_code": stop_code, "line_ref": line_ref})
+
+    async def stop_reliability(self, line_ref: int, stop_code: int, at: str) -> dict:
+        return await self._call(
+            "stop_reliability", {"line_ref": line_ref, "stop_code": stop_code, "at": at}
+        )
 
     async def _call(self, name: str, args: dict) -> dict:
         sent = {k: v for k, v in args.items() if v is not None}

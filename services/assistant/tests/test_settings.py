@@ -12,11 +12,16 @@ def test_defaults(settings):
         "model_effort": "low",
         "model_max_tokens": 1000,
         "model_timeout_s": 20,
+        "explain_max_tokens": 600,
+        "explain_max_chars": 500,
         "conversation_ttl_minutes": 60,
         "conversation_max": 1000,
         "message_max_chars": 500,
         "candidates_shown": 5,
         "more_walking_radius_m": 1000,
+        "langfuse_public_key": None,
+        "langfuse_secret_key": None,
+        "langfuse_base_url": "http://localhost:3001",
     }
 
 

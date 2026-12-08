@@ -28,6 +28,11 @@ class LocationIn(BaseModel):
     lon: float = Field(ge=-180, le=180)
 
 
+class SelectedIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    trip_id: str = Field(max_length=100)
+
+
 class ChatIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     conversation_id: str | None = Field(None, max_length=64, description="null starts one")
@@ -36,6 +41,9 @@ class ChatIn(BaseModel):
         None, description="A button instead of a message"
     )
     location: LocationIn | None = Field(None, description="The browser's GPS, if allowed")
+    selected: SelectedIn | None = Field(
+        None, description="The option card the rider has open, for questions about it"
+    )
 
     @model_validator(mode="after")
     def _one_input(self) -> ChatIn:
@@ -62,6 +70,9 @@ def _guess_language(message: str | None, otherwise: str) -> str:
 async def _turn(state, body: ChatIn, conversation: Conversation) -> AsyncIterator[str]:
     async with conversation.lock:  # a double tap waits its turn
         yield _frame("conversation", {"conversation_id": conversation.id})
+        given = body.message if body.message else {"action": body.action.type}
+        trace = state.tracer.start(conversation.id, given)
+        said: list[str] = []
         location = (body.location.lat, body.location.lon) if body.location else None
         try:
             async for event, data in run_turn(
@@ -69,11 +80,15 @@ async def _turn(state, body: ChatIn, conversation: Conversation) -> AsyncIterato
                 message=body.message,
                 action=body.action,
                 location=location,
+                selected=body.selected.trip_id if body.selected else None,
                 model=state.model,
                 transit=state.transit,
                 settings=state.settings,
                 now=state.now(),
+                trace=trace,
             ):
+                if event == "text":
+                    said.append(data["text"])
                 yield _frame(event, data)
         except Exception as exc:
             # The stream has begun, so every failure is an event, never a broken reply.
@@ -84,7 +99,11 @@ async def _turn(state, body: ChatIn, conversation: Conversation) -> AsyncIterato
                 if not isinstance(exc, ModelUnavailable):
                     log.exception("Chat turn failed")  # our bug
                 text = say("model_down", _guess_language(body.message, conversation.lang))
+            said.append(text)
+            trace.note(error=type(exc).__name__)
             yield _frame("error", {"code": "UNAVAILABLE", "text": text})
+        finally:  # also when the rider disconnects
+            trace.end(output=said)
         yield _frame("done", {})
 
 
