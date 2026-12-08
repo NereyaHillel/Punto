@@ -34,6 +34,7 @@ from transit.answers import (
     tracking_answer,
     trip_plan,
 )
+from transit.nominatim import Lang
 from transit.planner import Sort
 from transit.problems import Problem
 from transit.trip_candidates import TimeType
@@ -111,10 +112,13 @@ def build_mcp(app: FastAPI) -> MCPServer:
     async def find_place(
         text: Annotated[str, Field(description="A stop name or code, a place or an address")],
         near: Annotated[str | None, Field(description="'lat,lon': prefer stops near here")] = None,
+        lang: Annotated[Lang, Field(description="Language of place and address names")] = "he",
     ) -> PlacesOut:
         """Find where something is: matching bus stops, then places and addresses, each
         with coordinates. `places_unavailable` means only stops could be searched."""
-        return await places(state.engine, state.nominatim, state.settings, q=text, near=near)
+        return await places(
+            state.engine, state.nominatim, state.settings, q=text, near=near, lang=lang
+        )
 
     @mcp.tool()
     @_errors

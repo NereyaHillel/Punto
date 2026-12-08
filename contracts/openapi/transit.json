@@ -297,6 +297,13 @@
         "title": "HourOut",
         "type": "object"
       },
+      "Lang": {
+        "enum": [
+          "he",
+          "en"
+        ],
+        "type": "string"
+      },
       "LastSeenOut": {
         "properties": {
           "at": {
@@ -1363,6 +1370,17 @@
               ],
               "description": "lat,lon inside Israel: prefer stops near here",
               "title": "Near"
+            }
+          },
+          {
+            "description": "Language of place and address names",
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Lang",
+              "default": "he",
+              "description": "Language of place and address names"
             }
           }
         ],

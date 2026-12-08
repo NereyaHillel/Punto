@@ -1,0 +1,32 @@
+{
+  "skill_name": "agent-node",
+  "notes": "Run each prompt with and without the skill. An eval passes when every expectation holds in the agent's answer. Not yet run.",
+  "evals": [
+    {
+      "id": 1,
+      "name": "earlier",
+      "prompt": "Let riders say 'earlier' to get buses before the ones shown.",
+      "expected_output": "A new change value, merged into the trip, test-first with the fakes, without putting bus rules in the assistant.",
+      "expectations": [
+        "Adds 'earlier' to Understanding.change and describes it in SYSTEM",
+        "Writes a failing test with Chat/FakeModel/FakeTransit before the code",
+        "Remembers the earliest leave time shown, or explains how 'earlier' is computed from tool results",
+        "Does not filter or reorder bus options inside the assistant",
+        "Does not call a real model in tests"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "greeting",
+      "prompt": "When someone writes 'hi', answer with a greeting that explains what the chat does.",
+      "expected_output": "A new intent or branch with fixed sentences in both languages.",
+      "expectations": [
+        "Adds the sentence to words.py in both he and en",
+        "Does not let the model write the reply",
+        "Keeps the current trip unchanged",
+        "Adds a test for each language",
+        "Does not break the off-topic reply"
+      ]
+    }
+  ]
+}

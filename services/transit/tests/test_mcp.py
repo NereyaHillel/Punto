@@ -212,3 +212,10 @@ def test_a_crash_is_not_blamed_on_the_caller(client, monkeypatch, caplog):
     monkeypatch.setattr("transit.mcp_server.trip_plan", broken)
     assert error(client, "plan_trip", PLAN) == "Error executing tool plan_trip"
     assert "Tool 'plan_trip' raised an unexpected exception" in caplog.text
+
+
+def test_find_place_lang(client, nominatim):
+    answer(client, "find_place", {"text": "Azrieli", "lang": "en"})
+    assert nominatim.calls.last.request.url.params["accept-language"] == "en,he"
+    text = error(client, "find_place", {"text": "Azrieli", "lang": "fr"})
+    assert text.startswith("VALIDATION: ")

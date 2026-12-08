@@ -79,3 +79,13 @@ def test_near_passed_to_stops(search_client, nominatim):
 @pytest.mark.parametrize("query", ["q=a", "", "q=ab&near=1,2", "q=ab%00"])
 def test_validation(search_client, query):
     assert_problem(search_client.get(f"/v1/places?{query}"), 422, "VALIDATION")
+
+
+def test_lang_reaches_the_address_search(search_client, nominatim):
+    nominatim.respond(200, json=FIXTURE)
+    places(search_client, "Azrieli", "&lang=en")
+    assert nominatim.calls.last.request.url.params["accept-language"] == "en,he"
+
+
+def test_unknown_lang(search_client, nominatim):
+    assert_problem(search_client.get("/v1/places?q=Azrieli&lang=fr"), 422, "VALIDATION")

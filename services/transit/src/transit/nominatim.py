@@ -11,6 +11,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import Literal
 
 import httpx
 
@@ -29,6 +30,9 @@ class NamedPlace:
 
 class NominatimUnavailable(Exception):
     pass
+
+
+type Lang = Literal["he", "en"]
 
 
 class NominatimClient:
@@ -69,8 +73,9 @@ class NominatimClient:
     async def aclose(self) -> None:
         await self._http.aclose()
 
-    async def search(self, q: str) -> list[NamedPlace]:
-        key = q.strip().casefold()
+    async def search(self, q: str, lang: Lang = "he") -> list[NamedPlace]:
+        """Names come back in `lang` where OpenStreetMap has them."""
+        key = f"{lang}:{q.strip().casefold()}"
         cached = self._cache.get(key)
         if cached and self._clock() - cached[0] < self._ttl:
             return cached[1]
@@ -83,7 +88,7 @@ class NominatimClient:
                     "format": "jsonv2",
                     "countrycodes": "il",
                     "limit": 5,
-                    "accept-language": "he,en",
+                    "accept-language": "en,he" if lang == "en" else "he,en",
                 },
             )
         except httpx.HTTPError as exc:

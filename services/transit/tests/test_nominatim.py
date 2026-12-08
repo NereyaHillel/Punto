@@ -154,3 +154,14 @@ async def test_cache_drops_the_oldest_query_when_full(client, clock, monkeypatch
         await client.search(query)
         clock.now += 5  # past the one-per-second limit
     assert route.call_count == 3
+
+
+@respx.mock
+async def test_language_order_and_cache_per_language(client, clock):
+    route = respx.get(SEARCH).respond(200, json=FIXTURE)
+    await client.search("Azrieli")
+    assert route.calls.last.request.url.params["accept-language"] == "he,en"
+    clock.now += 5
+    await client.search("Azrieli", "en")
+    assert route.calls.last.request.url.params["accept-language"] == "en,he"
+    assert route.call_count == 2
