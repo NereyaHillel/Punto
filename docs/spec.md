@@ -13,10 +13,10 @@
 
 | | |
 |---|---|
-| **Ask** | A chat asks where the rider is going and when: *"Azrieli, I need to be there by 9"*. The origin defaults to GPS where the browser allows it (HTTPS or `localhost`); otherwise the assistant asks for it. If something is unclear it asks one question (*"Azrieli Tel Aviv or Jerusalem?"*) |
-| **Confirm** | The map shows the origin and destination pins with **Confirm** / **Change** buttons |
-| **Choose** | Up to 5 options appear as cards in the chat; the map shows the selected one. The top card is expanded; tapping another expands it. An expanded card shows **how reliable the line is at the rider's stop** (*"on time 62%, usually 3 min late"*, per hour) and the **minutes to the next bus** in **green / orange / red**. The rider can keep refining (*"less walking"*, *"something later"*) or ask *"why orange?"* |
-| **Follow** | *Start* → a full-screen map with the stops along the way and the bus (live or estimated), refreshed every 30 s |
+| **Ask** | The app opens on the chat alone (Hebrew interface; the assistant answers in the rider's language). A chat asks where the rider is going and when: *"Azrieli, I need to be there by 9"*. The origin defaults to GPS where the browser allows it (HTTPS or `localhost`); otherwise the assistant asks for it. If something is unclear it asks one question (*"Azrieli Tel Aviv or Jerusalem?"*) |
+| **Confirm** | A map inside the chat shows the origin and destination pins with **Confirm** / **Change** buttons |
+| **Choose** | Up to 5 options appear as cards in the chat. The top card is expanded; tapping another expands it. An expanded card shows **how reliable the line is at the rider's stop** (*"on time 62%, usually 3 min late"*, per hour) and the **minutes to the next bus** in **green / orange / red**. The rider can keep refining (*"less walking"*, *"something later"*) or ask *"why orange?"* |
+| **Follow** | *Start* → the trip screen, switching between a **map** and a **stop list** where the bus is a dot on the line through the stops (live, or dashed when estimated), refreshed every 30 s. Screens: [web design](superpowers/specs/2026-12-08-web-design.md) |
 | **Not included** | Trains, exact walking routes, accounts, notifications, payments, native app, chat about anything other than bus trips. One-transfer trips are a stretch goal |
 
 ## 3. User flow
@@ -81,7 +81,7 @@ flowchart LR
 
 | Service | Responsibility | Interface | Owns |
 |---|---|---|---|
-| **web** (Next.js) | The page: chat (left), map (right; top half on a phone), option cards in the chat, tracking screen. The **only API the browser calls** (`/api/v1/*` route handlers forward to the services). shadcn/ui: Input + ScrollArea for the chat, Card + Accordion for options, Skeleton while loading, Toggle Group for sorting; react-leaflet with OpenStreetMap tiles | `/api/v1/chat`, `/api/v1/stops`, `/api/v1/reliability`, `/api/v1/arrivals`, `/api/v1/tracking/{id}`, `/api/v1/shapes/{id}` | nothing |
+| **web** (Next.js) | The Hebrew, right-to-left page: chat first, the confirm map and option cards inside it, a trip screen with map and stop list. The **only API the browser calls** (`/api/v1/*` route handlers forward to the services). shadcn/ui: Input + ScrollArea for the chat, Card + Accordion for options, Skeleton while loading, Toggle Group for sorting; react-leaflet with OpenStreetMap tiles | `/api/v1/chat`, `/api/v1/stops`, `/api/v1/reliability`, `/api/v1/arrivals`, `/api/v1/tracking/{id}`, `/api/v1/shapes/{id}` | nothing |
 | **assistant** | The chat agent: understands the request, asks when unclear, calls transit's tools, explains. Streams text plus **UI events** (`confirm_places`, `options`) that `web` renders as the map card and the option cards | `POST /v1/chat` (server-sent events) | conversation state in memory (1 h) |
 | **transit** | All bus data: schedule, planning, reliability, live positions, ETA and colour. The **only service that talks to Stride**. Runs the **Stride MCP server** for the assistant and outside AI clients | REST (below) + `/mcp` | Postgres |
 

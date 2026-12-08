@@ -1,0 +1,47 @@
+
+{
+  // Run and Debug (Ctrl+Shift+D) → "Punto: all" → F5. Needs Postgres running, and for the
+  // chat your AWS credentials. Breakpoints work in all three.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "transit :8001",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${workspaceFolder}/services/transit/.venv/bin/python",
+      "cwd": "${workspaceFolder}/services/transit",
+      "module": "uvicorn",
+      "args": ["transit.main:app", "--port", "8001", "--reload", "--reload-dir", "src"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "assistant :8002",
+      "type": "debugpy",
+      "request": "launch",
+      "python": "${workspaceFolder}/services/assistant/.venv/bin/python",
+      "cwd": "${workspaceFolder}/services/assistant",
+      "module": "uvicorn",
+      "args": ["assistant.main:app", "--port", "8002", "--reload", "--reload-dir", "src"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "web :3000",
+      "type": "node-terminal",
+      "request": "launch",
+      "cwd": "${workspaceFolder}/services/web",
+      "command": "npm run dev",
+      "serverReadyAction": {
+        "pattern": "Local:\\s+(http://localhost:\\d+)",
+        "uriFormat": "%s",
+        "action": "openExternally"
+      }
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Punto: all",
+      "configurations": ["transit :8001", "assistant :8002", "web :3000"],
+      "stopAll": true
+    }
+  ]
+}
