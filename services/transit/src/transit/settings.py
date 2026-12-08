@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     live_terminal_radius_m: float = 50  # this close to the first stop = still waiting
     # Tracking: a stop further than this from the road shape is not matched to it.
     route_match_max_m: float = 100
+    mcp_next_stops: int = 3  # stops ahead that the bus_position tool lists
     arrivals_count: int = 3
     arrivals_ahead_minutes: float = 180
 

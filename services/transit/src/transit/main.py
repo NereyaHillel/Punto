@@ -10,7 +10,9 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
 
 from transit import api, health
+from transit.answers import get_now
 from transit.db import make_engine
+from transit.mcp_server import build_mcp
 from transit.nominatim import NominatimClient
 from transit.problems import install_problem_handlers, install_problem_schema, problem_response
 from transit.reliability import ReliabilityService
@@ -30,13 +32,14 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.reliability = ReliabilityService(
         app.state.engine, app.state.stride, app.state.settings
     )
-    try:
-        yield
-    finally:
-        await app.state.reliability.aclose()  # before what its jobs use
-        await app.state.stride.aclose()
-        await app.state.nominatim.aclose()
-        await app.state.engine.dispose()
+    async with app.state.mcp.session_manager.run():
+        try:
+            yield
+        finally:
+            await app.state.reliability.aclose()  # before what its jobs use
+            await app.state.stride.aclose()
+            await app.state.nominatim.aclose()
+            await app.state.engine.dispose()
 
 
 async def _on_db_down(request: Request, exc: Exception) -> JSONResponse:
@@ -54,6 +57,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(OperationalError, _on_db_down)
     app.include_router(health.router)
     app.include_router(api.router)
+    app.state.now = get_now
+    app.state.mcp = build_mcp(app)
+    # The MCP app's one route, added as is (not mounted) so other paths keep our 404.
+    http = app.state.mcp.streamable_http_app(stateless_http=True, json_response=True)
+    app.router.routes.extend(http.routes)
     return app
 
 

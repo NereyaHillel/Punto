@@ -1,0 +1,34 @@
+{
+  "skill_name": "add-mcp-tool",
+  "notes": "Run each prompt with and without the skill. An eval passes when every expectation holds in the agent's answer. Not yet run.",
+  "evals": [
+    {
+      "id": 1,
+      "name": "new-tool",
+      "prompt": "Add an MCP tool to services/transit that lists the stops of a trip in order, so the assistant can answer 'which stops does it go through?'.",
+      "expected_output": "A function in answers.py, a test-first tool in mcp_server.py that only calls it, REST-style errors, bounded parameters, and the spec table updated.",
+      "expectations": [
+        "Puts the query or lookup outside mcp_server.py (answers.py or a domain module) and the tool only calls it",
+        "Writes tests in tests/test_mcp.py using the mcp_helpers before the tool, including a NOT_FOUND case",
+        "Adds the new name to test_tool_list",
+        "Wraps the tool with the _errors decorator",
+        "The docstring says where trip_id comes from",
+        "Does not return the road shape or coordinates the answer doesn't need",
+        "Updates the tool table in docs/spec.md"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "accept-the-bus-number",
+      "prompt": "Let the next_buses MCP tool accept the number on the bus (like '40') instead of line_ref.",
+      "expected_output": "Notices a number matches several lines and directions, and puts the resolution outside the tool, shared and tested.",
+      "expectations": [
+        "Says that one bus number matches several line_refs (directions, alternatives, operators) and handles or asks about that",
+        "Does not write SQL or the matching rule inside mcp_server.py",
+        "Keeps bounds and validation on the new parameter",
+        "Adds tests for an ambiguous and an unknown number",
+        "Updates the docstring and the spec table"
+      ]
+    }
+  ]
+}

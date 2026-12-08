@@ -30,7 +30,7 @@ uv run pytest
 # Postgres runs locally (no Docker): dev DB punto, test DB punto_test, URLs in services/transit/.env
 
 uv run python -m transit.migrate          # apply DB migrations
-uv run transit                            # serve transit on :8001
+uv run transit                            # serve transit on :8001 (MCP: http://127.0.0.1:8001/mcp)
 uv run python -m transit.openapi ../../contracts/openapi/transit.json   # regenerate contract
 uv run python -m transit.load_timetable   # download + load the bus timetable (~3 min)
 
