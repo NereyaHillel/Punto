@@ -163,7 +163,8 @@ class CallOut(BaseModel):
     name_en: str | None
     lat: float
     lon: float
-    time: datetime
+    time: datetime  # expected: the timetable time shifted by a live bus's delay
+    scheduled_time: datetime
     walk_m: int
     walk_min: int
 
@@ -177,6 +178,8 @@ class OptionOut(BaseModel):
     arrive_at: datetime
     total_min: int
     walk_m: int
+    delay_min: int | None  # null (with gps_age_min) = timetable times only
+    gps_age_min: int | None
 
 
 class WalkOut(BaseModel):
@@ -219,7 +222,7 @@ def _plan_time(raw: datetime | None, now: datetime, past_min: float, horizon_day
     return t.astimezone(TZ)
 
 
-def _call_out(call) -> CallOut:
+def _call_out(call, delay: timedelta) -> CallOut:
     s = call.stop
     return CallOut(
         code=s.code,
@@ -228,6 +231,7 @@ def _call_out(call) -> CallOut:
         lat=s.lat,
         lon=s.lon,
         time=call.time,
+        scheduled_time=call.time - delay,
         walk_m=call.walk.walk_m,
         walk_min=call.walk.walk_min,
     )
@@ -235,22 +239,30 @@ def _call_out(call) -> CallOut:
 
 def _option_out(o: Option) -> OptionOut:
     c = o.candidate
+    delay = timedelta(seconds=c.live.delay_s if c.live else 0)
     return OptionOut(
         line=LineOut(
             short_name=c.short_name, line_ref=c.line_ref, agency_id=c.agency_id, headsign=c.headsign
         ),
         trip=TripOut(id=c.trip_id, service_date=c.service_date),
-        board=_call_out(o.board),
-        alight=_call_out(o.alight),
+        board=_call_out(o.board, delay),
+        alight=_call_out(o.alight, delay),
         leave_at=o.leave_at,
         arrive_at=o.arrive_at,
         total_min=o.total_min,
         walk_m=o.walk_m,
+        delay_min=round(c.live.delay_s / 60) if c.live else None,
+        gps_age_min=c.live.gps_age_min if c.live else None,
     )
 
 
 async def trip_plan(
-    engine: AsyncEngine, settings: Settings, *, body: TripPlanIn, now: datetime
+    engine: AsyncEngine,
+    settings: Settings,
+    *,
+    body: TripPlanIn,
+    now: datetime,
+    stride: StrideClient | None = None,
 ) -> TripPlanOut:
     req = PlanRequest(
         origin=_point(body.origin, "origin"),
@@ -260,7 +272,7 @@ async def trip_plan(
         sort=body.sort,
         walk_radius_m=body.walk_radius_m or int(settings.stop_radius_m),
     )
-    plan = await plan_trip(engine, req, settings=settings, now=now)
+    plan = await plan_trip(engine, req, settings=settings, now=now, stride=stride)
     nxt = plan.next_departure
     return TripPlanOut(
         options=[_option_out(o) for o in plan.options],

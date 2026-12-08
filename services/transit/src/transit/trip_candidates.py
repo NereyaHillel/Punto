@@ -44,6 +44,12 @@ class StopPoint:
 
 
 @dataclass(frozen=True)
+class Live:
+    delay_s: int  # + late, - early
+    gps_age_min: int
+
+
+@dataclass(frozen=True)
 class Candidate:
     trip_id: str
     service_date: date
@@ -55,6 +61,7 @@ class Candidate:
     board_s: int  # boarding departure_s on service_date
     alight: StopPoint
     alight_s: int  # alighting arrival_s on service_date
+    live: Live | None = None  # set: board_s and alight_s already include its delay
 
 
 @dataclass(frozen=True)
@@ -78,6 +85,23 @@ def instant(service_date: date, seconds: int) -> datetime:
     """A timetable time as a local instant. Counted from local midnight: on the two
     DST nights a few night trips are an hour off (design, accepted)."""
     return midnight(service_date) + timedelta(seconds=seconds)
+
+
+def service_windows(start: datetime, end: datetime) -> list[ServiceWindow]:
+    """The [start, end] instants as seconds on each service date that can have trips
+    then: the previous date too, since its trips run past midnight."""
+    first = start.astimezone(TZ).date() - timedelta(days=1)
+    last = end.astimezone(TZ).date()
+    windows = []
+    day = first
+    while day <= last:
+        base = midnight(day)
+        s0 = max(0, int((start - base).total_seconds()))
+        s1 = int((end - base).total_seconds())
+        if s1 >= s0:
+            windows.append(ServiceWindow(day, s0, s1))
+        day += timedelta(days=1)
+    return windows
 
 
 # --- SQL -------------------------------------------------------------------------
@@ -227,6 +251,9 @@ _NEXT = f"""
     JOIN w ON {runs_on("w.day")}
          AND p.departure_s >= w.s_min + p.walk_s AND p.departure_s <= w.s_max
     JOIN gtfs.routes r ON r.line_ref = t.line_ref
+    WHERE NOT EXISTS (
+        SELECT 1 FROM unnest(CAST(:gone_ids AS text[]), CAST(:gone_days AS date[])) g(id, day)
+        WHERE g.id = p.trip_id AND g.day = w.day)
     ORDER BY p.beats_walking DESC,
              (w.day - CAST(:day0 AS date)) * 86400 + p.departure_s, r.short_name, p.trip_id
     LIMIT 1
@@ -290,6 +317,8 @@ async def find_next_departure(
     until: datetime,
     rule: WalkRule,
     max_door_to_door_s: int,
+    gone: set[tuple[str, date]] = frozenset(),
+    timeout_s: float = 10,
 ) -> NextDeparture | None:
     """The earliest boarding the rider can still walk to (departure ≥ `after` + walk to
     that stop), up to `until`, on any service date, among rides whose walk + bus + walk
@@ -304,9 +333,21 @@ async def find_next_departure(
         "m_per_min": rule.speed_kmh * 1000 / 60,
         "day0": day0,
         "max_s": max_door_to_door_s,
+        "gone_ids": [trip for trip, _ in gone],
+        "gone_days": [day for _, day in gone],
         "days": days,
         "s_min": [int((after - midnight(d)).total_seconds()) for d in days],
         "s_max": [int((until - midnight(d)).total_seconds()) for d in days],
     }
+    # It pairs a week of departures: 1-2.4 s on the real feed, more than the limit for
+    # ordinary queries (db.py), and in 4 MB of working memory it spills to disk. Both
+    # are raised for this transaction only.
+    await conn.execute(
+        text(
+            "SELECT set_config('statement_timeout', :timeout, true),"
+            " set_config('work_mem', '64MB', true)"
+        ),
+        {"timeout": f"{int(timeout_s * 1000)}ms"},
+    )
     row = (await conn.execute(text(_NEXT), params)).first()
     return NextDeparture(_candidate(row), row.beats_walking) if row else None
