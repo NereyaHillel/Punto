@@ -1,0 +1,117 @@
+import { strings } from "@/lib/strings";
+import type { ServerEvent } from "@/lib/sse";
+import type { ConfirmData, OptionsData, Place } from "@/lib/types";
+
+export type Chosen = { origin: Place; destination: Place };
+
+export type Item =
+  | { id: number; kind: "me"; text: string }
+  | { id: number; kind: "bot"; text: string }
+  | { id: number; kind: "error"; text: string }
+  | {
+      id: number;
+      kind: "confirm";
+      data: ConfirmData;
+      status: "open" | "confirmed" | "old";
+      chosen?: Chosen;
+      pending?: boolean; // confirmed in the request that is still out
+    }
+  | { id: number; kind: "options"; data: OptionsData; open: string }; // open: the trip id
+
+export type State = {
+  conversationId: string | null;
+  items: Item[];
+  busy: boolean; // a request is out
+  nextId: number;
+};
+
+export type Update =
+  | { type: "sent"; text?: string }
+  | { type: "event"; event: ServerEvent }
+  | { type: "failed" }
+  | { type: "confirmed"; id: number; chosen: Chosen }
+  | { type: "opened"; id: number; trip: string };
+
+export const initial: State = { conversationId: null, items: [], busy: false, nextId: 1 };
+
+function add(state: State, item: (id: number) => Item): State {
+  return { ...state, items: [...state.items, item(state.nextId)], nextId: state.nextId + 1 };
+}
+
+export function reduce(state: State, update: Update): State {
+  switch (update.type) {
+    case "sent": {
+      const waiting = { ...state, busy: true };
+      const { text } = update;
+      return text === undefined ? waiting : add(waiting, (id) => ({ id, kind: "me", text }));
+    }
+    case "failed": // a confirmation that was in the failed request can be confirmed again
+      return add(
+        {
+          ...state,
+          busy: false,
+          items: state.items.map((item) =>
+            item.kind === "confirm" && item.pending ? { ...item, status: "open", pending: false } : item,
+          ),
+        },
+        (id) => ({
+        id,
+          kind: "error",
+          text: strings.connection,
+        }),
+      );
+    case "confirmed":
+      return {
+        ...state,
+        items: state.items.map((item) =>
+          item.id === update.id && item.kind === "confirm"
+            ? { ...item, status: "confirmed", chosen: update.chosen, pending: true }
+            : item,
+        ),
+      };
+    case "opened":
+      return {
+        ...state,
+        items: state.items.map((item) =>
+          item.id === update.id && item.kind === "options" ? { ...item, open: update.trip } : item,
+        ),
+      };
+    case "event": {
+      const { event } = update;
+      switch (event.event) {
+        case "conversation":
+          return { ...state, conversationId: event.data.conversation_id };
+        case "text":
+          return add(state, (id) => ({ id, kind: "bot", text: event.data.text }));
+        case "error":
+          return add(state, (id) => ({ id, kind: "error", text: event.data.text }));
+        case "confirm_places": {
+          const older = state.items.map((item) =>
+            item.kind === "confirm" && item.status === "open" ? { ...item, status: "old" as const } : item,
+          );
+          return add({ ...state, items: older }, (id) => ({
+            id,
+            kind: "confirm",
+            data: event.data,
+            status: "open",
+          }));
+        }
+        case "options":
+          return add(state, (id) => ({
+            id,
+            kind: "options",
+            data: event.data,
+            open: event.data.options[0]?.trip.id ?? "",
+          }));
+        case "done":
+          return {
+            ...state,
+            busy: false,
+            items: state.items.map((item) =>
+              item.kind === "confirm" && item.pending ? { ...item, pending: false } : item,
+            ),
+          };
+      }
+    }
+  }
+}

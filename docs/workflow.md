@@ -167,7 +167,7 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 **Goal:** the full Ask → Confirm → Choose flow from spec §2.
 
 - Chat with streaming; `confirm_places` → a map card inside the chat (react-leaflet, OpenStreetMap) with **Confirm** / **Change**, draggable pins; several matches → rider taps one.
-- `options` → up to 5 cards (Card + Accordion), top one expanded, sort Toggle Group; expanded card loads reliability and arrivals directly (Skeleton while loading), coloured minutes.
+- `options` → up to 5 cards, top one open, sort switch; every card loads its arrivals directly and the open one its reliability (skeleton while loading), minutes with a green / orange / red mark that is a shape as well as a colour. The next typed question carries the open card as `selected`. *התחלה* comes with the trip screen in step 13.
 - GPS origin when allowed; otherwise the assistant asks.
 
 **Done when:** component/route tests; manual run through the flow.

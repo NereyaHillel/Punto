@@ -62,7 +62,7 @@ Desktop: the chat is one centred column; the trip screen shows list and map side
 
 - Minutes and colour: `arrivals` for the boarding stop and line, the bus whose trip is the option's. Not among them → the option's own times, shown as timetable (red, "לוח זמנים"); in `passed` → "כבר עבר את התחנה".
 - Reliability: `reliability` for the stop, line and boarding time; `calculating` → a skeleton and ask again after `retry_after_s`.
-- Both load for the open card only, and refresh every 30 s while it is open.
+- Arrivals load for **every** card (the planner has just warmed those lines) and refresh every 30 s while the page is visible; reliability loads for the open card only, and also refreshes every 30 s. The open card's *התחלה* waits for step 13 (the trip screen).
 
 ## Step 11 (this step): the shell
 
