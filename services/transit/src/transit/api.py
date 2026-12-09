@@ -20,14 +20,12 @@ from transit.answers import (
     StopsOut,
     TrackingOut,
     TripPlanIn,
-    TripPlanOut,
     arrivals_answer,
     check_q,
     get_now,
     places,
     reliability_answer,
     tracking_answer,
-    trip_plan,
 )
 from transit.db import get_engine
 from transit.journey_answers import (
@@ -119,19 +117,6 @@ async def get_places(
     return await places(engine, state.nominatim, state.settings, q=q, near=near, lang=lang)
 
 
-@router.post("/trip-plans", response_model=TripPlanOut)
-async def create_trip_plan(
-    body: TripPlanIn,
-    request: Request,
-    engine: Annotated[AsyncEngine, Depends(get_engine)],
-    now: Annotated[datetime, Depends(get_now)],
-) -> TripPlanOut:
-    """Up to 5 direct bus options, one per line, for leaving at or arriving by `time`.
-    Empty `options` come with `empty_reason` (and `next_departure` for `no_service`)."""
-    state = request.app.state
-    return await trip_plan(engine, state.settings, body=body, now=now, stride=state.stride)
-
-
 @router.get("/stops/{code}/arrivals", response_model=ArrivalsOut, responses=NOT_FOUND_RESPONSE)
 async def get_arrivals(
     request: Request,
@@ -173,7 +158,7 @@ async def get_tracking(
     request: Request,
     engine: Annotated[AsyncEngine, Depends(get_engine)],
     now: Annotated[datetime, Depends(get_now)],
-    trip_id: Annotated[str, Path(description="trip.id from trip-plans or arrivals")],
+    trip_id: Annotated[str, Path(description="legs[].trip.id from trip-plans or arrivals")],
     service_date: Annotated[date, Query(description="trip.service_date from the same answer")],
 ) -> TrackingOut:
     """The trip's stops and where its bus should be now: `live` from recent GPS, else
@@ -207,7 +192,7 @@ class ShapeOut(BaseModel):
 async def get_shape(
     request: Request,
     engine: Annotated[AsyncEngine, Depends(get_engine)],
-    trip_id: Annotated[str, Path(description="trip.id from trip-plans or arrivals")],
+    trip_id: Annotated[str, Path(description="legs[].trip.id from trip-plans or arrivals")],
 ) -> ShapeOut:
     """The line to draw for a trip, as [lat, lon] points; fetch it once. `road` follows
     the streets, `stops` is straight lines between stops, `mixed` is some of each."""

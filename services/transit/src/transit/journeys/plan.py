@@ -112,7 +112,13 @@ async def judge(
             now=now,
         )
         lines.append(
-            LineFacts(leg.line.short_name, leg.board.stop.code, fig.on_time_pct if fig else None)
+            LineFacts(
+                leg.line.short_name,
+                leg.board.stop.code,
+                fig.on_time_pct if fig else None,
+                leg.board.stop.name_he,
+                leg.board.stop.name_en,
+            )
         )
     changes = []
     for i, c in enumerate(journey.connections):
@@ -132,6 +138,8 @@ async def judge(
                 incoming.alight.stop.code,
                 fig,
                 live_broken=bool(broken and broken[i]),
+                stop_name_he=incoming.alight.stop.name_he,
+                stop_name_en=incoming.alight.stop.name_en,
             )
         )
     first_bus = FirstBus(

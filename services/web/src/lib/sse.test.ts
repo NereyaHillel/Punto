@@ -30,6 +30,11 @@ const EXPECTED: ServerEvent[] = [
 ];
 
 describe("parseEvents", () => {
+  it("reads the walk suggestion", async () => {
+    const got = await read([encoder.encode('event: walk_suggestion\ndata: {"walk_min": 8}\n\n')]);
+    expect(got).toEqual([{ event: "walk_suggestion", data: { walk_min: 8 } }]);
+  });
+
   it("reads whole frames", async () => {
     expect(await read([encoder.encode(FRAME)])).toEqual(EXPECTED);
   });

@@ -159,9 +159,9 @@ describe("useChat", () => {
   it("carries the open card with a question", async () => {
     const fetch = stubFetch(sse(reply("x")));
     const { result } = renderHook(() => useChat());
-    act(() => result.current.send({ message: "למה כתום?" }, "T1"));
+    act(() => result.current.send({ message: "למה כתום?" }, "T1@2026-12-09+T2@2026-12-09"));
     await waitFor(() => expect(result.current.state.busy).toBe(false));
-    expect(body(fetch, 0)).toMatchObject({ selected: { trip_id: "T1" } });
+    expect(body(fetch, 0)).toMatchObject({ selected: { option_id: "T1@2026-12-09+T2@2026-12-09" } });
   });
 
   it("stops the request when the page goes away", async () => {
@@ -171,5 +171,27 @@ describe("useChat", () => {
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     unmount();
     expect(fetch.mock.calls[0][1]!.signal!.aborted).toBe(true);
+  });
+});
+
+describe("the walk suggestion", () => {
+  it("the button sends by_bus once and is disabled while busy and after", async () => {
+    const suggestion = frames(
+      ["conversation", { conversation_id: "c1" }],
+      ["text", { text: "הכי מהיר ללכת: בערך 8 דקות." }],
+      ["walk_suggestion", { walk_min: 8 }],
+      ["done", {}],
+    );
+    const fetch = stubFetch(sse(suggestion), sse(reply("בסדר, באוטובוס.")));
+    render(<Chat />);
+    type("לשרונה");
+    fireEvent.submit(input().closest("form")!);
+    const button = await screen.findByRole("button", { name: "באוטובוס בכל זאת" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await screen.findByText("בסדר, באוטובוס.");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(body(fetch, 1)).toMatchObject({ conversation_id: "c1", action: { type: "by_bus" } });
+    expect((screen.getByRole("button", { name: "באוטובוס בכל זאת" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

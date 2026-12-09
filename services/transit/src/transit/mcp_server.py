@@ -26,13 +26,11 @@ from transit.answers import (
     PointIn,
     ReliabilityOut,
     TripPlanIn,
-    TripPlanOut,
     arrivals_answer,
     next_stops_only,
     places,
     reliability_answer,
     tracking_answer,
-    trip_plan,
 )
 from transit.journey_answers import (
     JourneyCheckIn,
@@ -50,8 +48,7 @@ from transit.trip_candidates import TimeType
 log = logging.getLogger(__name__)
 
 INSTRUCTIONS = (
-    "Bus trips in Israel. Start with find_place for coordinates, then plan_trip (one bus) "
-    "or plan_journey (with changes between buses). "
+    "Bus trips in Israel. Start with find_place for coordinates, then plan_journey. "
     "All times are Israel local time. Quote only numbers these tools return."
 )
 
@@ -61,7 +58,7 @@ LineRef = Annotated[
     Field(
         ge=0,
         le=MAX_INT,
-        description="`line.line_ref` from plan_trip: one line in one direction. "
+        description="`legs[].line.line_ref` from plan_journey: one line in one direction. "
         "NOT the number on the bus",
     ),
 ]
@@ -131,45 +128,6 @@ def build_mcp(app: FastAPI) -> MCPServer:
 
     @mcp.tool()
     @_errors
-    async def plan_trip(
-        origin: Annotated[PointIn, Field(description="Coordinates from find_place")],
-        destination: Annotated[PointIn, Field(description="Coordinates from find_place")],
-        time: Annotated[
-            AwareDatetime | NaiveDatetime | None,
-            Field(description="ISO 8601, Israel local if without an offset. Default: now"),
-        ] = None,
-        time_type: Annotated[
-            TimeType, Field(description="Whether `time` is when to leave or to arrive")
-        ] = "depart_at",
-        sort: Sort = "fastest",
-        walk_radius_m: Annotated[
-            int | None,
-            Field(
-                ge=WALK_RADIUS_M[0],
-                le=WALK_RADIUS_M[1],
-                description="How far to look for stops; raise it for 'more walking'",
-            ),
-        ] = None,
-    ) -> TripPlanOut:
-        """Up to 5 direct bus options, one per line. Each has the line's number
-        (`short_name`) and `line_ref`, the trip id and date, and where and when to get on
-        and off. When an option has `delay_min`, its times are expected from the bus's
-        live position (`gps_age_min` old); when `delay_min` is null they are timetable
-        times only. No options come with `empty_reason`."""
-        body = TripPlanIn(
-            origin=origin,
-            destination=destination,
-            time=time,
-            time_type=time_type,
-            sort=sort,
-            walk_radius_m=walk_radius_m,
-        )
-        return await trip_plan(
-            state.engine, state.settings, body=body, now=state.now(), stride=state.stride
-        )
-
-    @mcp.tool()
-    @_errors
     async def stop_reliability(
         line_ref: LineRef,
         stop_code: StopCode,
@@ -179,7 +137,7 @@ def build_mcp(app: FastAPI) -> MCPServer:
         ] = None,
     ) -> ReliabilityOut:
         """How often a line is on time at a stop over the last 30 days, with the typical
-        (median) and bad-day (p90) delay. `line_ref` comes from plan_trip and is not the
+        (median) and bad-day (p90) delay. `line_ref` comes from plan_journey and is not the
         number on the bus. `status: calculating` means the figures are being worked out:
         ask again in 30 to 60 seconds."""
         return await reliability_answer(
@@ -197,7 +155,7 @@ def build_mcp(app: FastAPI) -> MCPServer:
     async def next_buses(stop_code: StopCode, line_ref: LineRef) -> ArrivalsOut:
         """The next buses of a line at a stop: minutes, how late, how old the GPS is, and
         a colour for how far to trust it (green, orange, red = timetable only).
-        `line_ref` comes from plan_trip and is not the number on the bus."""
+        `line_ref` comes from plan_journey and is not the number on the bus."""
         return await arrivals_answer(
             state.engine,
             state.stride,
@@ -210,7 +168,9 @@ def build_mcp(app: FastAPI) -> MCPServer:
     @mcp.tool()
     @_errors
     async def bus_position(
-        trip_id: Annotated[str, Field(description="`trip.id` from plan_trip or next_buses")],
+        trip_id: Annotated[
+            str, Field(description="`legs[].trip.id` from plan_journey or next_buses")
+        ],
         service_date: Annotated[date, Field(description="`trip.service_date` with that id")],
     ) -> BusPositionOut:
         """Where one trip's bus should be now, `live` from recent GPS or `estimated` from
@@ -254,8 +214,10 @@ def build_mcp(app: FastAPI) -> MCPServer:
         `slack_min` to spare, `risk`: safe / tight / likely_miss / unknown, and
         `fallback_min`: the next bus of that line there if this one is missed), and
         `trust`: how much to trust the whole route (green / orange / red) with
-        `trust_reason`, the one fact that decided it. `walk_direct` is walking all the
-        way; `walk_suggested` means it is short. No options come with `empty_reason`."""
+        `trust_reason`, the one fact that decided it. A leg with `delay_min` has times
+        expected from its bus's live position (`gps_age_min` old); `delay_min` null means
+        timetable times only. `walk_direct` is walking all the way; `walk_suggested`
+        means it is short. No options come with `empty_reason`."""
         body = TripPlanIn(
             origin=origin,
             destination=destination,

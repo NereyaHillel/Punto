@@ -19,6 +19,7 @@ def test_defaults(settings):
         "message_max_chars": 500,
         "candidates_shown": 5,
         "more_walking_radius_m": 1000,
+        "walk_line_max_minutes": 60,
         "langfuse_public_key": None,
         "langfuse_secret_key": None,
         "langfuse_base_url": "http://localhost:3001",

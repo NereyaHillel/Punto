@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>הליכה קצרה מוצעת</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700&family=Secular+One&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1b4fd1}a:hover{color:#142038}
+</style>
+</helmet>
+<div dir="rtl" style="width: 390px; height: 844px; box-sizing: border-box; background: #f2f4f7; font-family: 'IBM Plex Sans Hebrew', sans-serif; color: #142038; display: flex; flex-direction: column">
+  <div style="display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; background: #fff; border-bottom: 1px solid #dde2ea">
+    <span style="font-weight: 700; font-size: 18px">Punto</span>
+    <span style="width: 32px; height: 32px; border-radius: 8px; background: #ffc928; display: flex; align-items: center; justify-content: center; font-family: 'Secular One', sans-serif; font-size: 20px">ב</span>
+  </div>
+  <div style="flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 16px 14px">
+    <div style="align-self: flex-end; background: #142038; color: #fff; padding: 10px 14px; border-radius: 18px 18px 4px 18px; font-size: 15px">לשרונה עכשיו</div>
+    <div style="align-self: flex-start; max-width: 320px; background: #fff; border: 1px solid #dde2ea; padding: 10px 14px; border-radius: 18px 18px 18px 4px; font-size: 15px; line-height: 1.5">הכי מהיר ללכת: בערך 8 דקות.</div>
+    <div style="display: flex; gap: 6px; flex-wrap: wrap">
+      <button style="min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid #1b4fd1; background: #fff; color: #1b4fd1; font: inherit; font-size: 14px; font-weight: 600">באוטובוס בכל זאת</button>
+    </div>
+
+    <div style="align-self: flex-end; background: #142038; color: #fff; padding: 10px 14px; border-radius: 18px 18px 4px 18px; font-size: 15px">לא רוצה ללכת</div>
+    <div style="align-self: flex-start; max-width: 320px; background: #fff; border: 1px solid #dde2ea; padding: 10px 14px; border-radius: 18px 18px 18px 4px; font-size: 15px; line-height: 1.5">בסדר. מצאתי 2 אפשרויות באוטובוס. הראשונה: קו 40, יציאה ב-12:36.</div>
+    <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fff; border: 1px dashed #9aa5b5; border-radius: 12px; font-size: 14px; color: #4a5568">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4a5568" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13" cy="4" r="2"/><path d="M10 22l2-7 3 3v6M9 12l2-4 4 2 2 3M8 9l-2 4"/></svg>
+      <span>או ללכת ברגל: <b style="color: #142038">8 דק'</b> · מהר יותר מהאוטובוס</span>
+    </div>
+    <article style="background: #fff; border: 1px solid #dde2ea; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 8px">
+      <div style="display: flex; align-items: center; justify-content: space-between">
+        <span style="background: #ffc928; border-radius: 6px; padding: 2px 9px; font-family: 'Secular One', sans-serif; font-size: 19px">40</span>
+        <span style="display: flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: #e7f4ec; color: #0f7040; font-size: 13px; font-weight: 600">
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="currentColor"/></svg>אפשר לסמוך</span>
+      </div>
+      <div style="display: flex; gap: 14px; font-size: 14px; color: #4a5568">
+        <span>יציאה <b style="color: #142038">12:36</b></span>
+        <span>מגיעים <b style="color: #142038">12:47</b></span>
+        <span>ישיר · 11 דק'</span>
+      </div>
+    </article>
+  </div>
+  <div style="padding: 12px 14px 18px; background: #fff; border-top: 1px solid #dde2ea; display: flex; gap: 10px; align-items: center">
+    <label for="msg2" style="position: absolute; width: 1px; height: 1px; overflow: hidden">הודעה</label>
+    <input id="msg2" placeholder="למשל: לעזריאלי עד 9" style="flex: 1; height: 48px; border-radius: 999px; border: 1px solid #dde2ea; background: #f8f9fb; padding: 0 18px; font: inherit; font-size: 15px">
+    <button aria-label="שליחה" style="width: 48px; height: 48px; border-radius: 50%; border: 0; background: #1b4fd1; display: flex; align-items: center; justify-content: center">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>
+    </button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -208,8 +208,17 @@ def test_selected_reaches_the_chat(settings, monkeypatch):
 
     monkeypatch.setattr("assistant.api.run_turn", spy)
     with client(settings, FakeModel()) as c:
-        events(post(c, message="why?", selected={"trip_id": "T7"}))
+        events(post(c, message="why?", selected={"option_id": "T7@2026-12-09+T8@2026-12-09"}))
         events(post(c, message="why?"))
-        long = {"trip_id": "x" * 101}
+        long = {"option_id": "x" * 301}
         assert_problem(post(c, message="why?", selected=long), 422, "VALIDATION")
-    assert seen == ["T7", None]
+        old = {"trip_id": "T7"}  # the one-bus cards' field is gone
+        assert_problem(post(c, message="why?", selected=old), 422, "VALIDATION")
+    assert seen == ["T7@2026-12-09+T8@2026-12-09", None]
+
+
+def test_the_by_bus_button_is_an_action():
+    from assistant.api import ChatIn
+
+    body = ChatIn.model_validate({"conversation_id": "c1", "action": {"type": "by_bus"}})
+    assert body.action.type == "by_bus"

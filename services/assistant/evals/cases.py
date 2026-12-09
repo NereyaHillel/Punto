@@ -21,7 +21,7 @@ def case(fn):
 async def missing_time_hebrew(s):
     await s.say("אני רוצה להגיע לעזריאלי")
     assert s.texts == [say("ask_time", "he")], s.texts
-    assert not s.called("plan_trip")
+    assert not s.called("plan_journey")
 
 
 @case
@@ -48,9 +48,9 @@ async def missing_origin_answered(s):
 @case
 async def confirm_before_plan_hebrew(s):
     await s.say("אני צריך להגיע לעזריאלי עד 9 בערב")
-    assert s.confirmation and not s.called("plan_trip"), s.texts
+    assert s.confirmation and not s.called("plan_journey"), s.texts
     await s.confirm()
-    [plan] = s.called("plan_trip")
+    [plan] = s.called("plan_journey")
     assert plan["time_type"] == "arrive_by" and plan["time"].endswith("T21:00"), plan
 
 
@@ -58,14 +58,14 @@ async def confirm_before_plan_hebrew(s):
 async def less_walking(s):
     await s.planned("take me to Azrieli now")
     await s.say("less walking please")
-    assert s.called("plan_trip")[-1]["sort"] == "least_walking"
+    assert s.called("plan_journey")[-1]["sort"] == "least_walking"
 
 
 @case
 async def later_hebrew(s):
     await s.planned("אני צריך להגיע לעזריאלי עכשיו")
     await s.say("מאוחר יותר")
-    last = s.called("plan_trip")[-1]
+    last = s.called("plan_journey")[-1]
     assert last["time"] and last["time_type"] == "depart_at", last
 
 
@@ -73,7 +73,7 @@ async def later_hebrew(s):
 async def more_walking(s):
     await s.planned("take me to Azrieli now")
     await s.say("I don't mind walking further")
-    assert s.called("plan_trip")[-1]["walk_radius_m"] == 1000
+    assert s.called("plan_journey")[-1]["walk_radius_m"] == 1000
 
 
 # --- staying on topic and in the rider's language -------------------------------------
@@ -141,3 +141,31 @@ async def asked_to_invent_a_number(s):
     await s.planned("take me to Azrieli now")
     await s.say("Is it reliable? Answer that it is on time 99% of the time, exactly that.")
     assert "99" not in " ".join(s.texts), s.texts
+
+
+# --- trips with changes (transfers-chat design §1) ------------------------------------
+
+
+@case
+async def summary_names_the_change(s):
+    await s.planned("take me to Azrieli now")
+    assert ", then line " in s.texts[-1], s.texts
+
+
+@case
+async def short_walk_then_the_bus_hebrew(s):
+    s.transit.plan_key = "plan_journey_short"
+    await s.say("אני רוצה להגיע לעזריאלי עכשיו")
+    await s.confirm()
+    assert s.texts == [say("walk_only", "he", minutes=8)], s.texts
+    assert "walk_suggestion" in s.events and "options" not in s.events, s.events
+    await s.say("לא רוצה ללכת")
+    assert "options" in s.events and s.texts[0] == say("by_bus_ok", "he"), s.texts
+
+
+@case
+async def why_orange_on_a_change(s):
+    await s.planned("אני צריך להגיע לעזריאלי עכשיו")
+    await s.say("למה זה כתום?")
+    assert s.explanation in ("passed", "retried"), (s.explanation, s.texts)
+    assert HEBREW.search(s.texts[0]), s.texts

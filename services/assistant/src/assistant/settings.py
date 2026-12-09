@@ -40,6 +40,7 @@ class Settings(BaseSettings):
 
     candidates_shown: int = 5  # places offered on the map for each end
     more_walking_radius_m: int = 1000  # transit allows 100-1500
+    walk_line_max_minutes: int = 60  # "or walk: N min" above the cards up to this
 
     @field_validator("langfuse_public_key", "langfuse_secret_key", mode="before")
     @classmethod

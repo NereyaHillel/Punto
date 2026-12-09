@@ -1,6 +1,22 @@
 {
   "components": {
     "schemas": {
+      "ByBus": {
+        "additionalProperties": false,
+        "description": "The \"by bus anyway\" button under a suggestion to walk.",
+        "properties": {
+          "type": {
+            "const": "by_bus",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "ByBus",
+        "type": "object"
+      },
       "ChatIn": {
         "additionalProperties": false,
         "properties": {
@@ -9,6 +25,7 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "by_bus": "#/components/schemas/ByBus",
                     "confirm_places": "#/components/schemas/ConfirmPlaces",
                     "set_sort": "#/components/schemas/SetSort"
                   },
@@ -20,6 +37,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/SetSort"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ByBus"
                   }
                 ]
               },
@@ -239,14 +259,15 @@
       "SelectedIn": {
         "additionalProperties": false,
         "properties": {
-          "trip_id": {
-            "maxLength": 100,
-            "title": "Trip Id",
+          "option_id": {
+            "description": "The open card's option `id`",
+            "maxLength": 300,
+            "title": "Option Id",
             "type": "string"
           }
         },
         "required": [
-          "trip_id"
+          "option_id"
         ],
         "title": "SelectedIn",
         "type": "object"

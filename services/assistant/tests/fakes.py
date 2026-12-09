@@ -56,6 +56,7 @@ class FakeTransit:
         self.places = places if places is not None else {}
         self.plan = plan
         self.arrivals = self.reliability = None
+        self.check = None
         self.refuse_near = False
         self.calls: list[tuple] = []
 
@@ -68,11 +69,17 @@ class FakeTransit:
             raise items
         return {"items": items, "places_unavailable": False}
 
-    async def plan_trip(self, args):
-        self.calls.append(("plan_trip", args))
+    async def plan_journey(self, args):
+        self.calls.append(("plan_journey", args))
         if isinstance(self.plan, Exception):
             raise self.plan
         return self.plan
+
+    async def check_journey(self, legs, *, open=False):
+        self.calls.append(("check_journey", legs, open))
+        if isinstance(self.check, Exception):
+            raise self.check
+        return self.check
 
     async def next_buses(self, stop_code, line_ref):
         self.calls.append(("next_buses", stop_code, line_ref))

@@ -264,8 +264,9 @@ def stride():
 @pytest.fixture
 def arrivals_client(planner_db, make_client):
     """A TestClient on the planner feed; `client.set_now(datetime)` fixes the clock for
-    both the API and the Stride client (which drops points from the "future")."""
-    from datetime import datetime
+    both the API and the Stride client (which drops points from the "future"). The
+    timetable is in memory for trip plans."""
+    from datetime import date, datetime
 
     from transit.api import get_now
     from transit.stride import StrideClient
@@ -285,6 +286,7 @@ def arrivals_client(planner_db, make_client):
             now=lambda: now[0],
         )
         client.set_now = lambda value: now.__setitem__(0, value)
+        client.portal.call(client.app.state.journeys.build_now, date(*PLANNER_TODAY))
         yield client
 
 

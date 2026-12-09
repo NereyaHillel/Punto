@@ -66,13 +66,28 @@ export function Chat() {
                 }}
               />
             );
+          if (item.kind === "walk")
+            return (
+              <div key={item.id} className="flex">
+                <button
+                  type="button"
+                  disabled={state.busy || item.used}
+                  onClick={() => {
+                    if (send({ action: { type: "by_bus" } })) dispatch({ type: "walked", id: item.id });
+                  }}
+                  className="min-h-11 rounded-full border border-road bg-white px-4 text-sm font-semibold text-road disabled:opacity-50"
+                >
+                  {strings.options.byBus}
+                </button>
+              </div>
+            );
           return (
             <OptionsView
               key={item.id}
               item={item}
               busy={state.busy}
               active={item.id === latestOptions}
-              onOpen={(trip) => dispatch({ type: "opened", id: item.id, trip })}
+              onOpen={(journey) => dispatch({ type: "opened", id: item.id, journey })}
               onSort={(sort) => send({ action: { type: "set_sort", sort } })}
             />
           );

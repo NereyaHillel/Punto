@@ -82,3 +82,18 @@ def test_another_days_run_of_the_same_trip_is_not_this_bus():
     tomorrow = replace(OPTION, service_date="2026-12-09")
     facts = facts_for(tomorrow, arrivals(BUS, passed=[PASSED]), reliability(), "en")
     assert facts["bus"] is None and "passed" not in facts
+
+
+def test_facts_for_journey_keys():
+    from samples import JOURNEY, journey_check
+
+    from assistant.facts import facts_for_journey
+
+    got = facts_for_journey(JOURNEY, 1, journey_check(), reliability(), "en")
+    assert got["lines"] == "line 173, then line 444" and got["line"] == "444"
+    assert got["trust"] == "orange" and got["reason"]["stop"] == "בן גוריון/האלה"
+    assert "stop_code" not in got["reason"]
+    assert got["changes"] == [{"slack_min": 4, "risk": "tight", "next_bus_in_min": 55}]
+    assert got["bus"]["how_known"] == "timetable" and got["catchable"] is True
+    planned = facts_for_journey(JOURNEY, 0, None, reliability(), "he")
+    assert planned["planned"] is True and "bus" not in planned

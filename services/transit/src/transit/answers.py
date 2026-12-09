@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from transit.live import Colour, arrivals, line_at_stop
 from transit.nominatim import Lang, NamedPlace, NominatimClient, NominatimUnavailable
-from transit.planner import Option, PlanRequest, Sort, plan_trip
+from transit.planner import Sort
 from transit.problems import Problem
 from transit.reliability import Figure, ReliabilityService, day_type_of, select
 from transit.route_line import LineCache
@@ -157,50 +157,9 @@ class TripOut(BaseModel):
     service_date: date
 
 
-class CallOut(BaseModel):
-    code: int
-    name_he: str
-    name_en: str | None
-    lat: float
-    lon: float
-    time: datetime  # expected: the timetable time shifted by a live bus's delay
-    scheduled_time: datetime
-    walk_m: int
-    walk_min: int
-
-
-class OptionOut(BaseModel):
-    line: LineOut
-    trip: TripOut
-    board: CallOut
-    alight: CallOut
-    leave_at: datetime
-    arrive_at: datetime
-    total_min: int
-    walk_m: int
-    delay_min: int | None  # null (with gps_age_min) = timetable times only
-    gps_age_min: int | None
-
-
 class WalkOut(BaseModel):
     walk_m: int
     walk_min: int
-
-
-class TripPlanOut(BaseModel):
-    options: list[OptionOut]
-    walk_direct: WalkOut
-    empty_reason: (
-        Literal[
-            "no_stops_near_origin",
-            "no_stops_near_destination",
-            "walk_faster",
-            "no_service",
-            "no_route",
-        ]
-        | None
-    )
-    next_departure: OptionOut | None
 
 
 def _point(p: PointIn, what: str) -> Point:
@@ -220,66 +179,6 @@ def _plan_time(raw: datetime | None, now: datetime, past_min: float, horizon_day
             f" and {latest.isoformat(timespec='minutes')}",
         )
     return t.astimezone(TZ)
-
-
-def _call_out(call, delay: timedelta) -> CallOut:
-    s = call.stop
-    return CallOut(
-        code=s.code,
-        name_he=s.name_he,
-        name_en=s.name_en,
-        lat=s.lat,
-        lon=s.lon,
-        time=call.time,
-        scheduled_time=call.time - delay,
-        walk_m=call.walk.walk_m,
-        walk_min=call.walk.walk_min,
-    )
-
-
-def _option_out(o: Option) -> OptionOut:
-    c = o.candidate
-    delay = timedelta(seconds=c.live.delay_s if c.live else 0)
-    return OptionOut(
-        line=LineOut(
-            short_name=c.short_name, line_ref=c.line_ref, agency_id=c.agency_id, headsign=c.headsign
-        ),
-        trip=TripOut(id=c.trip_id, service_date=c.service_date),
-        board=_call_out(o.board, delay),
-        alight=_call_out(o.alight, delay),
-        leave_at=o.leave_at,
-        arrive_at=o.arrive_at,
-        total_min=o.total_min,
-        walk_m=o.walk_m,
-        delay_min=round(c.live.delay_s / 60) if c.live else None,
-        gps_age_min=c.live.gps_age_min if c.live else None,
-    )
-
-
-async def trip_plan(
-    engine: AsyncEngine,
-    settings: Settings,
-    *,
-    body: TripPlanIn,
-    now: datetime,
-    stride: StrideClient | None = None,
-) -> TripPlanOut:
-    req = PlanRequest(
-        origin=_point(body.origin, "origin"),
-        destination=_point(body.destination, "destination"),
-        time=_plan_time(body.time, now, settings.plan_past_minutes, settings.plan_horizon_days),
-        time_type=body.time_type,
-        sort=body.sort,
-        walk_radius_m=body.walk_radius_m or int(settings.stop_radius_m),
-    )
-    plan = await plan_trip(engine, req, settings=settings, now=now, stride=stride)
-    nxt = plan.next_departure
-    return TripPlanOut(
-        options=[_option_out(o) for o in plan.options],
-        walk_direct=WalkOut(walk_m=plan.walk_direct.walk_m, walk_min=plan.walk_direct.walk_min),
-        empty_reason=plan.empty_reason,
-        next_departure=_option_out(nxt) if nxt else None,
-    )
 
 
 # --- arrivals -------------------------------------------------------------------------

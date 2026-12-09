@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from transit.journeys.choose import Connection, Journey, Leg, LegCall, next_bus_after
@@ -75,8 +76,19 @@ async def _scheduled(engine: AsyncEngine, ref: LegRef):
     return stops, board, alight
 
 
-def _point(s) -> StopPoint:
-    return StopPoint(s.code, "", None, s.lat, s.lon)
+def _point(s, names: dict[int, tuple[str, str | None]]) -> StopPoint:
+    name_he, name_en = names.get(s.code, ("", None))
+    return StopPoint(s.code, name_he, name_en, s.lat, s.lon)
+
+
+async def _names(engine: AsyncEngine, codes: set[int]) -> dict[int, tuple[str, str | None]]:
+    """Stop names by code (a station's platforms share one: any of them will do)."""
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text("SELECT code, name, name_en FROM gtfs.stops WHERE code = ANY(:codes)"),
+            {"codes": sorted(codes)},
+        )
+        return {r.code: (r.name, r.name_en) for r in rows}
 
 
 async def check_journey(
@@ -91,6 +103,7 @@ async def check_journey(
     settings: Settings,
 ) -> JourneyState:
     scheduled = [await _scheduled(engine, ref) for ref in legs]
+    names = await _names(engine, {r.board_code for r in legs} | {r.alight_code for r in legs})
     found: list[Arrivals] = await asyncio.gather(
         *(
             arrivals(
@@ -151,8 +164,8 @@ async def check_journey(
                 headsign=live.headsign or "",
                 trip_id=ref.trip_id,
                 service_date=ref.service_date,
-                board=LegCall(_point(stops[b]), eta, sched_board),
-                alight=LegCall(_point(stops[a]), sched_alight + delay, sched_alight),
+                board=LegCall(_point(stops[b], names), eta, sched_board),
+                alight=LegCall(_point(stops[a], names), sched_alight + delay, sched_alight),
                 trip_start=instant(ref.service_date, stops[0].departure_s),
                 live=Live(int(delay.total_seconds()), bus.gps_age_min) if has_live else None,
                 board_index=b,

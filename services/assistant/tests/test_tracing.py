@@ -174,11 +174,12 @@ def test_reaches_the_server_without_coordinates():
 
 def test_the_explanation_result_is_noted(settings):
     from fastapi.testclient import TestClient
-    from samples import BUS, arrivals, reliability
+    from samples import BUS, arrivals, journey_check, reliability
     from test_graph_explain import PLAN
 
     transit = FakeTransit({"Azrieli": [place("Azrieli")]}, PLAN)
     transit.arrivals, transit.reliability = arrivals(BUS), reliability()
+    transit.check = journey_check()
     model = FakeModel(
         said(destination="Azrieli", time="now"),
         said(intent="explain"),

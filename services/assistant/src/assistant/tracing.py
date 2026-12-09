@@ -156,8 +156,12 @@ class TracedTransit:
         call = self._transit.find_place(text, lang=lang, near=near)
         return await self._record("find_place", {"text": text, "lang": lang}, call)
 
-    async def plan_trip(self, args):
-        return await self._record("plan_trip", args, self._transit.plan_trip(args))
+    async def plan_journey(self, args):
+        return await self._record("plan_journey", args, self._transit.plan_journey(args))
+
+    async def check_journey(self, legs, *, open=False):
+        call = self._transit.check_journey(legs, open=open)
+        return await self._record("check_journey", {"legs": legs, "open": open}, call)
 
     async def next_buses(self, stop_code, line_ref):
         call = self._transit.next_buses(stop_code, line_ref)

@@ -179,7 +179,7 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 - PR 1 `feat/transfers` (transit): the timetable in memory, the search (RAPTOR), the rules, `POST /v2/trip-plans`, `POST /v1/journey-checks`, MCP `plan_journey` and `check_journey`. v1 untouched.
 - PR 2 `feat/transfers-chat` (assistant + web): walking beside the buses, never a stuck "walk" answer; cards with legs, the route colour and its reason, journey checks every 30 s; v1 planner removed.
 
-**Done when:** the design's tests pass; the real-feed check (Barkat → Shoham, Holon → Azrieli, Azrieli → Tel Aviv University, Be'er Sheva → Haifa, Saturday) is recorded in the design.
+**Done when:** the design's tests pass; the real-feed check (Barkat → Shoham, Holon → Azrieli, Azrieli → Tel Aviv University, Be'er Sheva → Haifa, Saturday) is recorded in the design. PR 2's design: [2026-12-09-transfers-chat-design.md](superpowers/specs/2026-12-09-transfers-chat-design.md); done when it merges.
 
 ## Step 13: web tracking + Playwright
 

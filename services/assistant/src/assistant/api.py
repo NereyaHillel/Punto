@@ -10,7 +10,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from assistant.graph import ConfirmPlaces, SetSort, run_turn
+from assistant.graph import ByBus, ConfirmPlaces, SetSort, run_turn
 from assistant.problems import NOT_FOUND_RESPONSE, PROBLEM_RESPONSES, Problem
 from assistant.state import Conversation
 from assistant.transit_tools import TransitUnavailable
@@ -30,14 +30,14 @@ class LocationIn(BaseModel):
 
 class SelectedIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    trip_id: str = Field(max_length=100)
+    option_id: str = Field(max_length=300, description="The open card's option `id`")
 
 
 class ChatIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     conversation_id: str | None = Field(None, max_length=64, description="null starts one")
     message: str | None = Field(None, description="What the rider typed")
-    action: Annotated[ConfirmPlaces | SetSort, Field(discriminator="type")] | None = Field(
+    action: Annotated[ConfirmPlaces | SetSort | ByBus, Field(discriminator="type")] | None = Field(
         None, description="A button instead of a message"
     )
     location: LocationIn | None = Field(None, description="The browser's GPS, if allowed")
@@ -80,7 +80,7 @@ async def _turn(state, body: ChatIn, conversation: Conversation) -> AsyncIterato
                 message=body.message,
                 action=body.action,
                 location=location,
-                selected=body.selected.trip_id if body.selected else None,
+                selected=body.selected.option_id if body.selected else None,
                 model=state.model,
                 transit=state.transit,
                 settings=state.settings,

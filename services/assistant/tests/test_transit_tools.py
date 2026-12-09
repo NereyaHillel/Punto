@@ -24,8 +24,12 @@ def server(fail: Exception | None = None) -> MCPServer:
         return Echo(got={"text": text, "near": near, "lang": lang})
 
     @mcp.tool()
-    async def plan_trip(origin: dict, destination: dict, sort: str = "fastest") -> Echo:
+    async def plan_journey(origin: dict, destination: dict, sort: str = "fastest") -> Echo:
         return Echo(got={"origin": origin, "sort": sort})
+
+    @mcp.tool()
+    async def check_journey(legs: list[dict], open: bool = False) -> Echo:
+        return Echo(got={"legs": legs, "open": open})
 
     @mcp.tool()
     async def next_buses(stop_code: int, line_ref: int) -> Echo:
@@ -57,10 +61,26 @@ async def test_returns_the_structured_answer():
     assert got["got"]["near"] is None
 
 
-async def test_plan_trip_omits_empty_arguments():
+async def test_check_journey():
+    transit = McpTransit(server(), timeout_s=5)
+    legs = [
+        {
+            "trip_id": "T1",
+            "service_date": "2026-12-09",
+            "line_ref": 1,
+            "board_code": 2,
+            "alight_code": 3,
+            "board_index": 0,
+            "alight_index": 1,
+        }
+    ]
+    assert (await transit.check_journey(legs, open=True))["got"] == {"legs": legs, "open": True}
+
+
+async def test_plan_journey_omits_empty_arguments():
     transit = McpTransit(server(), timeout_s=5)
     args = {"origin": {"lat": 1}, "destination": {"lat": 2}, "sort": None}
-    assert (await transit.plan_trip(args))["got"] == {"origin": {"lat": 1}, "sort": "fastest"}
+    assert (await transit.plan_journey(args))["got"] == {"origin": {"lat": 1}, "sort": "fastest"}
 
 
 @pytest.mark.parametrize("code", ["VALIDATION", "NOT_FOUND"])

@@ -7,7 +7,33 @@ export type ConfirmData = { confirmation: string; origin: Place[]; destination: 
 
 export type Sort = "fastest" | "least_walking";
 
-export type Call = {
+export type Walk = { walk_m: number; walk_min: number };
+
+// A route's colour: how much to trust the whole route (spec §2). Each bus's `source` is
+// only how its minutes are known.
+export type Trust = "green" | "orange" | "red";
+export type Source = "live" | "old_gps" | "timetable";
+export type Risk = "safe" | "tight" | "likely_miss" | "unknown";
+
+export type Reason = {
+  kind:
+    | "change_risk"
+    | "line_reliability"
+    | "first_bus_gps"
+    | "first_bus_missing"
+    | "live_unavailable"
+    | "no_history";
+  stop_code: number | null;
+  stop_name_he: string | null;
+  stop_name_en: string | null;
+  line: string | null;
+  slack_min: number | null;
+  delay_min: number | null;
+  on_time_pct: number | null;
+  gps_age_min: number | null;
+};
+
+export type StopCall = {
   code: number;
   name_he: string;
   name_en: string | null;
@@ -15,31 +41,71 @@ export type Call = {
   lon: number;
   time: string;
   scheduled_time: string;
-  walk_m: number;
-  walk_min: number;
+  stop_index: number;
 };
 
-export type Option = {
+export type Leg = {
   line: { short_name: string; line_ref: number; agency_id: number; headsign: string };
   trip: { id: string; service_date: string };
-  board: Call;
-  alight: Call;
+  board: StopCall;
+  alight: StopCall;
+  delay_min: number | null;
+  gps_age_min: number | null;
+  source: Source;
+};
+
+export type Connection = {
+  walk_m: number;
+  walk_min: number;
+  slack_min: number;
+  risk: Risk;
+  basis: "history" | "default";
+  fallback_min: number | null;
+};
+
+export type Journey = {
+  id: string;
+  legs: Leg[];
+  connections: Connection[];
+  access_walk: Walk;
+  egress_walk: Walk;
   leave_at: string;
   arrive_at: string;
   total_min: number;
   walk_m: number;
-  delay_min: number | null;
-  gps_age_min: number | null;
+  buses: number;
+  slower_than_walking: boolean;
+  trust: Trust;
+  trust_reason: Reason | null;
 };
 
 export type OptionsData = {
-  options: Option[];
-  walk_direct: { walk_m: number; walk_min: number };
+  options: Journey[];
+  walk_direct: Walk;
+  walk_suggested: boolean;
+  walk_line: number | null; // "or walk: N min" above the cards; null: not shown
   empty_reason: string | null;
-  next_departure: Option | null;
+  next_departure: Journey | null;
   sort: Sort;
   time: string | null;
   time_type: "depart_at" | "arrive_by";
+};
+
+export type LegCheck = {
+  minutes: number | null;
+  eta: string;
+  delay_min: number | null;
+  gps_age_min: number | null;
+  source: Source;
+  passed: "no" | "maybe" | "yes";
+};
+
+export type JourneyCheck = {
+  legs: LegCheck[];
+  connections: Connection[];
+  trust: Trust;
+  trust_reason: Reason | null;
+  catchable: boolean;
 };
 
 export type Colour = "green" | "orange" | "red";
@@ -79,4 +145,5 @@ export type Action =
       origin: Place;
       destination: Place;
     }
-  | { type: "set_sort"; sort: Sort };
+  | { type: "set_sort"; sort: Sort }
+  | { type: "by_bus" };

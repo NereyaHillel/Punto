@@ -1,5 +1,7 @@
 """What the assistant remembers about each conversation, in memory only (spec §6)."""
 
+from __future__ import annotations
+
 import asyncio
 import time
 import uuid
@@ -26,6 +28,8 @@ class Trip:
     sort: str = "fastest"
     walk_radius_m: int | None = None
     latest_leave: str | None = None  # latest leave_at shown, for "later"
+    prefers_bus: bool = False  # the rider declined walking: show buses even for a short walk
+    walk_offered: bool = False  # walking was suggested once for this trip: never again
 
 
 @dataclass
@@ -40,6 +44,72 @@ class ShownOption:
     trip_id: str
     service_date: str  # a trip id runs again every day
     board_time: str  # local ISO, from the option
+
+
+@dataclass
+class ShownLeg:
+    """One bus of a shown journey: enough to check it live and to talk about it."""
+
+    line: str  # the number on the bus
+    line_ref: int
+    trip_id: str
+    service_date: str
+    board_code: int
+    alight_code: int
+    board_index: int  # the stops' positions in the trip (a loop line passes a stop twice)
+    alight_index: int
+    stop_he: str  # where to board
+    stop_en: str | None
+    board_time: str  # local ISO
+
+
+@dataclass
+class ShownJourney:
+    """An option card the rider was shown (transit's journey), so it can be asked about."""
+
+    id: str
+    legs: list[ShownLeg]
+    trust: str  # the plan's: used when the live check is unavailable
+    reason: dict | None
+
+    @classmethod
+    def from_option(cls, option: dict) -> ShownJourney:
+        return cls(
+            id=option["id"],
+            legs=[
+                ShownLeg(
+                    line=g["line"]["short_name"],
+                    line_ref=g["line"]["line_ref"],
+                    trip_id=g["trip"]["id"],
+                    service_date=g["trip"]["service_date"],
+                    board_code=g["board"]["code"],
+                    alight_code=g["alight"]["code"],
+                    board_index=g["board"]["stop_index"],
+                    alight_index=g["alight"]["stop_index"],
+                    stop_he=g["board"]["name_he"],
+                    stop_en=g["board"]["name_en"],
+                    board_time=g["board"]["time"],
+                )
+                for g in option["legs"]
+            ],
+            trust=option["trust"],
+            reason=option["trust_reason"],
+        )
+
+    def leg_refs(self) -> list[dict]:
+        """check_journey's `legs`."""
+        return [
+            {
+                "trip_id": g.trip_id,
+                "service_date": g.service_date,
+                "line_ref": g.line_ref,
+                "board_code": g.board_code,
+                "alight_code": g.alight_code,
+                "board_index": g.board_index,
+                "alight_index": g.alight_index,
+            }
+            for g in self.legs
+        ]
 
 
 @dataclass

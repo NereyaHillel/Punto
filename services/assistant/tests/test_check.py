@@ -72,3 +72,12 @@ def test_rejects_another_language(reply, lang):
 def test_hebrew_with_gps_and_an_english_stop_name_is_hebrew():
     reply = "קו 40 עוצר ב-Menahem Begin Road/Allenby, וה-GPS שלו מלפני 12 דקות."
     assert problem(reply, FACTS, lang="he", max_chars=500) is None
+
+
+def test_check_allows_change_numbers():
+    facts = {"changes": [{"slack_min": 4, "next_bus_in_min": 55}], "catchable": True}
+    assert (
+        problem("You have 4 minutes; the next is in 55.", facts, lang="en", max_chars=500) is None
+    )
+    wrong = problem("You have 1 minute.", facts, lang="en", max_chars=500)
+    assert wrong and "1" in wrong  # True is not the number 1

@@ -56,7 +56,7 @@ export function useChat() {
           conversation_id: conversation.current,
           ...input,
           ...(where && { location: where }),
-          ...(selected && { selected: { trip_id: selected } }),
+          ...(selected && { selected: { option_id: selected } }),
         };
         for await (const event of chat(body, controller.signal)) {
           if (event.event === "conversation") conversation.current = event.data.conversation_id;

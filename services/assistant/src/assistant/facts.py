@@ -3,7 +3,8 @@ Every number in a reply must come from here (check.py)."""
 
 from datetime import datetime
 
-from assistant.state import ShownOption
+from assistant.state import ShownJourney, ShownOption
+from assistant.words import lines_text
 
 
 def _clock(iso: str) -> str:
@@ -75,4 +76,47 @@ def facts_for(option: ShownOption, arrivals: dict, reliability: dict, lang: str)
             facts["next_expected_at"] = _clock(arrivals["buses"][0]["eta"])
     if arrivals["live"] != "ok":
         facts["live_data"] = arrivals["live"]
+    return facts
+
+
+def _stop_name(reason: dict, lang: str) -> str | None:
+    return (reason.get("stop_name_en") if lang == "en" else None) or reason.get("stop_name_he")
+
+
+def facts_for_journey(
+    journey: ShownJourney, leg: int, check: dict | None, reliability: dict, lang: str
+) -> dict:
+    """What the model may say about a shown option: the live check (or the plan's verdict
+    when the check is unavailable) and the asked-about bus's reliability."""
+    shown = journey.legs[leg]
+    reason = (check["trust_reason"] if check else journey.reason) or None
+    facts: dict = {
+        "lines": lines_text([g.line for g in journey.legs], lang),
+        "line": shown.line,
+        "stop": (shown.stop_en if lang == "en" else None) or shown.stop_he,
+        "board_time": _clock(shown.board_time),
+        "trust": check["trust"] if check else journey.trust,
+        "reason": reason
+        and {
+            **{k: _whole(v) for k, v in reason.items() if v is not None and "stop_" not in k},
+            "stop": _stop_name(reason, lang),
+        },
+        "reliability": _reliability(reliability),
+    }
+    if check is None:
+        facts["planned"] = True
+        return facts
+    facts["changes"] = [
+        {"slack_min": c["slack_min"], "risk": c["risk"], "next_bus_in_min": c["fallback_min"]}
+        for c in check["connections"]
+    ]
+    state = check["legs"][leg]
+    facts["bus"] = {
+        "minutes": state["minutes"],
+        "expected_at": _clock(state["eta"]),
+        "running": _running(state["delay_min"]),
+        "gps_age_min": state["gps_age_min"],
+        "how_known": state["source"],
+    }
+    facts["catchable"] = check["catchable"]
     return facts

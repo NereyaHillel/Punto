@@ -148,7 +148,7 @@ The planner-live step keeps working on the **first leg**: a first bus that has a
   - `walk_direct` (as today) and **`walk_suggested`**: `walk_direct.walk_min ≤ walk_only_max_minutes` (10).
   - `empty_reason`: `no_stops_near_origin` | `no_stops_near_destination` | `no_service` (+ `next_departure`, now a journey) | `no_route` (nothing with up to 3 buses within the horizon). **`walk_faster` is gone.**
 - **`POST /v1/journey-checks`** (new), above.
-- **`/v1/trip-plans`** is removed in the same PR that moves the assistant and web to v2 (only our own services call it). *(My call: keeping two planners doubles the work; the version rule protects outside clients, and there are none.)*
+- **`/v1/trip-plans`** *(removed in PR 2, with MCP `plan_trip`)* is removed in the same PR that moves the assistant and web to v2 (only our own services call it). *(My call: keeping two planners doubles the work; the version rule protects outside clients, and there are none.)*
 - Contracts written first in `contracts/openapi/transit.json`, then regenerated (CLAUDE.md).
 
 ### 8. MCP and assistant
@@ -163,7 +163,7 @@ The planner-live step keeps working on the **first leg**: a first bus that has a
 
 - A card shows the line plates in order with an arrow and a walk icon between them ("71 ← 🚶 3 דק' ← 5"), leave and arrive times, the route's colour (with its words: "אפשר לסמוך" / "כדאי לשים לב" / "לא כדאי לסמוך") and one line of `trust_reason` ("חיבור צפוף בתחנה X: קו 71 מאחר לפעמים 6 דק', יש לכם 4"). A risky change also shows the fallback ("הבא אחריו בעוד 12 דק'"). Each bus shows its `source` mark under its plate.
 - The open card lists the legs, each with its stop, time, mark and reliability at its boarding stop (`reliability` per leg, already in the web routes).
-- A slower-than-walking option shows "או ללכת ברגל: 39 דק'" above the cards.
+- A slower-than-walking option shows "או ללכת ברגל: 39 דק'" above the cards. *(Changed in PR 2's design: the walking line shows whenever walking takes at most 60 min: [transfers-chat design](2026-12-09-transfers-chat-design.md).)*
 - New route handler `POST /api/v1/journey-checks` → transit; `/api/v1/trip-plans` is not used by the browser (the assistant plans).
 
 ### 10. Settings (new)
