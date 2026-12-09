@@ -129,6 +129,8 @@ def test_tool_list(client):
         "stop_reliability",
         "next_buses",
         "bus_position",
+        "plan_journey",
+        "check_journey",
     }
     assert all(t.description and t.output_schema for t in tools.values())
     for name in ("next_buses", "stop_reliability"):

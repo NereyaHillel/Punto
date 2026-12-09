@@ -15,9 +15,9 @@
 |---|---|
 | **Ask** | The app opens on the chat alone (Hebrew interface; the assistant answers in the rider's language). A chat asks where the rider is going and when: *"Azrieli, I need to be there by 9"*. The origin defaults to GPS where the browser allows it (HTTPS or `localhost`); otherwise the assistant asks for it. If something is unclear it asks one question (*"Azrieli Tel Aviv or Jerusalem?"*) |
 | **Confirm** | A map inside the chat shows the origin and destination pins with **Confirm** / **Change** buttons |
-| **Choose** | Up to 5 options appear as cards in the chat. The top card is expanded; tapping another expands it. An expanded card shows **how reliable the line is at the rider's stop** (*"on time 62%, usually 3 min late"*, per hour) and the **minutes to the next bus** in **green / orange / red**. The rider can keep refining (*"less walking"*, *"something later"*) or ask *"why orange?"* |
+| **Choose** | Up to 5 options appear as cards in the chat; an option may change buses (up to 3 buses, walks of up to 400 m between stops, [transfers design](superpowers/specs/2026-12-09-transfers-design.md)), and walking is offered beside the buses, never instead of them unless the walk is short. The top card is expanded; tapping another expands it. An expanded card shows **how reliable the line is at the rider's stop** (*"on time 62%, usually 3 min late"*, per hour) and the **minutes to the next bus** in **green / orange / red**. The rider can keep refining (*"less walking"*, *"something later"*) or ask *"why orange?"* |
 | **Follow** | *Start* → the trip screen, switching between a **map** and a **stop list** where the bus is a dot on the line through the stops (live, or dashed when estimated), refreshed every 30 s. Screens: [web design](superpowers/specs/2026-12-08-web-design.md) |
-| **Not included** | Trains, exact walking routes, accounts, notifications, payments, native app, chat about anything other than bus trips. One-transfer trips are a stretch goal |
+| **Not included** | Trains, exact walking routes, accounts, notifications, payments, native app, chat about anything other than bus trips |
 
 ## 3. User flow
 
@@ -51,11 +51,17 @@ sequenceDiagram
   end
 ```
 
-| Colour | Rule (thresholds are settings) |
+**Colour = how much the rider can trust the whole route** (every option, with or without changes; thresholds are settings; details in the [transfers design](superpowers/specs/2026-12-09-transfers-design.md)):
+
+| Colour | Rule |
 |---|---|
-| 🟢 Green | Bus GPS seen **≤ 15 min** ago and the line is on time **≥ 70%** at this stop and hour |
-| 🟠 Orange | GPS **15-25 min** old, or the line is on time **< 70%**, or no reliability data yet |
-| 🔴 Red | No GPS or older than 25 min: schedule only (bus drawn dashed on the map) |
+| 🟢 Green: you can count on it | The first bus is seen live (GPS **≤ 15 min** old), every line is on time **≥ 70%** at its boarding stop, and every change has more slack than the incoming line's bad-day (p90) delay |
+| 🟠 Orange: should work, something is uncertain | Not green and not red: a change's slack is between the line's median and p90 delay, or there is no history yet, or a line is on time **< 70%**, or the first bus's GPS is older than 15 min |
+| 🔴 Red: don't count on it | More likely to fail than not: a change has less slack than the incoming line's median delay (or a live delay already ate it), or the first bus should already be driving and isn't seen |
+
+"We don't know" is orange, never red. Each card says in one line which fact decided its colour.
+
+Separately, each bus shows **how its minutes are known**, as a shape: filled circle = live GPS (≤ 15 min), half circle = old GPS (15–25 min), dashed circle = timetable only (no GPS, or older; the bus is drawn dashed on the map).
 
 Stride's live positions arrive about 12 minutes late, so the thresholds are wide; with the Ministry of Transport's real-time (SIRI) feed they go back to 2 / 5 minutes.
 
@@ -102,6 +108,8 @@ flowchart LR
 | `stop_reliability(line_ref, stop_code, at?)` | On-time % per hour, typical and bad-day delay |
 | `next_buses(stop_code, line_ref)` | Minutes + colour + GPS age |
 | `bus_position(trip_id, service_date)` | Where the bus is now, live or estimated, and its next 3 stops |
+| `plan_journey(origin, destination, time?, time_type?, sort?, walk_radius_m?)` | Up to 5 options with 1-3 buses: legs, changes (slack, risk, fallback), the route's trust and its reason ([transfers design](superpowers/specs/2026-12-09-transfers-design.md)) |
+| `check_journey(legs, open?)` | A shown route now: each bus's minutes and source, each change's slack and risk, trust |
 
 Each tool answers what its REST endpoint answers, from the same code. Errors carry the same codes (`VALIDATION`, `NOT_FOUND`, `UNAVAILABLE`). `/mcp` is reachable **from the same machine only** until the deploy step decides how outside AI clients (FR7) get in, since only `web`'s port is open (§7).
 
@@ -113,7 +121,7 @@ Each tool answers what its REST endpoint answers, from the same code. Errors car
 
 **Agent (LangGraph):** `understand` → if destination or time is missing or unclear: `ask` → `find_place` → `confirm on map` (waits for the button) → `plan_trip` → `show options` → loop: refine (*"less walking"* → `plan_trip` with a new sort or time) or explain (`next_buses` + `stop_reliability` → `explain` → `check numbers`). Buttons send fixed actions, not free text. Any number in a reply must come from a tool result; otherwise it's retried once, then replaced by a template sentence. Off-topic messages get *"I can help with bus trips"*. Every agent run and LLM call is traced in **Langfuse** (prompt, answer, tools called, latency, cost).
 
-**Planner (in transit):** stops within 500 m of origin and destination → departures in a time window (*arrive by* searches backwards) → trips that reach a destination stop → sort (`fastest` default, `least_walking`) → top 5. Walking = straight line × 1.3 at 5 km/h. One option per line; `POST /v1/trip-plans` takes origin, destination, `time` (*leave at* or *arrive by*, within the next 7 days), `sort` and an optional `walk_radius_m` (100–1500, *"more walking"*), and always returns `walk_direct`; no options come with an `empty_reason` (`no_stops_near_origin` / `_destination`, `walk_faster`, `no_service` + `next_departure`, `no_route`). **Live delays:** when a trip is about now, transit asks Stride about the chosen lines and a few whose time looks missed (at most 3 s in total) and chooses again: a bus that has left the boarding stop (by GPS, or by its delay) is replaced, the others show expected times, and a late bus still on its way is offered. Each option has `delay_min` and `gps_age_min` (both null = timetable only) and each stop a `scheduled_time`. Live buses are matched to scheduled trips by **line_ref + scheduled start time** (live and schedule trip IDs don't match).
+**Planner (in transit):** *(being replaced by trips with changes: [transfers design](superpowers/specs/2026-12-09-transfers-design.md), `POST /v2/trip-plans`; the text below is the direct-only v1)* stops within 500 m of origin and destination → departures in a time window (*arrive by* searches backwards) → trips that reach a destination stop → sort (`fastest` default, `least_walking`) → top 5. Walking = straight line × 1.3 at 5 km/h. One option per line; `POST /v1/trip-plans` takes origin, destination, `time` (*leave at* or *arrive by*, within the next 7 days), `sort` and an optional `walk_radius_m` (100–1500, *"more walking"*), and always returns `walk_direct`; no options come with an `empty_reason` (`no_stops_near_origin` / `_destination`, `walk_faster`, `no_service` + `next_departure`, `no_route`). **Live delays:** when a trip is about now, transit asks Stride about the chosen lines and a few whose time looks missed (at most 3 s in total) and chooses again: a bus that has left the boarding stop (by GPS, or by its delay) is replaced, the others show expected times, and a late bus still on its way is offered. Each option has `delay_min` and `gps_age_min` (both null = timetable only) and each stop a `scheduled_time`. Live buses are matched to scheduled trips by **line_ref + scheduled start time** (live and schedule trip IDs don't match).
 
 ## 5. Functional requirements
 
@@ -174,7 +182,7 @@ flowchart LR
 | What | How |
 |---|---|
 | Planner | Tiny hand-made schedule with known answers: direct, *arrive by*, no route, no service; each `sort`; bad `sort` → `VALIDATION` |
-| ETA colour | Table-driven: GPS age 10 / 20 / 30 min / none × on time 80% / 50% / no data |
+| Route colour | Table-driven, every row of the colour table: changes safe / tight / likely miss / no history × first bus live / old GPS / missing × on time ≥ / < 70%; a later bus not started yet alone never lowers it |
 | Reliability | Saved Stride sample with a known answer (6 of 10 within 5 min → 60%); < 20 buses → "not enough data"; a point > 200 m ignored; stored result reused, older than 1 day recomputed |
 | Live matching | A saved live ride is matched to the right scheduled trip by line + start time |
 | transit APIs + MCP | `TestClient` per endpoint and each MCP tool, happy path + errors; Stride and Nominatim mocked with saved responses; timeout / 500 → `UNAVAILABLE` |
@@ -184,5 +192,5 @@ flowchart LR
 ## 10. Future: non-functional requirements (to do)
 
 - [ ] Chat reply starts < 3 s; reliability < 1 s when stored, < 10 s the first time
-- [ ] Degrade, don't fail: Stride down → schedule-only ETAs (red); reliability unavailable → *"not available"*; LLM down → a plain search form (destination dropdown + time) replaces the chat
+- [ ] Degrade, don't fail: Stride down → timetable minutes (dashed mark), route at most orange; reliability unavailable → *"not available"*; LLM down → a plain search form (destination dropdown + time) replaces the chat
 - [ ] All Stride access in one file

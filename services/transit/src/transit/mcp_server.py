@@ -34,6 +34,14 @@ from transit.answers import (
     tracking_answer,
     trip_plan,
 )
+from transit.journey_answers import (
+    JourneyCheckIn,
+    JourneyCheckOut,
+    LegRefIn,
+    TripPlanV2Out,
+    journey_check,
+    trip_plan_v2,
+)
 from transit.nominatim import Lang
 from transit.planner import Sort
 from transit.problems import Problem
@@ -42,7 +50,8 @@ from transit.trip_candidates import TimeType
 log = logging.getLogger(__name__)
 
 INSTRUCTIONS = (
-    "Bus trips in Israel. Start with find_place for coordinates, then plan_trip. "
+    "Bus trips in Israel. Start with find_place for coordinates, then plan_trip (one bus) "
+    "or plan_journey (with changes between buses). "
     "All times are Israel local time. Quote only numbers these tools return."
 )
 
@@ -216,5 +225,82 @@ def build_mcp(app: FastAPI) -> MCPServer:
             now=state.now(),
         )
         return next_stops_only(found, state.settings.mcp_next_stops)
+
+    @mcp.tool()
+    @_errors
+    async def plan_journey(
+        origin: Annotated[PointIn, Field(description="Coordinates from find_place")],
+        destination: Annotated[PointIn, Field(description="Coordinates from find_place")],
+        time: Annotated[
+            AwareDatetime | NaiveDatetime | None,
+            Field(description="ISO 8601, Israel local if without an offset. Default: now"),
+        ] = None,
+        time_type: Annotated[
+            TimeType, Field(description="Whether `time` is when to leave or to arrive")
+        ] = "depart_at",
+        sort: Sort = "fastest",
+        walk_radius_m: Annotated[
+            int | None,
+            Field(
+                ge=WALK_RADIUS_M[0],
+                le=WALK_RADIUS_M[1],
+                description="How far to look for stops; raise it for 'more walking'",
+            ),
+        ] = None,
+    ) -> TripPlanV2Out:
+        """Up to 5 options with 1 to 3 buses, changing at the same stop or after a short
+        walk. Each option has `legs` (line number `short_name`, `line_ref`, trip id and
+        date, where and when to get on and off), `connections` between legs (walk,
+        `slack_min` to spare, `risk`: safe / tight / likely_miss / unknown, and
+        `fallback_min`: the next bus of that line there if this one is missed), and
+        `trust`: how much to trust the whole route (green / orange / red) with
+        `trust_reason`, the one fact that decided it. `walk_direct` is walking all the
+        way; `walk_suggested` means it is short. No options come with `empty_reason`."""
+        body = TripPlanIn(
+            origin=origin,
+            destination=destination,
+            time=time,
+            time_type=time_type,
+            sort=sort,
+            walk_radius_m=walk_radius_m,
+        )
+        return await trip_plan_v2(
+            state.journeys,
+            state.engine,
+            state.settings,
+            body=body,
+            now=state.now(),
+            stride=state.stride,
+        )
+
+    @mcp.tool()
+    @_errors
+    async def check_journey(
+        legs: Annotated[
+            list[LegRefIn],
+            Field(
+                min_length=1,
+                max_length=3,
+                description="An option's legs from plan_journey: trip id, service date, "
+                "line_ref, and the board and alight stop codes",
+            ),
+        ],
+        open: Annotated[bool, Field(description="The rider has this option open")] = False,
+    ) -> JourneyCheckOut:
+        """A route from plan_journey as it stands now: each bus's `minutes`, its delay and
+        how its time is known (`source`: live / old_gps / timetable), whether it has passed,
+        each change's `slack_min` with expected times, its `risk` and `fallback_min`, and
+        `trust` with `trust_reason`. `catchable` false: the first bus has left or a late bus
+        broke a change. Use it for "will I make the change?" or "why orange?"."""
+        body = JourneyCheckIn(legs=legs, open=open)
+        return await journey_check(
+            state.journeys,
+            state.engine,
+            state.stride,
+            state.reliability,
+            state.settings,
+            body=body,
+            now=state.now(),
+        )
 
     return mcp

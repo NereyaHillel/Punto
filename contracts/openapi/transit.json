@@ -112,6 +112,13 @@
         "title": "ArrivalsOut",
         "type": "object"
       },
+      "Basis": {
+        "enum": [
+          "history",
+          "default"
+        ],
+        "type": "string"
+      },
       "BusOut": {
         "properties": {
           "colour": {
@@ -275,6 +282,49 @@
         "title": "ColourRuleOut",
         "type": "object"
       },
+      "ConnectionOut": {
+        "properties": {
+          "basis": {
+            "$ref": "#/components/schemas/Basis"
+          },
+          "fallback_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Min"
+          },
+          "risk": {
+            "$ref": "#/components/schemas/Risk"
+          },
+          "slack_min": {
+            "title": "Slack Min",
+            "type": "integer"
+          },
+          "walk_m": {
+            "title": "Walk M",
+            "type": "integer"
+          },
+          "walk_min": {
+            "title": "Walk Min",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "walk_m",
+          "walk_min",
+          "slack_min",
+          "risk",
+          "basis",
+          "fallback_min"
+        ],
+        "title": "ConnectionOut",
+        "type": "object"
+      },
       "HourOut": {
         "properties": {
           "day_type": {
@@ -339,6 +389,159 @@
         "title": "HourOut",
         "type": "object"
       },
+      "JourneyCheckIn": {
+        "additionalProperties": false,
+        "properties": {
+          "legs": {
+            "items": {
+              "$ref": "#/components/schemas/LegRefIn"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Legs",
+            "type": "array"
+          },
+          "open": {
+            "default": false,
+            "description": "The card is open: also fetch missing figures",
+            "title": "Open",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "legs"
+        ],
+        "title": "JourneyCheckIn",
+        "type": "object"
+      },
+      "JourneyCheckOut": {
+        "properties": {
+          "catchable": {
+            "title": "Catchable",
+            "type": "boolean"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionOut"
+            },
+            "title": "Connections",
+            "type": "array"
+          },
+          "legs": {
+            "items": {
+              "$ref": "#/components/schemas/LegCheckOut"
+            },
+            "title": "Legs",
+            "type": "array"
+          },
+          "trust": {
+            "$ref": "#/components/schemas/Trust"
+          },
+          "trust_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "legs",
+          "connections",
+          "trust",
+          "trust_reason",
+          "catchable"
+        ],
+        "title": "JourneyCheckOut",
+        "type": "object"
+      },
+      "JourneyOut": {
+        "properties": {
+          "access_walk": {
+            "$ref": "#/components/schemas/WalkOut"
+          },
+          "arrive_at": {
+            "format": "date-time",
+            "title": "Arrive At",
+            "type": "string"
+          },
+          "buses": {
+            "title": "Buses",
+            "type": "integer"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionOut"
+            },
+            "title": "Connections",
+            "type": "array"
+          },
+          "egress_walk": {
+            "$ref": "#/components/schemas/WalkOut"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "leave_at": {
+            "format": "date-time",
+            "title": "Leave At",
+            "type": "string"
+          },
+          "legs": {
+            "items": {
+              "$ref": "#/components/schemas/LegOut"
+            },
+            "title": "Legs",
+            "type": "array"
+          },
+          "slower_than_walking": {
+            "title": "Slower Than Walking",
+            "type": "boolean"
+          },
+          "total_min": {
+            "title": "Total Min",
+            "type": "integer"
+          },
+          "trust": {
+            "$ref": "#/components/schemas/Trust"
+          },
+          "trust_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "walk_m": {
+            "title": "Walk M",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "legs",
+          "connections",
+          "access_walk",
+          "egress_walk",
+          "leave_at",
+          "arrive_at",
+          "total_min",
+          "walk_m",
+          "buses",
+          "slower_than_walking",
+          "trust",
+          "trust_reason"
+        ],
+        "title": "JourneyOut",
+        "type": "object"
+      },
       "Lang": {
         "enum": [
           "he",
@@ -368,6 +571,184 @@
           "at"
         ],
         "title": "LastSeenOut",
+        "type": "object"
+      },
+      "LegCheckOut": {
+        "properties": {
+          "delay_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delay Min"
+          },
+          "eta": {
+            "format": "date-time",
+            "title": "Eta",
+            "type": "string"
+          },
+          "gps_age_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gps Age Min"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          },
+          "passed": {
+            "enum": [
+              "no",
+              "maybe",
+              "yes"
+            ],
+            "title": "Passed",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/transit__journeys__trust__Source"
+          }
+        },
+        "required": [
+          "minutes",
+          "eta",
+          "delay_min",
+          "gps_age_min",
+          "source",
+          "passed"
+        ],
+        "title": "LegCheckOut",
+        "type": "object"
+      },
+      "LegOut": {
+        "properties": {
+          "alight": {
+            "$ref": "#/components/schemas/StopCallOut"
+          },
+          "board": {
+            "$ref": "#/components/schemas/StopCallOut"
+          },
+          "delay_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delay Min"
+          },
+          "gps_age_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gps Age Min"
+          },
+          "line": {
+            "$ref": "#/components/schemas/LineOut"
+          },
+          "source": {
+            "$ref": "#/components/schemas/transit__journeys__trust__Source"
+          },
+          "trip": {
+            "$ref": "#/components/schemas/TripOut"
+          }
+        },
+        "required": [
+          "line",
+          "trip",
+          "board",
+          "alight",
+          "delay_min",
+          "gps_age_min",
+          "source"
+        ],
+        "title": "LegOut",
+        "type": "object"
+      },
+      "LegRefIn": {
+        "additionalProperties": false,
+        "properties": {
+          "alight_code": {
+            "title": "Alight Code",
+            "type": "integer"
+          },
+          "alight_index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "alight.stop_index from trip-plans",
+            "title": "Alight Index"
+          },
+          "board_code": {
+            "title": "Board Code",
+            "type": "integer"
+          },
+          "board_index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "board.stop_index from trip-plans",
+            "title": "Board Index"
+          },
+          "line_ref": {
+            "title": "Line Ref",
+            "type": "integer"
+          },
+          "service_date": {
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          },
+          "trip_id": {
+            "description": "legs[].trip.id from trip-plans",
+            "title": "Trip Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trip_id",
+          "service_date",
+          "line_ref",
+          "board_code",
+          "alight_code"
+        ],
+        "title": "LegRefIn",
         "type": "object"
       },
       "LineOut": {
@@ -663,6 +1044,102 @@
         "title": "ProblemBody",
         "type": "object"
       },
+      "ReasonKind": {
+        "enum": [
+          "change_risk",
+          "line_reliability",
+          "first_bus_gps",
+          "first_bus_missing",
+          "live_unavailable",
+          "no_history"
+        ],
+        "type": "string"
+      },
+      "ReasonOut": {
+        "description": "The one fact that decided `trust`, with its numbers.",
+        "properties": {
+          "delay_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delay Min"
+          },
+          "gps_age_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gps Age Min"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReasonKind"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "on_time_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Time Pct"
+          },
+          "slack_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slack Min"
+          },
+          "stop_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Code"
+          }
+        },
+        "required": [
+          "kind",
+          "stop_code",
+          "line",
+          "slack_min",
+          "delay_min",
+          "on_time_pct",
+          "gps_age_min"
+        ],
+        "title": "ReasonOut",
+        "type": "object"
+      },
       "ReliabilityLineOut": {
         "properties": {
           "line_ref": {
@@ -767,6 +1244,15 @@
         "title": "ReliabilityOut",
         "type": "object"
       },
+      "Risk": {
+        "enum": [
+          "safe",
+          "tight",
+          "likely_miss",
+          "unknown"
+        ],
+        "type": "string"
+      },
       "SelectedOut": {
         "properties": {
           "day_type": {
@@ -867,7 +1353,7 @@
             "type": "array"
           },
           "source": {
-            "$ref": "#/components/schemas/Source"
+            "$ref": "#/components/schemas/transit__route_line__Source"
           },
           "trip": {
             "$ref": "#/components/schemas/ShapeTripOut"
@@ -901,14 +1387,6 @@
         ],
         "type": "string"
       },
-      "Source": {
-        "enum": [
-          "road",
-          "mixed",
-          "stops"
-        ],
-        "type": "string"
-      },
       "State": {
         "enum": [
           "not_started",
@@ -916,6 +1394,63 @@
           "finished"
         ],
         "type": "string"
+      },
+      "StopCallOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "name_he": {
+            "title": "Name He",
+            "type": "string"
+          },
+          "scheduled_time": {
+            "format": "date-time",
+            "title": "Scheduled Time",
+            "type": "string"
+          },
+          "stop_index": {
+            "title": "Stop Index",
+            "type": "integer"
+          },
+          "time": {
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name_he",
+          "name_en",
+          "lat",
+          "lon",
+          "time",
+          "scheduled_time",
+          "stop_index"
+        ],
+        "title": "StopCallOut",
+        "type": "object"
       },
       "StopOut": {
         "properties": {
@@ -1376,6 +1911,68 @@
         "title": "TripPlanOut",
         "type": "object"
       },
+      "TripPlanV2Out": {
+        "properties": {
+          "empty_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_stops_near_origin",
+                  "no_stops_near_destination",
+                  "no_service",
+                  "no_route"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Reason"
+          },
+          "next_departure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JourneyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/JourneyOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "walk_direct": {
+            "$ref": "#/components/schemas/WalkOut"
+          },
+          "walk_suggested": {
+            "title": "Walk Suggested",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "options",
+          "walk_direct",
+          "walk_suggested",
+          "empty_reason",
+          "next_departure"
+        ],
+        "title": "TripPlanV2Out",
+        "type": "object"
+      },
+      "Trust": {
+        "enum": [
+          "green",
+          "orange",
+          "red"
+        ],
+        "type": "string"
+      },
       "WalkOut": {
         "properties": {
           "walk_m": {
@@ -1413,6 +2010,22 @@
         ],
         "title": "WindowOut",
         "type": "object"
+      },
+      "transit__journeys__trust__Source": {
+        "enum": [
+          "live",
+          "old_gps",
+          "timetable"
+        ],
+        "type": "string"
+      },
+      "transit__route_line__Source": {
+        "enum": [
+          "road",
+          "mixed",
+          "stops"
+        ],
+        "type": "string"
       }
     }
   },
@@ -1442,6 +2055,65 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/v1/journey-checks": {
+      "post": {
+        "description": "A shown route now: each bus's minutes and how they are known, each change's slack\nwith expected times and its risk, and how much to trust the whole route. Call it for a\ncard on screen every 30 s; with `open` it also queues the figures the changes miss.",
+        "operationId": "create_journey_check_v1_journey_checks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JourneyCheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyCheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource (code NOT_FOUND)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request (code VALIDATION)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database unavailable (code UNAVAILABLE)"
+          }
+        },
+        "summary": "Create Journey Check"
       }
     },
     "/v1/places": {
@@ -1994,6 +2666,55 @@
           }
         },
         "summary": "Get Tracking"
+      }
+    },
+    "/v2/trip-plans": {
+      "post": {
+        "description": "Up to 5 options with 1 to 3 buses and walks between stops, each with how much to\ntrust the whole route (`trust`, `trust_reason`) and each change's risk. Walking all the\nway is in `walk_direct`; `walk_suggested` when it is short. No options come with\n`empty_reason` (and `next_departure` for `no_service`).",
+        "operationId": "create_trip_plan_v2_v2_trip_plans_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TripPlanIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripPlanV2Out"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request (code VALIDATION)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database unavailable (code UNAVAILABLE)"
+          }
+        },
+        "summary": "Create Trip Plan V2"
       }
     }
   }

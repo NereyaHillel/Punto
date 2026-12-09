@@ -14,6 +14,8 @@ TINY = Path(__file__).parent / "fixtures" / "gtfs" / "tiny"
 PLANNER = Path(__file__).parent / "fixtures" / "gtfs" / "planner"
 # One real trip of line 40 (2026-12-07), copied from the Ministry feed for live matching.
 LIVE = Path(__file__).parent / "fixtures" / "gtfs" / "live"
+# Trips with changes (transfers design): known journeys between O (32.0, 34.8) and D (32.1, 34.8).
+JOURNEYS = Path(__file__).parent / "fixtures" / "gtfs" / "journeys"
 
 
 def make_feed(

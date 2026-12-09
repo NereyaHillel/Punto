@@ -26,10 +26,10 @@ How we build Punto from [spec.md](spec.md), one step at a time. Each step is **o
 | 10 | assistant: explain, number check, tracing, agent evals | assistant | FR5 | 9 |
 | 11 | web shell: layout, map, `/api/v1/*` route handlers | web | §4 | 1 (contracts) |
 | 12 | web chat flow: confirm on map, option cards, expanded card | web | FR1–FR5 | 9, 11 |
-| 13 | web tracking screen + Playwright end-to-end | web | FR6 | 7, 12 |
+| 12b | Trips with changes and the route's colour (two PRs: transit, then assistant + web) | transit, assistant, web | §2, §4 | 12 |
+| 13 | web tracking screen + Playwright end-to-end | web | FR6 | 7, 12b |
 | 14 | Deploy to EC2 | infra | §7, §8 | 13 |
 | 15 | Non-functional: speed, degrade-don't-fail | all | §10 | 14 |
-| 16 | Stretch: one-transfer trips | transit, assistant | §2 | 15 |
 
 Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as step 1's contracts exist, alongside 3–10.
 
@@ -172,6 +172,15 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 
 **Done when:** component/route tests; manual run through the flow.
 
+## Step 12b: trips with changes
+
+**Goal:** options with up to 3 buses and walks between stops, and a colour that says how much to trust the whole route. Design: [2026-12-09-transfers-design.md](superpowers/specs/2026-12-09-transfers-design.md).
+
+- PR 1 `feat/transfers` (transit): the timetable in memory, the search (RAPTOR), the rules, `POST /v2/trip-plans`, `POST /v1/journey-checks`, MCP `plan_journey` and `check_journey`. v1 untouched.
+- PR 2 `feat/transfers-chat` (assistant + web): walking beside the buses, never a stuck "walk" answer; cards with legs, the route colour and its reason, journey checks every 30 s; v1 planner removed.
+
+**Done when:** the design's tests pass; the real-feed check (Barkat → Shoham, Holon → Azrieli, Azrieli → Tel Aviv University, Be'er Sheva → Haifa, Saturday) is recorded in the design.
+
 ## Step 13: web tracking + Playwright
 
 **Goal:** *Start* opens the trip screen: a map and a stop list with the bus on the line (dashed when estimated), refreshed every 30 s.
@@ -193,8 +202,4 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 ## Step 15: Non-functional (spec §10)
 
 - Chat reply starts < 3 s; reliability < 1 s stored, < 10 s first time.
-- Degrade, don't fail: Stride down → schedule-only (red); reliability down → *"not available"*; LLM down → a plain search form replaces the chat.
-
-## Step 16: Stretch: one-transfer trips
-
-Extend the planner and the option cards to trips with one transfer.
+- Degrade, don't fail: Stride down → minutes from the timetable (dashed mark), route at most orange; reliability down → *"not available"*; LLM down → a plain search form replaces the chat.

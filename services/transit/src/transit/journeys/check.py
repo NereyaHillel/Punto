@@ -1,0 +1,228 @@
+"""The live check of a route on screen (transfers design §5): each bus from arrivals, the
+changes with expected times, and how much to trust the route now. Called every 30 s
+for each card; the open card also queues the figures its changes are missing."""
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Literal
+
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from transit.journeys.choose import Connection, Journey, Leg, LegCall, next_bus_after
+from transit.journeys.plan import PlannedOption, judge
+from transit.journeys.timetable import LineInfo
+from transit.live import Arrivals, Bus, PassedBus, arrivals, trip_stops
+from transit.planner import Walk, distance_m, walk
+from transit.problems import Problem
+from transit.settings import Settings
+from transit.stride import StrideClient
+from transit.trip_candidates import Live, Point, StopPoint, WalkRule, instant
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class LegRef:
+    trip_id: str
+    service_date: date
+    line_ref: int
+    board_code: int
+    alight_code: int
+    board_index: int | None = None  # the stop's position in the trip (loop lines)
+    alight_index: int | None = None
+
+
+@dataclass(frozen=True)
+class LegState:
+    minutes: int | None
+    eta: datetime
+    delay_min: int | None
+    gps_age_min: int | None
+    passed: Literal["no", "maybe", "yes"]
+
+
+@dataclass(frozen=True)
+class JourneyState:
+    legs: list[LegState]
+    option: PlannedOption  # its connections carry the live slack, risk and fallback
+    catchable: bool
+
+
+async def _scheduled(engine: AsyncEngine, ref: LegRef):
+    async with engine.connect() as conn:
+        stops = await trip_stops(conn, ref.trip_id)
+    if not stops:
+        raise Problem("NOT_FOUND", 404, f"no trip {ref.trip_id}")
+
+    def at(index: int | None, code: int, after: int) -> int | None:
+        if index is not None:  # where the plan said: it must be that stop
+            ok = after < index < len(stops) and stops[index].code == code
+            return index if ok else None
+        return next((i for i, s in enumerate(stops) if i > after and s.code == code), None)
+
+    board = at(ref.board_index, ref.board_code, -1)
+    if board is None:
+        raise Problem("VALIDATION", 422, f"trip {ref.trip_id} does not stop at {ref.board_code}")
+    alight = at(ref.alight_index, ref.alight_code, board)
+    if alight is None:
+        raise Problem(
+            "VALIDATION",
+            422,
+            f"trip {ref.trip_id} does not reach {ref.alight_code} after {ref.board_code}",
+        )
+    return stops, board, alight
+
+
+def _point(s) -> StopPoint:
+    return StopPoint(s.code, "", None, s.lat, s.lon)
+
+
+async def check_journey(
+    store,
+    engine: AsyncEngine,
+    stride: StrideClient,
+    reliability,
+    legs: list[LegRef],
+    *,
+    open_card: bool,
+    now: datetime,
+    settings: Settings,
+) -> JourneyState:
+    scheduled = [await _scheduled(engine, ref) for ref in legs]
+    found: list[Arrivals] = await asyncio.gather(
+        *(
+            arrivals(
+                engine,
+                stride,
+                code=ref.board_code,
+                line_ref=ref.line_ref,
+                now=now,
+                settings=settings,
+            )
+            for ref in legs
+        )
+    )
+    rule = WalkRule(settings.walk_detour_factor, settings.walk_speed_kmh)
+    states: list[LegState] = []
+    built: list[Leg] = []
+    seen: list[bool] = []
+    for ref, (stops, b, a), live in zip(legs, scheduled, found, strict=True):
+        board_s, alight_s = stops[b].departure_s, stops[a].arrival_s
+        sched_board = instant(ref.service_date, board_s)
+        sched_alight = instant(ref.service_date, alight_s)
+        bus: Bus | None = None
+        gone: PassedBus | None = None
+        if live.live == "ok":
+            bus = next(
+                (
+                    x
+                    for x in live.buses
+                    if x.trip_id == ref.trip_id and x.service_date == ref.service_date
+                ),
+                None,
+            )
+            gone = next(
+                (
+                    x
+                    for x in live.passed
+                    if x.trip_id == ref.trip_id and x.service_date == ref.service_date
+                ),
+                None,
+            )
+        delay = (
+            timedelta(minutes=bus.delay_min) if bus and bus.delay_min is not None else timedelta(0)
+        )
+        eta = bus.eta if bus else sched_board
+        states.append(
+            LegState(
+                minutes=bus.minutes if bus else max(0, int((eta - now).total_seconds() // 60)),
+                eta=eta,
+                delay_min=bus.delay_min if bus else None,
+                gps_age_min=bus.gps_age_min if bus else None,
+                passed="no" if gone is None else ("yes" if gone.seen_past else "maybe"),
+            )
+        )
+        has_live = bus is not None and bus.gps_age_min is not None
+        built.append(
+            Leg(
+                line=LineInfo(ref.line_ref, 0, live.short_name),
+                headsign=live.headsign or "",
+                trip_id=ref.trip_id,
+                service_date=ref.service_date,
+                board=LegCall(_point(stops[b]), eta, sched_board),
+                alight=LegCall(_point(stops[a]), sched_alight + delay, sched_alight),
+                trip_start=instant(ref.service_date, stops[0].departure_s),
+                live=Live(int(delay.total_seconds()), bus.gps_age_min) if has_live else None,
+                board_index=b,
+                alight_index=a,
+            )
+        )
+        # Arrivals lists a few buses only: a trip it didn't list was not looked for.
+        seen.append(bus is not None or gone is not None)
+
+    connections, broken = [], []
+    for i in range(len(built) - 1):
+        a, b = built[i].alight.stop, built[i + 1].board.stop
+        between = (
+            Walk(0, 0)
+            if a.code == b.code and (a.lat, a.lon) == (b.lat, b.lon)
+            else walk(distance_m(Point(a.lat, a.lon), Point(b.lat, b.lon)), rule)
+        )
+        gap = (built[i + 1].board.time - built[i].alight.time).total_seconds() // 60
+        slack = int(gap) - between.walk_min
+        connections.append(
+            Connection(between, slack, _fallback(store, legs[i + 1], scheduled[i + 1], settings))
+        )
+        broken.append(slack < 0)
+
+    journey = Journey(
+        legs=tuple(built),
+        connections=tuple(connections),
+        access=Walk(0, 0),
+        egress=Walk(0, 0),
+        leave_at=built[0].board.time,
+        arrive_at=built[-1].alight.time,
+        total_min=int((built[-1].alight.time - built[0].board.time).total_seconds() // 60),
+        walk_m=sum(c.walk.walk_m for c in connections),
+        slower_than_walking=False,
+    )
+    async with engine.connect() as conn:
+        option = await judge(
+            conn,
+            journey,
+            settings=settings,
+            now=now,
+            live_available=found[0].live == "ok",
+            checked=seen[0],
+            broken=tuple(broken),
+        )
+    if open_card:
+        for ref in legs[:-1]:  # the incoming line of each change, at the change stop
+            try:
+                await reliability.get(ref.line_ref, ref.alight_code)
+            except Exception as exc:  # the check never fails for this
+                log.warning("queueing reliability failed: %s", type(exc).__name__)
+    catchable = states[0].passed != "yes" and not any(broken)
+    return JourneyState(states, option, catchable)
+
+
+def _fallback(store, ref: LegRef, scheduled, settings: Settings) -> int | None:
+    """The bus after the planned one, of the next line at the change stop: from the
+    timetable in memory, the same way the plan found it."""
+    snapshot = store.snapshot() if store is not None else None
+    if snapshot is None or ref.service_date not in snapshot.runs:
+        return None
+    line = snapshot.trips.lines.get(ref.line_ref)
+    if line is None:
+        return None
+    stops, board, _ = scheduled
+    return next_bus_after(
+        snapshot.trips,
+        snapshot.runs[ref.service_date],
+        snapshot.network.index_of_code(ref.board_code),
+        (line.agency_id, line.short_name),
+        stops[board].departure_s,
+        ahead_min=settings.journey_fallback_ahead_minutes,
+    )
