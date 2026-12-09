@@ -71,10 +71,12 @@ async def test_network_has_every_stop_and_footpaths(journeys_engine, settings):
     z1, z2 = net.index_of_code(40013)[0], net.index_of_code(40014)[0]
     assert z2 not in dict(net.footpaths[z1])  # 500 m > transfer_walk_max_m
 
+
 async def test_platforms_of_one_station_are_a_real_walk(journeys_engine, settings):
     net = await build_network(journeys_engine, settings)
     a, b = net.index_of_code(40020)
     assert dict(net.footpaths[a])[b] == walk_seconds(60, settings)  # never 0
+
 
 async def test_day_has_only_that_days_trips(journeys_engine, settings):
     net = await build_network(journeys_engine, settings)
@@ -84,6 +86,7 @@ async def test_day_has_only_that_days_trips(journeys_engine, settings):
     assert {p.line.short_name for p in monday.patterns} >= {"10", "21", "22", "31", "91"}
     assert saturday.patterns == []
     assert {p.line.short_name for p in friday.patterns} == {"10"}
+
 
 async def test_patterns_keep_stop_order_and_sorted_trips(journeys_engine, settings):
     net = await build_network(journeys_engine, settings)
@@ -188,26 +191,34 @@ def search(
 - [ ] **Step 1: Write the failing tests** (on the fixture, Monday, `O`/`D` access from `network.near` with 500 m; the helper `plan_found(...)` builds access/egress and calls `search`)
 
 ```python
-def lines(found: Found) -> list[str]: ...   # short names of its rides, in order
+def lines(found: Found) -> list[str]: ...  # short names of its rides, in order
+
 
 async def test_direct_and_changes_are_found(day_tables):
     found = plan_found(day_tables, depart="07:45", window_min=60, max_buses=3)
     got = {tuple(lines(f)) for f in found}
-    assert ("10",) in got and ("21", "22") in got and ("31", "32") in got and ("51", "52", "53") in got
+    assert (
+        ("10",) in got and ("21", "22") in got and ("31", "32") in got and ("51", "52", "53") in got
+    )
+
 
 async def test_walk_longer_than_limit_is_not_a_change(day_tables):
     assert ("41", "42") not in {tuple(lines(f)) for f in plan_found(day_tables, depart="07:45")}
+
 
 async def test_minimum_slack(day_tables):
     # 21 arrives X1 08:15; 61 leaves 08:17 (2 min < 3 min): never combined
     assert ("21", "61") not in {tuple(lines(f)) for f in plan_found(day_tables, depart="07:45")}
 
+
 async def test_max_buses(day_tables):
     assert all(len(f.rides) <= 2 for f in plan_found(day_tables, depart="07:45", max_buses=2))
+
 
 async def test_change_between_platforms(day_tables):
     f = next(f for f in plan_found(day_tables, depart="07:45") if lines(f) == ["71", "72"])
     assert f.walks == (walk_seconds(60, settings),)
+
 
 async def test_loop_line(day_tables):
     for f in plan_found(day_tables, depart="07:45"):
@@ -216,13 +227,20 @@ async def test_loop_line(day_tables):
             p = r.day.patterns[r.pattern]
             assert p.stops[r.board_pos] != p.stops[r.alight_pos]
 
-async def test_search_across_midnight(day_tables):   # Monday 00:30 asks Sunday's 24:40 trip (seconds -86400)
+
+async def test_search_across_midnight(
+    day_tables,
+):  # Monday 00:30 asks Sunday's 24:40 trip (seconds -86400)
     found = plan_found(day_tables, depart="00:30", date=date(2026, 12, 8), window_min=60)
     assert ["91"] in [lines(f) for f in found]
 
+
 async def test_arrive_by(day_tables):
     found = plan_found(day_tables, arrive_by="08:35", window_min=60)
-    assert all(f.arrive_s <= hms("08:35") for f in found) and ["21", "22"] in [lines(f) for f in found]
+    assert all(f.arrive_s <= hms("08:35") for f in found) and ["21", "22"] in [
+        lines(f) for f in found
+    ]
+
 
 async def test_saturday_is_empty(day_tables):
     assert plan_found(day_tables, depart="10:00", date=date(2026, 12, 12)) == []
