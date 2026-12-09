@@ -65,7 +65,11 @@ def test_v2_no_service(journeys_client):
     assert body["next_departure"]["leave_at"].startswith("2026-12-13")
 
 
-def test_v1_unchanged(journeys_client):
-    r = journeys_client.post("/v1/trip-plans", json={**BODY, "time": "2026-12-07T07:45:00+02:00"})
-    assert r.status_code == 200
-    assert {"options", "walk_direct", "empty_reason", "next_departure"} == set(r.json())
+def test_reason_names_its_stop(journeys_client):
+    change = next(o for o in plan(journeys_client).json()["options"] if lines(o) == ["21", "22"])
+    reason = change["trust_reason"]
+    assert reason["stop_code"] == 40010 and reason["stop_name_he"] == "תחנה X1"  # the change
+
+
+def test_v1_trip_plans_is_gone(journeys_client):
+    assert_problem(journeys_client.post("/v1/trip-plans", json=BODY), 404, "NOT_FOUND")

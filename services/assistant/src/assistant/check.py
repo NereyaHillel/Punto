@@ -17,6 +17,10 @@ def _tokens(text: str) -> set[str]:
 def _allowed(value) -> set[str]:
     if isinstance(value, dict):
         return set().union(*(_allowed(v) for v in value.values()))
+    if isinstance(value, list):
+        return set().union(*(_allowed(v) for v in value))
+    if isinstance(value, bool):
+        return set()
     if isinstance(value, (int, float)):
         return _tokens(str(abs(value)))  # "2 minutes early" for a delay of -2
     return _tokens(value) if isinstance(value, str) else set()

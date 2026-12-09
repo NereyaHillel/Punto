@@ -9,11 +9,12 @@ const confirm = (id: string): ConfirmData => ({
   origin: [place("המיקום שלי")],
   destination: [place("עזריאלי")],
 });
-const option = (trip: string) =>
-  ({ trip: { id: trip, service_date: "2026-12-08" } }) as unknown as OptionsData["options"][number];
-const options = (...trips: string[]): OptionsData => ({
-  options: trips.map(option),
+const option = (id: string) => ({ id }) as unknown as OptionsData["options"][number];
+const options = (...ids: string[]): OptionsData => ({
+  options: ids.map(option),
   walk_direct: { walk_m: 3000, walk_min: 40 },
+  walk_suggested: false,
+  walk_line: 40,
   empty_reason: null,
   next_departure: null,
   sort: "fastest",
@@ -78,7 +79,7 @@ describe("reduce", () => {
   it("options open on the first option, and another can be opened", () => {
     const first = run({ type: "event", event: { event: "options", data: options("a", "b") } });
     expect(first.items[0]).toMatchObject({ kind: "options", open: "a" });
-    const state = reduce(first, { type: "opened", id: first.items[0].id, trip: "b" });
+    const state = reduce(first, { type: "opened", id: first.items[0].id, journey: "b" });
     expect(state.items[0]).toMatchObject({ open: "b" });
   });
 
@@ -105,5 +106,14 @@ describe("reduce", () => {
       { type: "failed" },
     );
     expect(new Set(state.items.map((item) => item.id)).size).toBe(3);
+  });
+});
+
+describe("the walk suggestion", () => {
+  it("becomes an item with its minutes, used once", () => {
+    const state = run({ type: "event", event: { event: "walk_suggestion", data: { walk_min: 8 } } });
+    expect(state.items[0]).toMatchObject({ kind: "walk", walk_min: 8, used: false });
+    const used = reduce(state, { type: "walked", id: state.items[0].id });
+    expect(used.items[0]).toMatchObject({ kind: "walk", used: true });
   });
 });

@@ -37,6 +37,8 @@ class Reason:
     delay_min: int | None = None  # the median or p90 that decided
     on_time_pct: int | None = None
     gps_age_min: int | None = None
+    stop_name_he: str | None = None
+    stop_name_en: str | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,8 @@ class ChangeFacts:
     stop_code: int
     figure: Figure | None  # the incoming line at its alighting stop; None = no usable figure
     live_broken: bool = False  # its live delay already ate the slack
+    stop_name_he: str | None = None
+    stop_name_en: str | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +65,8 @@ class LineFacts:
     line: str
     stop_code: int  # its boarding stop
     on_time_pct: int | None  # None = no usable figure
+    stop_name_he: str | None = None
+    stop_name_en: str | None = None
 
 
 def source(gps_age_min: int | None, settings: Settings) -> Source:
@@ -99,6 +105,8 @@ def _change_reason(c: ChangeFacts, risk: Risk) -> Reason:
         line=c.incoming_line,
         slack_min=c.slack_min,
         delay_min=delay,
+        stop_name_he=c.stop_name_he,
+        stop_name_en=c.stop_name_en,
     )
 
 
@@ -124,10 +132,22 @@ def route_trust(
         return "orange", Reason("live_unavailable")
     for c, risk in risks:
         if risk == "unknown":
-            return "orange", Reason("no_history", stop_code=c.stop_code, line=c.incoming_line)
+            return "orange", Reason(
+                "no_history",
+                stop_code=c.stop_code,
+                line=c.incoming_line,
+                stop_name_he=c.stop_name_he,
+                stop_name_en=c.stop_name_en,
+            )
     for line in lines:
         if line.on_time_pct is None:
-            return "orange", Reason("no_history", stop_code=line.stop_code, line=line.line)
+            return "orange", Reason(
+                "no_history",
+                stop_code=line.stop_code,
+                line=line.line,
+                stop_name_he=line.stop_name_he,
+                stop_name_en=line.stop_name_en,
+            )
     for line in lines:
         if line.on_time_pct < settings.on_time_pct_green:
             return "orange", Reason(
@@ -135,6 +155,8 @@ def route_trust(
                 stop_code=line.stop_code,
                 line=line.line,
                 on_time_pct=line.on_time_pct,
+                stop_name_he=line.stop_name_he,
+                stop_name_en=line.stop_name_en,
             )
     if first.gps_age_min is None or first.gps_age_min > settings.gps_fresh_minutes:
         return "orange", Reason("first_bus_gps", gps_age_min=first.gps_age_min)

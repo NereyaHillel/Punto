@@ -162,3 +162,20 @@ async def test_calls_are_traced_with_their_tokens(settings):
     assert steps[0]["usage"] == {"input": 1200, "output": 60}
     assert (steps[0]["name"], steps[1]["name"]) == ("understand", "explain")
     assert steps[1]["error"] == "RuntimeError"
+
+
+def test_by_bus_is_a_change():
+    from assistant.understand import SYSTEM, Understanding
+
+    said = Understanding(
+        intent="change_trip",
+        language="he",
+        origin=None,
+        destination=None,
+        time=None,
+        time_type=None,
+        change="by_bus",
+        line=None,
+    )
+    assert said.change == "by_bus"
+    assert "by_bus" in SYSTEM and "לא רוצה ללכת" in SYSTEM

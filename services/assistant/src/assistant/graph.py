@@ -16,13 +16,13 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, ConfigDict, Field
 
 from assistant import check
-from assistant.facts import facts_for
+from assistant.facts import facts_for, facts_for_journey
 from assistant.settings import Settings
-from assistant.state import Conversation, Place, ShownOption
+from assistant.state import Conversation, Place, ShownJourney, ShownOption
 from assistant.tracing import Trace, TracedTransit
-from assistant.transit_tools import Transit, TransitRefused
+from assistant.transit_tools import Transit, TransitRefused, TransitUnavailable
 from assistant.understand import Model, ModelUnavailable, Understanding
-from assistant.words import say
+from assistant.words import lines_text, say
 
 
 class PlaceIn(BaseModel):
@@ -48,7 +48,14 @@ class SetSort(BaseModel):
     sort: Literal["fastest", "least_walking"]
 
 
-type Action = ConfirmPlaces | SetSort
+class ByBus(BaseModel):
+    """The "by bus anyway" button under a suggestion to walk."""
+
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["by_bus"]
+
+
+type Action = ConfirmPlaces | SetSort | ByBus
 
 
 class Turn(TypedDict, total=False):
@@ -56,7 +63,7 @@ class Turn(TypedDict, total=False):
     message: str | None
     action: Action | None
     location: tuple[float, float] | None
-    selected: str | None  # trip id of the card the rider has open
+    selected: str | None  # id of the option card the rider has open
     explaining: bool  # the message is a question about a shown bus
     line: str | None  # the line number it names
     model: Model
@@ -65,6 +72,7 @@ class Turn(TypedDict, total=False):
     now: datetime
     trace: Trace
     done: bool  # the reply is complete: nothing else to do
+    by_bus: bool  # this turn the rider asked for the bus
 
 
 def _emit(name: str, data: dict[str, Any]) -> None:
@@ -85,6 +93,7 @@ def _merge(conversation: Conversation, said: Understanding, settings: Settings) 
         # A new trip: the old time and preferences don't carry over.
         trip.time, trip.time_type, trip.latest_leave = None, "depart_at", None
         trip.sort, trip.walk_radius_m = "fastest", None
+        trip.prefers_bus = trip.walk_offered = False
     if new_destination and not trip.origin_text:
         trip.origin = None  # it was the GPS: the rider may have moved
     if said.origin and said.origin != trip.origin_text:
@@ -104,6 +113,8 @@ def _merge(conversation: Conversation, said: Understanding, settings: Settings) 
             trip.sort = "fastest"
         case "more_walking":
             trip.walk_radius_m = settings.more_walking_radius_m
+        case "by_bus":
+            trip.prefers_bus = True
         case "later" if trip.latest_leave:
             after = datetime.fromisoformat(trip.latest_leave) + timedelta(minutes=1)
             trip.time, trip.time_type = f"{after:%Y-%m-%dT%H:%M}", "depart_at"
@@ -125,10 +136,15 @@ async def understand(turn: Turn) -> Turn:
         _tell(conversation, "off_topic")
         return {"done": True}
     if said.intent == "explain":  # the trip, and what we asked for, stay as they are
+        if not conversation.shown and conversation.trip.walk_offered:
+            # "When is the bus?" right after walking was suggested: they want the bus.
+            conversation.trip.prefers_bus = True
+            return {"by_bus": True}
         return {"explaining": True, "line": said.line}
     conversation.asked = None
+    wanted_bus = conversation.trip.prefers_bus
     _merge(conversation, said, turn["settings"])
-    return {}
+    return {"by_bus": True} if conversation.trip.prefers_bus and not wanted_bus else {}
 
 
 async def apply_action(turn: Turn) -> Turn:
@@ -138,6 +154,9 @@ async def apply_action(turn: Turn) -> Turn:
     if isinstance(action, SetSort):
         trip.sort = action.sort
         return {}
+    if isinstance(action, ByBus):
+        trip.prefers_bus = True
+        return {"by_bus": True}
     if action.confirmation != conversation.confirmation:
         return {}  # an old map's button: show where the trip stands now instead
     trip.origin = Place(**action.origin.model_dump())
@@ -254,26 +273,28 @@ def _clock(iso: str) -> str:
     return f"{datetime.fromisoformat(iso):%H:%M}"
 
 
+def _lines(journey: dict, lang: str) -> str:
+    return lines_text([g["line"]["short_name"] for g in journey["legs"]], lang)
+
+
 def _summarise(conversation: Conversation, result: dict) -> None:
     """One sentence about transit's answer, with its values only."""
-    options, next_departure = result["options"], result["next_departure"]
+    options, next_departure, lang = result["options"], result["next_departure"], conversation.lang
     if options:
         first = options[0]
         _tell(
             conversation,
             "options_one" if len(options) == 1 else "options_many",
             count=len(options),
-            line=first["line"]["short_name"],
+            lines=_lines(first, lang),
             time=_clock(first["leave_at"]),
         )
-    elif result["empty_reason"] == "walk_faster":
-        _tell(conversation, "walk_faster", minutes=result["walk_direct"]["walk_min"])
     elif result["empty_reason"] == "no_service" and next_departure:
         leave = next_departure["leave_at"]
         _tell(
             conversation,
             "no_service",
-            line=next_departure["line"]["short_name"],
+            lines=_lines(next_departure, lang),
             date=f"{datetime.fromisoformat(leave):%d/%m}",
             time=_clock(leave),
         )
@@ -308,7 +329,7 @@ async def plan(turn: Turn) -> Turn:
     now = trip.time == "now"
     time_type = "depart_at" if now else trip.time_type
     try:
-        result = await turn["transit"].plan_trip(
+        result = await turn["transit"].plan_journey(
             {
                 "origin": {"lat": trip.origin.lat, "lon": trip.origin.lon},
                 "destination": {"lat": trip.destination.lat, "lon": trip.destination.lon},
@@ -321,34 +342,54 @@ async def plan(turn: Turn) -> Turn:
     except TransitRefused as refused:
         _ask_again(turn, refused)
         return {}
+    walk_min = result["walk_direct"]["walk_min"]
+    if result["walk_suggested"] and not trip.prefers_bus and not trip.walk_offered:
+        trip.walk_offered = True
+        conversation.shown = []
+        _tell(conversation, "walk_only", minutes=walk_min)
+        _emit("walk_suggestion", {"walk_min": walk_min})
+        return {}
+    if turn.get("by_bus"):
+        _tell(conversation, "by_bus_ok")
+    cards = result["options"] or ([nxt] if (nxt := result["next_departure"]) else [])
     trip.latest_leave = max((o["leave_at"] for o in result["options"]), default=None)
-    conversation.shown = [
-        ShownOption(
-            line=o["line"]["short_name"],
-            line_ref=o["line"]["line_ref"],
-            stop_code=o["board"]["code"],
-            stop_he=o["board"]["name_he"],
-            stop_en=o["board"]["name_en"],
-            trip_id=o["trip"]["id"],
-            service_date=o["trip"]["service_date"],
-            board_time=o["board"]["time"],
-        )
-        for o in result["options"]
-    ]
-    _emit("options", {**result, "sort": trip.sort, "time": trip.time, "time_type": time_type})
+    conversation.shown = [ShownJourney.from_option(o) for o in cards]
+    line = walk_min if walk_min <= turn["settings"].walk_line_max_minutes else None
+    _emit(
+        "options",
+        {
+            **result,
+            "options": cards,
+            "sort": trip.sort,
+            "time": trip.time,
+            "time_type": time_type,
+            "walk_line": line,
+        },
+    )
     _summarise(conversation, result)
+    if not result["options"] and trip.prefers_bus:  # no bus now (a later one may be shown)
+        _tell(conversation, "walk_too", minutes=walk_min)
     return {}
 
 
 # --- questions about a shown bus ------------------------------------------------------
 
 
-def _pick(shown: list[ShownOption], line: str | None, selected: str | None) -> ShownOption | None:
-    """The line named, else the open card, else the first. None if a named line wasn't
-    shown: never explain a different bus than the one asked about."""
+def _pick(
+    shown: list[ShownJourney], line: str | None, selected: str | None
+) -> tuple[ShownJourney, int] | None:
+    """The option and the bus asked about: a named line on the open card, else on the
+    first card that has it; no line: the open card's first bus (an unknown id: the first
+    card's). None if a named line wasn't shown: never explain a different bus."""
+    ordered = sorted(shown, key=lambda j: j.id != selected)  # the open card first
     if line:
-        shown = [o for o in shown if o.line.casefold() == line.strip().casefold()]
-    return next((o for o in shown if o.trip_id == selected), shown[0] if shown else None)
+        wanted = line.strip().casefold()
+        for journey in ordered:
+            for i, leg in enumerate(journey.legs):
+                if leg.line.casefold() == wanted:
+                    return journey, i
+        return None
+    return (ordered[0], 0) if ordered else None
 
 
 async def _written(turn: Turn, facts: dict) -> str | None:
@@ -384,53 +425,90 @@ def _no_bus(facts: dict, lang: str) -> str:
     return " ".join(parts)
 
 
+def _reason_sentence(trust: str, reason: dict, lang: str) -> str:
+    kind = reason["kind"]
+    stop, line, slack, delay = (
+        reason.get("stop"),
+        reason.get("line"),
+        reason.get("slack_min"),
+        reason.get("delay_min"),
+    )
+    if kind == "change_risk":
+        if slack is not None and slack < 0:  # a late bus already broke it: no "-3 min"
+            return say("reason_change_broken", lang, stop=stop, line=line)
+        if delay is None:
+            return say("reason_change_tight_default", lang, stop=stop, slack=slack)
+        key = "reason_change_miss" if trust == "red" else "reason_change_tight"
+        return say(key, lang, stop=stop, line=line, delay=delay, slack=slack)
+    if kind == "line_reliability":
+        return say("reason_line", lang, line=line, stop=stop, pct=reason.get("on_time_pct"))
+    if kind == "first_bus_gps":
+        age = reason.get("gps_age_min")
+        return say("reason_gps_none", lang) if age is None else say("reason_gps_old", lang, age=age)
+    if kind == "no_history":
+        return say("reason_no_history", lang, line=line, stop=stop)
+    return say(
+        {"first_bus_missing": "reason_missing", "live_unavailable": "reason_live_unavailable"}[
+            kind
+        ],
+        lang,
+    )
+
+
 def _stated(facts: dict, lang: str) -> str:
-    """The facts in fixed sentences, for when the model's words can't be used."""
-    bus, line = facts["bus"], facts["line"]
-    rule = facts["colour_rule"]
-    parts = [say("explain_colour", lang, line=line, colour=say(f"colour_{bus['colour']}", lang))]
-    if bus["gps_age_min"] is None:
-        parts.append(say("explain_no_gps", lang))
-    else:
-        parts.append(say("explain_gps", lang, age=bus["gps_age_min"], fresh=rule["gps_fresh_min"]))
-    if bus["on_time_pct"] is None:
-        parts.append(say("explain_no_figures", lang))
-    else:
-        parts.append(
-            say(
-                "explain_on_time",
-                lang,
-                pct=bus["on_time_pct"],
-                green=rule["on_time_pct_green"],
-            )
-        )
+    """The verdict and the fact that decided it, in fixed sentences."""
+    trust = facts["trust"]
+    parts = [say("explain_route", lang, lines=facts["lines"], verdict=say(f"trust_{trust}", lang))]
+    if facts["reason"]:
+        parts.append(_reason_sentence(trust, facts["reason"], lang))
     return " ".join(parts)
 
 
 async def explain(turn: Turn) -> Turn:
     conversation = turn["conversation"]
+    lang = conversation.lang
     if not conversation.shown:
         _tell(conversation, "plan_first")
         return {}
-    option = _pick(conversation.shown, turn["line"], turn["selected"])
-    if option is None:
+    picked = _pick(conversation.shown, turn["line"], turn["selected"])
+    if picked is None:
         _tell(conversation, "line_not_shown", line=turn["line"][:10])
         return {}
+    journey, index = picked
+    leg = journey.legs[index]
     transit = turn["transit"]
     try:
-        arrivals = await transit.next_buses(option.stop_code, option.line_ref)
-        reliability = await transit.stop_reliability(
-            option.line_ref, option.stop_code, option.board_time
-        )
+        try:
+            check = await transit.check_journey(journey.leg_refs())
+        except TransitUnavailable:
+            check = None  # say what the plan said, and that it is the plan's
+        if check and check["legs"][index]["passed"] != "no":
+            # Gone (or by its delay, maybe): the fixed sentences, with the next bus.
+            option = ShownOption(
+                leg.line,
+                leg.line_ref,
+                leg.board_code,
+                leg.stop_he,
+                leg.stop_en,
+                leg.trip_id,
+                leg.service_date,
+                leg.board_time,
+            )
+            arrivals = await transit.next_buses(leg.board_code, leg.line_ref)
+            reliability = await transit.stop_reliability(
+                leg.line_ref, leg.board_code, leg.board_time
+            )
+            turn["trace"].note(explanation="fixed")
+            _emit("text", {"text": _no_bus(facts_for(option, arrivals, reliability, lang), lang)})
+            return {}
+        reliability = await transit.stop_reliability(leg.line_ref, leg.board_code, leg.board_time)
     except TransitRefused:  # e.g. the timetable was reloaded since
         _tell(conversation, "plan_first")
         return {}
-    facts = facts_for(option, arrivals, reliability, conversation.lang)
-    if facts["bus"]:
-        text = await _written(turn, facts) or _stated(facts, conversation.lang)
-    else:  # no colour to explain, and a model asked anyway made one up
-        turn["trace"].note(explanation="fixed")
-        text = _no_bus(facts, conversation.lang)
+    facts = facts_for_journey(journey, index, check, reliability, lang)
+    text = await _written(turn, facts) or _stated(facts, lang)
+    if check is None:
+        text = f"{say('as_planned', lang)} {text}"
     _emit("text", {"text": text})
     return {}
 

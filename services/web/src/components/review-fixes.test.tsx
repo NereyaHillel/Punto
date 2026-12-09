@@ -7,7 +7,7 @@ import { Composer } from "@/components/composer";
 import { ConfirmCard } from "@/components/confirm-card";
 import { OptionsView } from "@/components/options-view";
 import { initial, reduce, type Item } from "@/lib/chat-state";
-import type { ConfirmData, Option, OptionsData } from "@/lib/types";
+import type { ConfirmData, Journey, OptionsData } from "@/lib/types";
 
 const here = { name: "המיקום שלי", lat: 32.07, lon: 34.79 };
 const dest = { name: "עזריאלי", lat: 32.074, lon: 34.792 };
@@ -25,19 +25,24 @@ const say = (text: string) => {
 };
 const call = (code: number) => ({
   code, name_he: "ת", name_en: null, lat: 1, lon: 1,
-  time: "2026-12-09T15:04:00+02:00", scheduled_time: "2026-12-09T15:04:00+02:00", walk_m: 1, walk_min: 1,
+  time: "2026-12-09T15:04:00+02:00", scheduled_time: "2026-12-09T15:04:00+02:00", stop_index: 0,
 });
-const option = (n: number): Option => ({
-  line: { short_name: String(n), line_ref: n, agency_id: 1, headsign: "" },
-  trip: { id: `t${n}`, service_date: "2026-12-09" },
-  board: call(n), alight: call(n + 50),
+const option = (n: number): Journey => ({
+  id: `t${n}`,
+  legs: [{
+    line: { short_name: String(n), line_ref: n, agency_id: 1, headsign: "" },
+    trip: { id: `t${n}`, service_date: "2026-12-09" },
+    board: call(n), alight: { ...call(n + 50), stop_index: 3 },
+    delay_min: null, gps_age_min: null, source: "timetable",
+  }],
+  connections: [], access_walk: { walk_m: 1, walk_min: 1 }, egress_walk: { walk_m: 1, walk_min: 1 },
   leave_at: "2026-12-09T15:04:00+02:00", arrive_at: "2026-12-09T15:30:00+02:00",
-  total_min: 1, walk_m: 1, delay_min: null, gps_age_min: null,
+  total_min: 26, walk_m: 2, buses: 1, slower_than_walking: false, trust: "green", trust_reason: null,
 });
 const optionsData = (count: number): OptionsData => ({
   options: Array.from({ length: count }, (_, i) => option(i + 1)),
-  walk_direct: { walk_m: 1, walk_min: 1 }, empty_reason: null, next_departure: null,
-  sort: "fastest", time: null, time_type: "depart_at",
+  walk_direct: { walk_m: 1, walk_min: 1 }, walk_suggested: false, walk_line: null,
+  empty_reason: null, next_departure: null, sort: "fastest", time: null, time_type: "depart_at",
 });
 const optionsItem = (id: number, count: number, open = "t1"): Extract<Item, { kind: "options" }> => ({
   id, kind: "options", data: optionsData(count), open,
@@ -151,55 +156,6 @@ describe("chat", () => {
       </div>,
     );
     for (const button of screen.getAllByRole("button")) expect((button as HTMLButtonElement).disabled).toBe(true);
-  });
-});
-
-describe("options", () => {
-  it("refetches the minutes when the tab comes back", async () => {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- only to type the call list
-    const fetch = vi.fn(async (_input?: unknown) => new Response("no", { status: 503 }));
-    vi.stubGlobal("fetch", fetch);
-    render(<OptionsView item={optionsItem(1, 1)} busy={false} active onOpen={vi.fn()} onSort={vi.fn()} />);
-    await waitFor(() => expect(fetch.mock.calls.filter((c) => String(c[0]).includes("/arrivals"))).toHaveLength(1));
-    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
-    await act(async () => {
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    await waitFor(() => expect(fetch.mock.calls.filter((c) => String(c[0]).includes("/arrivals"))).toHaveLength(2));
-  });
-
-  it("does not poll for lists that were replaced", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- only to type the call list
-    const fetch = vi.fn(async (_input?: unknown) => new Response("no", { status: 503 }));
-    vi.stubGlobal("fetch", fetch);
-    render(<OptionsView item={optionsItem(1, 2)} busy={false} active={false} onOpen={vi.fn()} onSort={vi.fn()} />);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(95_000);
-    });
-    expect(fetch.mock.calls.filter((c) => String(c[0]).includes("/arrivals"))).toHaveLength(2); // once each
-  });
-
-  it("a bus not seen past the stop may have passed, not has passed", async () => {
-    const arrivals = {
-      live: "ok", buses: [],
-      passed: [{ trip: { id: "t1", service_date: "2026-12-09" }, seen_past: false }],
-    };
-    vi.stubGlobal("fetch", vi.fn(async (u: unknown) =>
-      String(u).includes("/arrivals") ? Response.json(arrivals) : new Response("no", { status: 503 })));
-    render(<OptionsView item={optionsItem(1, 1)} busy={false} active onOpen={vi.fn()} onSort={vi.fn()} />);
-    await screen.findByText("ייתכן שכבר עבר את התחנה");
-  });
-
-  it("a bus seen past the stop has passed", async () => {
-    const arrivals = {
-      live: "ok", buses: [],
-      passed: [{ trip: { id: "t1", service_date: "2026-12-09" }, seen_past: true }],
-    };
-    vi.stubGlobal("fetch", vi.fn(async (u: unknown) =>
-      String(u).includes("/arrivals") ? Response.json(arrivals) : new Response("no", { status: 503 })));
-    render(<OptionsView item={optionsItem(1, 1)} busy={false} active onOpen={vi.fn()} onSort={vi.fn()} />);
-    await screen.findByText("כבר עבר את התחנה");
   });
 });
 

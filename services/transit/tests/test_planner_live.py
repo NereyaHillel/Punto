@@ -1,4 +1,5 @@
-"""Trip options follow the live buses. Planner fixture, Stride mocked per line.
+"""Trip options follow the live buses (POST /v2/trip-plans: the first bus of each option
+is checked live). Planner fixture, Stride mocked per line.
 
 Friday's loop L6a (line_ref 106): B1 09:00 -> A2 09:20 -> A1 09:40 -> FAR 09:50; a point
 at lat 32.0216 on its first leg is due there at 09:10. Monday line 2 (102) from B1:
@@ -47,13 +48,22 @@ def positions(route, by_line: dict[int, list[dict]]) -> None:
 
 def plan(client, now, origin=ORIGIN, destination=DEST, **body) -> dict:
     client.set_now(now)
-    r = client.post("/v1/trip-plans", json={"origin": origin, "destination": destination, **body})
+    r = client.post("/v2/trip-plans", json={"origin": origin, "destination": destination, **body})
     assert r.status_code == 200, r.text
     return r.json()
 
 
+def flat(journey: dict) -> dict:
+    """A one-bus journey with its bus's fields at the top, as these tests read them."""
+    leg = journey["legs"][0]
+    keep = ("line", "trip", "board", "alight", "delay_min", "gps_age_min")
+    return {**journey, **{k: leg[k] for k in keep}}
+
+
 def option(body: dict, line: str) -> dict | None:
-    return next((o for o in body["options"] if o["line"]["short_name"] == line), None)
+    found = (o for o in body["options"] if [g["line"]["short_name"] for g in o["legs"]] == [line])
+    journey = next(found, None)
+    return flat(journey) if journey else None
 
 
 def clock(value: str) -> str:
@@ -65,12 +75,12 @@ LATE = {106: [seen(1, at(11, "09:00"), at(11, "09:15"))]}  # 5 min behind
 
 
 def test_departed_bus_is_replaced(arrivals_client, stride):
+    # L2a (08:05 from B1) has left already: L2b (08:35) is offered instead.
     positions(stride, {102: [seen(1, at(7, "08:05"), at(7, "07:58"))]})
-    body = plan(arrivals_client, at(7, "08:00"))
+    body = plan(arrivals_client, at(7, "08:00"), B1, DEST)
     got = option(body, "2")
     assert got["trip"]["id"] == "L2b" and clock(got["board"]["time"]) == "08:35"
     assert (got["delay_min"], got["gps_age_min"]) == (None, None)
-    assert option(body, "1")["trip"]["id"] == "L1a"
 
 
 def test_early_bus_shows_the_earlier_time(arrivals_client, stride):
@@ -168,7 +178,7 @@ def test_the_mcp_tool_is_live_too(arrivals_client, stride):
     positions(stride, EARLY)
     arrivals_client.set_now(at(11, "09:08"))  # REST's clock and Stride's
     arrivals_client.app.state.now = lambda: at(11, "09:08")
-    got = answer(arrivals_client, "plan_trip", {"origin": A2, "destination": FAR})
+    got = answer(arrivals_client, "plan_journey", {"origin": A2, "destination": FAR})
     assert got == plan(arrivals_client, at(11, "09:08"), A2, FAR)
     assert option(got, "6")["delay_min"] == -5
 
@@ -226,13 +236,14 @@ def test_a_departed_bus_is_not_the_next_departure_either(arrivals_client, stride
     body = plan(arrivals_client, at(8, "00:30"), B1, DEST)
     assert body["options"] == []
     nxt = body["next_departure"]
-    assert nxt is None or nxt["trip"] != {"id": "L2n", "service_date": "2026-12-07"}
+    assert nxt is None or flat(nxt)["trip"] != {"id": "L2n", "service_date": "2026-12-07"}
 
 
 def test_next_departure_is_never_before_the_time_asked_for(arrivals_client, stride):
     body = plan(arrivals_client, at(8, "00:00"), B1, DEST, time="2026-12-08T00:41:00")
-    assert clock(body["next_departure"]["board"]["time"]) != "00:40"
-    assert body["next_departure"]["board"]["time"] >= "2026-12-08T00:41:00+02:00"
+    board = flat(body["next_departure"])["board"]
+    assert clock(board["time"]) != "00:40"
+    assert board["time"] >= "2026-12-08T00:41:00+02:00"
 
 
 def test_a_bus_left_at_the_first_stop_is_not_due_now_further_along(arrivals_client, stride):
@@ -250,5 +261,5 @@ def test_a_late_bus_whose_timetable_time_is_a_short_walk_away(arrivals_client, s
 
 
 def test_the_tool_says_what_live_means(arrivals_client):
-    [tool] = [t for t in list_tools(arrivals_client) if t.name == "plan_trip"]
+    [tool] = [t for t in list_tools(arrivals_client) if t.name == "plan_journey"]
     assert "delay_min" in tool.description

@@ -44,6 +44,41 @@ export const strings = {
     noFigures: "אין עדיין נתוני דיוק.",
     passed: "כבר עבר את התחנה",
     maybePassed: "ייתכן שכבר עבר את התחנה",
+    busGone: "האוטובוס כבר עבר",
+    changeBroken: "ההחלפה כבר לא תצליח",
+    total: (minutes: number) => `${minutes} דק'`,
+    direct: "ישיר",
+    changes: (n: number) => (n === 1 ? "החלפה אחת" : `${n} החלפות`),
+    inMinutes: (minutes: number) => `בעוד ${minutes} דק'`,
+    fallback: (line: string, minutes: number) => `אם תפספסו: ה-${line} הבא בעוד ${minutes} דק'.`,
+    walkLine: (minutes: number) => `או ללכת ברגל: ${minutes} דק'`,
+    byBus: "באוטובוס בכל זאת",
+    legTitle: (line: string, stop: string) => `קו ${line} · ${stop}`,
+    getOff: (stop: string, time: string) => `יורדים ב${stop} (${time})`,
+    walkTo: (metres: number, minutes: number, stop: string) =>
+      `הולכים ${metres} מ' (${minutes} דק') ל${stop}`,
+    spare: (minutes: number) => `${minutes} דק' לפני האוטובוס הבא`,
+    sameStop: "באותה תחנה",
+    arriveAt: (stop: string, time: string) => `יורדים ב${stop}. מגיעים ${time}.`,
+    onTimeOf: (pct: number) => `בזמן ב-${pct}% מהנסיעות`,
+    changeAt: "תחנת ההחלפה",
+  },
+  // How much to trust the whole route (spec §2): words that go with its shape.
+  trust: { green: "אפשר לסמוך", orange: "כדאי לשים לב", red: "לא כדאי לסמוך" },
+  // The one fact that decided the colour (transit's trust_reason), as a sentence.
+  reason: {
+    changeTight: (stop: string, line: string, delay: number, slack: number) =>
+      `חיבור צפוף ב${stop}: קו ${line} מאחר לפעמים ${delay} דק', יש לכם ${slack}.`,
+    changeTightDefault: (stop: string, slack: number) => `חיבור צפוף ב${stop}: יש לכם ${slack} דק'.`,
+    changeMiss: (stop: string, line: string, delay: number, slack: number) =>
+      `כנראה תפספסו את ההחלפה ב${stop}: קו ${line} מאחר בדרך כלל ${delay} דק', יש לכם ${slack}.`,
+    changeBroken: (stop: string, line: string) => `ההחלפה ב${stop} כבר לא תצליח: קו ${line} מאחר.`,
+    line: (line: string, stop: string, pct: number) => `קו ${line} בזמן ב-${pct}% מהנסיעות ב${stop}.`,
+    gpsOld: (age: number) => `האוטובוס הראשון נראה לאחרונה לפני ${age} דק'.`,
+    gpsNone: "האוטובוס הראשון עוד לא נראה בדרך.",
+    missing: "האוטובוס הראשון היה אמור כבר לנסוע, אבל הוא לא נראה.",
+    liveUnavailable: "נתוני זמן אמת לא זמינים כרגע.",
+    noHistory: (line: string, stop: string) => `אין עדיין נתונים לקו ${line} ב${stop}.`,
   },
   confidence: {
     green: "בדרך",

@@ -22,7 +22,7 @@ from evals.cases import CASES
 DATA = json.loads((Path(__file__).parent / "transit.json").read_text("utf-8"))
 HERE = (32.0636, 34.7739)
 # The planned options' day, so replayed times and "9 in the evening" agree.
-NOW = datetime.fromisoformat(DATA["plan_trip"]["options"][0]["leave_at"]).astimezone(
+NOW = datetime.fromisoformat(DATA["plan_journey"]["options"][0]["leave_at"]).astimezone(
     ZoneInfo("Asia/Jerusalem")
 )
 # $ per million tokens (input, output), Anthropic list prices; Bedrock may differ.
@@ -37,6 +37,7 @@ PLACE_WORDS = {
 class ReplayTransit:
     def __init__(self, calls: list) -> None:
         self.calls = calls
+        self.plan_key = "plan_journey"  # "plan_journey_short": walking is suggested
 
     async def find_place(self, text, *, lang, near):
         self.calls.append(("find_place", {"text": text}))
@@ -45,9 +46,13 @@ class ReplayTransit:
                 return DATA["find_place"][key]
         return {"items": [], "places_unavailable": False}
 
-    async def plan_trip(self, args):
-        self.calls.append(("plan_trip", args))
-        return DATA["plan_trip"]
+    async def plan_journey(self, args):
+        self.calls.append(("plan_journey", args))
+        return DATA[self.plan_key]
+
+    async def check_journey(self, legs, *, open=False):
+        self.calls.append(("check_journey", {"legs": legs}))
+        return DATA["check_journey" if len(legs) > 1 else "check_journey_one"]
 
     async def next_buses(self, stop_code, line_ref):
         return DATA["next_buses"]
@@ -71,7 +76,7 @@ class Session:
 
     @property
     def stop_name(self) -> str:
-        return self.conversation.shown[0].stop_en or ""
+        return self.conversation.shown[0].legs[0].stop_en or ""
 
     def called(self, name: str) -> list[dict]:
         return [args for called, args in self.calls if called == name]

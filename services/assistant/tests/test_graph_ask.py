@@ -59,7 +59,7 @@ async def test_named_origin_is_searched_too(settings):
     chat = Chat(settings, transit(), answer)
     await chat.say()
     assert [c[1] for c in chat.transit.named("find_place")] == ["Dizengoff", "Azrieli"]
-    assert chat.transit.named("plan_trip") == []
+    assert chat.transit.named("plan_journey") == []
 
 
 @pytest.mark.parametrize(("lang", "expected"), [("he", "קניון עזריאלי"), ("en", "Azrieli Mall")])

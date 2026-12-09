@@ -31,7 +31,9 @@ class Transit(Protocol):
         self, text: str, *, lang: str, near: tuple[float, float] | None
     ) -> dict: ...
 
-    async def plan_trip(self, args: dict) -> dict: ...
+    async def plan_journey(self, args: dict) -> dict: ...
+
+    async def check_journey(self, legs: list[dict], *, open: bool = False) -> dict: ...
 
     async def next_buses(self, stop_code: int, line_ref: int) -> dict: ...
 
@@ -48,8 +50,11 @@ class McpTransit:
         args = {"text": text, "lang": lang, "near": f"{near[0]},{near[1]}" if near else None}
         return await self._call("find_place", args)
 
-    async def plan_trip(self, args: dict) -> dict:
-        return await self._call("plan_trip", args)
+    async def plan_journey(self, args: dict) -> dict:
+        return await self._call("plan_journey", args)
+
+    async def check_journey(self, legs: list[dict], *, open: bool = False) -> dict:
+        return await self._call("check_journey", {"legs": legs, "open": open})
 
     async def next_buses(self, stop_code: int, line_ref: int) -> dict:
         return await self._call("next_buses", {"stop_code": stop_code, "line_ref": line_ref})

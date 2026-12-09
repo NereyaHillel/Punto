@@ -44,3 +44,34 @@ def test_cap_drops_the_least_recently_used():
     c = s.create()
     assert s.get(b.id) is None
     assert s.get(a.id) is a and s.get(c.id) is c
+
+
+def test_a_trip_does_not_prefer_the_bus_until_asked():
+    from assistant.state import Trip
+
+    assert Trip().prefers_bus is False
+
+
+def test_a_shown_journey_gives_check_journey_its_legs():
+    from samples import JOURNEY
+
+    assert JOURNEY.leg_refs() == [
+        {
+            "trip_id": "T173",
+            "service_date": "2026-12-09",
+            "line_ref": 173,
+            "board_code": 39781,
+            "alight_code": 35537,
+            "board_index": 0,
+            "alight_index": 4,
+        },
+        {
+            "trip_id": "T444",
+            "service_date": "2026-12-09",
+            "line_ref": 444,
+            "board_code": 35526,
+            "alight_code": 40001,
+            "board_index": 2,
+            "alight_index": 9,
+        },
+    ]

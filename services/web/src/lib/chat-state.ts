@@ -16,7 +16,8 @@ export type Item =
       chosen?: Chosen;
       pending?: boolean; // confirmed in the request that is still out
     }
-  | { id: number; kind: "options"; data: OptionsData; open: string }; // open: the trip id
+  | { id: number; kind: "options"; data: OptionsData; open: string } // open: the journey id
+  | { id: number; kind: "walk"; walk_min: number; used: boolean }; // "by bus anyway"
 
 export type State = {
   conversationId: string | null;
@@ -30,7 +31,8 @@ export type Update =
   | { type: "event"; event: ServerEvent }
   | { type: "failed" }
   | { type: "confirmed"; id: number; chosen: Chosen }
-  | { type: "opened"; id: number; trip: string };
+  | { type: "opened"; id: number; journey: string }
+  | { type: "walked"; id: number };
 
 export const initial: State = { conversationId: null, items: [], busy: false, nextId: 1 };
 
@@ -69,11 +71,18 @@ export function reduce(state: State, update: Update): State {
             : item,
         ),
       };
+    case "walked":
+      return {
+        ...state,
+        items: state.items.map((item) =>
+          item.id === update.id && item.kind === "walk" ? { ...item, used: true } : item,
+        ),
+      };
     case "opened":
       return {
         ...state,
         items: state.items.map((item) =>
-          item.id === update.id && item.kind === "options" ? { ...item, open: update.trip } : item,
+          item.id === update.id && item.kind === "options" ? { ...item, open: update.journey } : item,
         ),
       };
     case "event": {
@@ -96,12 +105,14 @@ export function reduce(state: State, update: Update): State {
             status: "open",
           }));
         }
+        case "walk_suggestion":
+          return add(state, (id) => ({ id, kind: "walk", walk_min: event.data.walk_min, used: false }));
         case "options":
           return add(state, (id) => ({
             id,
             kind: "options",
             data: event.data,
-            open: event.data.options[0]?.trip.id ?? "",
+            open: event.data.options[0]?.id ?? "",
           }));
         case "done":
           return {

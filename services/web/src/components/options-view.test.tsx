@@ -1,280 +1,201 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Chat } from "@/components/chat";
 import { OptionsView } from "@/components/options-view";
 import type { Item } from "@/lib/chat-state";
-import type { Arrivals, Bus, Option, OptionsData, Reliability } from "@/lib/types";
+import type { Connection, Journey, JourneyCheck, Leg, OptionsData, Reason } from "@/lib/types";
 
-const call = (code: number, time: string) => ({
-  code,
-  name_he: `תחנה ${code}`,
-  name_en: null,
-  lat: 32,
-  lon: 34.8,
-  time,
-  scheduled_time: time,
-  walk_m: 200,
-  walk_min: 3,
+const call = (code: number, name: string, time: string, index: number) => ({
+  code, name_he: name, name_en: null, lat: 32, lon: 34.9,
+  time: `2026-12-09T${time}:00+02:00`, scheduled_time: `2026-12-09T${time}:00+02:00`, stop_index: index,
 });
-const option = (n: number, leave = "2026-12-09T15:04:00+02:00"): Option => ({
-  line: { short_name: String(n * 10), line_ref: 1000 + n, agency_id: 3, headsign: "אל" },
-  trip: { id: `t${n}`, service_date: "2026-12-09" },
-  board: call(100 + n, leave),
-  alight: call(200 + n, "2026-12-09T15:30:00+02:00"),
-  leave_at: leave,
-  arrive_at: "2026-12-09T15:30:00+02:00",
-  total_min: 26,
-  walk_m: 200,
-  delay_min: null,
-  gps_age_min: null,
+const leg = (line: string, board: [number, string, string], alight: [number, string, string]): Leg => ({
+  line: { short_name: line, line_ref: Number(line), agency_id: 3, headsign: "" },
+  trip: { id: `T${line}`, service_date: "2026-12-09" },
+  board: call(board[0], board[1], board[2], 0), alight: call(alight[0], alight[1], alight[2], 4),
+  delay_min: null, gps_age_min: null, source: "timetable",
 });
-const data = (count: number, sort: OptionsData["sort"] = "fastest"): OptionsData => ({
-  options: Array.from({ length: count }, (_, i) => option(i + 1)),
-  walk_direct: { walk_m: 900, walk_min: 12 },
-  empty_reason: null,
-  next_departure: null,
-  sort,
-  time: null,
-  time_type: "depart_at",
+const change = (over: Partial<Connection> = {}): Connection => ({
+  walk_m: 116, walk_min: 2, slack_min: 4, risk: "tight", basis: "history", fallback_min: 55, ...over,
 });
-const bus = (trip: string, colour: Bus["colour"], minutes: number, age: number | null = null): Bus => ({
-  trip: { id: trip, service_date: "2026-12-09" },
-  scheduled_at: "2026-12-09T15:04:00+02:00",
-  eta: "2026-12-09T15:06:00+02:00",
-  minutes,
-  delay_min: 2,
-  gps_age_min: age,
-  on_time_pct: 80,
-  colour,
+const REASON: Reason = {
+  kind: "change_risk", stop_code: 35537, stop_name_he: "בן גוריון/האלה", stop_name_en: null,
+  line: "173", slack_min: 4, delay_min: 6, on_time_pct: null, gps_age_min: null,
+};
+const L173 = leg("173", [39781, "הגפן/סמטת הרימון", "12:35"], [35537, "בן גוריון/האלה", "12:45"]);
+const L444 = leg("444", [35526, "בן גוריון/השקד", "12:51"], [40001, "שוהם מרכז", "12:54"]);
+const L500 = leg("500", [40010, "צומת", "13:40"], [40001, "שוהם מרכז", "13:55"]);
+const journey = (legs: Leg[], over: Partial<Journey> = {}): Journey => ({
+  id: legs.map((g) => `${g.trip.id}@2026-12-09`).join("+"),
+  legs,
+  connections: legs.slice(1).map(() => change()),
+  access_walk: { walk_m: 300, walk_min: 4 }, egress_walk: { walk_m: 130, walk_min: 2 },
+  leave_at: "2026-12-09T12:31:00+02:00", arrive_at: "2026-12-09T12:56:00+02:00",
+  total_min: 25, walk_m: 546, buses: legs.length, slower_than_walking: false,
+  trust: "orange", trust_reason: REASON, ...over,
 });
-const arrivals = (buses: Bus[], extra: Partial<Arrivals> = {}): Arrivals => ({
-  live: "ok",
-  buses,
-  passed: [],
-  ...extra,
+const TWO = journey([L173, L444]);
+const ONE = journey([leg("85", [39781, "הגפן", "12:40"], [40001, "שוהם מרכז", "13:05"])], {
+  trust: "green", trust_reason: null, connections: [],
 });
-const ready = (pct: number | null, median: number | null): Reliability => ({
-  status: "ready",
-  retry_after_s: null,
-  selected: pct === null ? null : { on_time_pct: pct, median_delay_min: median, p90_delay_min: 5, n_buses: 40 },
+const THREE = journey([L173, L444, L500], { trust: "red", trust_reason: { ...REASON, delay_min: 5, slack_min: 3 } });
+const data = (options: Journey[], over: Partial<OptionsData> = {}): OptionsData => ({
+  options, walk_direct: { walk_m: 2600, walk_min: 32 }, walk_suggested: false, walk_line: 32,
+  empty_reason: null, next_departure: null, sort: "fastest", time: null, time_type: "depart_at", ...over,
 });
+const item = (options: Journey[], open = options[0]?.id ?? "", over: Partial<OptionsData> = {}) =>
+  ({ id: 7, kind: "options", data: data(options, over), open }) as Extract<Item, { kind: "options" }>;
 
-const item = (count: number, sort: OptionsData["sort"] = "fastest", open = "t1"): Extract<Item, { kind: "options" }> => ({
-  id: 7,
-  kind: "options",
-  data: data(count, sort),
-  open,
-});
-
-type Routes = { arrivals?: (line: string) => Arrivals | null; reliability?: () => Reliability | null };
-let urls: string[];
-function serve(routes: Routes) {
-  urls = [];
+let checks: Record<string, JourneyCheck | null> = {};
+const urls: string[] = [];
+beforeEach(() => {
+  checks = {};
+  urls.length = 0;
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       urls.push(url);
-      const q = new URL(url, "http://x").searchParams;
-      const body = url.includes("/arrivals")
-        ? routes.arrivals?.(q.get("line")!)
-        : url.includes("/reliability")
-          ? routes.reliability?.()
-          : undefined;
-      return body ? Response.json(body) : new Response("nope", { status: 503 });
+      if (url === "/api/v1/journey-checks") {
+        const ids = JSON.parse(String(init?.body)).legs.map((l: { trip_id: string }) => l.trip_id).join("+");
+        const found = Object.entries(checks).find(([key]) => key === ids)?.[1];
+        return found ? Response.json(found) : new Response("no", { status: 503 });
+      }
+      if (url.includes("/reliability"))
+        return Response.json({ status: "ready", retry_after_s: null,
+          selected: { on_time_pct: 78, median_delay_min: 2, p90_delay_min: 6, n_buses: 40 } });
+      return new Response("no", { status: 404 });
     }),
   );
-}
-const arrivalsFor = (colours: Record<string, Bus>) => (line: string) =>
-  arrivals([colours[line]].filter(Boolean));
-
-beforeEach(() => serve({}));
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
 });
+afterEach(cleanup);
 
-describe("OptionsView", () => {
-  it("opens the first card; every card asks for arrivals, only the open one for reliability", async () => {
-    serve({
-      arrivals: arrivalsFor({ "1001": bus("t1", "green", 4), "1002": bus("t2", "green", 9) }),
-      reliability: () => ready(83, 1),
-    });
-    render(<OptionsView item={item(5)} busy={false} onOpen={vi.fn()} onSort={vi.fn()} />);
-    await screen.findByText("בזמן ב-83%");
-    expect(urls.filter((u) => u.includes("/arrivals"))).toHaveLength(5);
-    expect(urls.filter((u) => u.includes("/reliability"))).toHaveLength(1);
-    expect(urls.every((u) => u.startsWith("/api/v1/"))).toBe(true);
-    expect(screen.getAllByRole("button", { expanded: true })).toHaveLength(1);
+const view = (it: Extract<Item, { kind: "options" }>, props: Partial<Parameters<typeof OptionsView>[0]> = {}) =>
+  render(<OptionsView item={it} busy={false} onOpen={vi.fn()} onSort={vi.fn()} {...props} />);
+const card = (n: number) => screen.getAllByRole("article")[n];
+
+describe("journey cards", () => {
+  it("closed cards show plates, walks and the badge in words and shape", () => {
+    view(item([TWO, ONE, THREE], ONE.id));
+    const two = within(card(0));
+    expect(two.getByText("173")).toBeTruthy();
+    expect(two.getByText("444")).toBeTruthy();
+    expect(two.getByText("2 דק'")).toBeTruthy(); // the walk between them
+    expect(two.getByText("כדאי לשים לב")).toBeTruthy();
+    expect(card(0).querySelector('[data-trust="orange"]')).toBeTruthy();
+    expect(within(card(1)).getByText("אפשר לסמוך")).toBeTruthy();
+    expect(card(1).querySelector('[data-trust="green"]')).toBeTruthy();
+    expect(within(card(2)).getByText("לא כדאי לסמוך")).toBeTruthy();
+    expect(card(2).querySelector('[data-trust="red"] path')).toBeTruthy(); // the triangle
+    expect(within(card(2)).getByText("500")).toBeTruthy();
   });
 
-  it("opening another card asks for its reliability and closes the first", async () => {
-    serve({ arrivals: arrivalsFor({}), reliability: () => ready(70, 0) });
+  it("the reason line per kind, with stop names", () => {
+    view(item([TWO, THREE]));
+    expect(screen.getByText("חיבור צפוף בבן גוריון/האלה: קו 173 מאחר לפעמים 6 דק', יש לכם 4.")).toBeTruthy();
+    expect(screen.getByText("כנראה תפספסו את ההחלפה בבן גוריון/האלה: קו 173 מאחר בדרך כלל 5 דק', יש לכם 3.")).toBeTruthy();
+  });
+
+  it("test_reason_without_delay", () => {
+    view(item([journey([L173, L444], { trust_reason: { ...REASON, delay_min: null } })]));
+    expect(screen.getByText("חיבור צפוף בבן גוריון/האלה: יש לכם 4 דק'.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/null|undefined/);
+  });
+
+  it.each<[Reason, string]>([
+    [{ ...REASON, kind: "line_reliability", line: "85", stop_name_he: "הגפן", on_time_pct: 55 }, "קו 85 בזמן ב-55% מהנסיעות בהגפן."],
+    [{ ...REASON, kind: "first_bus_gps", gps_age_min: 18 }, "האוטובוס הראשון נראה לאחרונה לפני 18 דק'."],
+    [{ ...REASON, kind: "first_bus_gps", gps_age_min: null }, "האוטובוס הראשון עוד לא נראה בדרך."],
+    [{ ...REASON, kind: "first_bus_missing" }, "האוטובוס הראשון היה אמור כבר לנסוע, אבל הוא לא נראה."],
+    [{ ...REASON, kind: "live_unavailable" }, "נתוני זמן אמת לא זמינים כרגע."],
+    [{ ...REASON, kind: "no_history", line: "444", stop_name_he: "בן גוריון/השקד" }, "אין עדיין נתונים לקו 444 בבן גוריון/השקד."],
+  ])("reason %#", (reason, text) => {
+    view(item([journey([L173, L444], { trust_reason: reason })]));
+    expect(screen.getByText(text)).toBeTruthy();
+  });
+
+  it("the fallback only for risky changes", () => {
+    const safe = journey([L173, L444], { id: "safe", connections: [change({ risk: "safe" })] });
+    view(item([TWO, safe]));
+    expect(within(card(0)).getByText("אם תפספסו: ה-444 הבא בעוד 55 דק'.")).toBeTruthy();
+    expect(within(card(1)).queryByText(/אם תפספסו/)).toBeNull();
+  });
+
+  it("the check's trust replaces the plan's", async () => {
+    checks["T173+T444"] = { legs: [], connections: [change()], trust: "green", trust_reason: null, catchable: true };
+    view(item([TWO]));
+    await waitFor(() => expect(within(card(0)).getByText("אפשר לסמוך")).toBeTruthy());
+    expect(within(card(0)).queryByText(/חיבור צפוף/)).toBeNull();
+  });
+
+  it("test_not_catchable_card", async () => {
+    const gone = { minutes: null, eta: "2026-12-09T12:35:00+02:00", delay_min: -3, gps_age_min: 1, source: "live" as const, passed: "yes" as const };
+    const reason: Reason = { ...REASON, kind: "first_bus_gps", gps_age_min: null };
+    checks["T85"] = { legs: [gone], connections: [], trust: "orange", trust_reason: reason, catchable: false };
+    view(item([ONE]));
+    await waitFor(() => expect(within(card(0)).getByText("האוטובוס כבר עבר")).toBeTruthy());
+    // Nothing that contradicts it, and no "if you miss it" for a change that isn't the problem.
+    expect(within(card(0)).queryByText("האוטובוס הראשון עוד לא נראה בדרך.")).toBeNull();
+    expect(within(card(0)).queryByText(/אם תפספסו/)).toBeNull();
+  });
+
+  it("a change broken by a late bus never shows a negative number", async () => {
+    const late = { minutes: 9, eta: "2026-12-09T12:44:00+02:00", delay_min: 9, gps_age_min: 2, source: "live" as const, passed: "no" as const };
+    const reason: Reason = { ...REASON, slack_min: -3, delay_min: 4 }; // what transit sends
+    checks["T173+T444"] = { legs: [late, late], connections: [change({ slack_min: -3, risk: "likely_miss" })], trust: "red", trust_reason: reason, catchable: false };
+    view(item([TWO], TWO.id));
+    await waitFor(() => expect(within(card(0)).getByText("ההחלפה בבן גוריון/האלה כבר לא תצליח: קו 173 מאחר.")).toBeTruthy());
+    expect(within(card(0)).getByText("אם תפספסו: ה-444 הבא בעוד 55 דק'.")).toBeTruthy();
+    expect(card(0).textContent).not.toMatch(/-3/);
+  });
+
+  it("a change broken by a late bus says so", async () => {
+    const late = { minutes: 9, eta: "2026-12-09T12:44:00+02:00", delay_min: 9, gps_age_min: 2, source: "live" as const, passed: "no" as const };
+    checks["T173+T444"] = { legs: [late, late], connections: [change({ slack_min: -5, risk: "likely_miss" })], trust: "red", trust_reason: null, catchable: false };
+    view(item([TWO]));
+    // The card's status, and the open card's line where the spare minutes would be.
+    await waitFor(() => expect(within(card(0)).getAllByText("ההחלפה כבר לא תצליח")).toHaveLength(2));
+  });
+
+  it("the open card lists each leg with its mark, minutes and on-time %", async () => {
+    const live = { minutes: 6, eta: "2026-12-09T12:35:00+02:00", delay_min: 2, gps_age_min: 3, source: "live" as const, passed: "no" as const };
+    const later = { minutes: 22, eta: "2026-12-09T12:51:00+02:00", delay_min: null, gps_age_min: null, source: "timetable" as const, passed: "no" as const };
+    checks["T173+T444"] = { legs: [live, later], connections: [change()], trust: "orange", trust_reason: REASON, catchable: true };
+    view(item([TWO]));
+    const open = within(card(0));
+    await waitFor(() => expect(open.getByText("בעוד 6 דק'")).toBeTruthy());
+    expect(open.getByText("בעוד 22 דק'")).toBeTruthy();
+    expect(card(0).querySelector('[data-confidence="green"]')).toBeTruthy(); // live
+    expect(card(0).querySelector('[data-confidence="red"]')).toBeTruthy(); // timetable
+    expect(open.getByText("קו 173 · הגפן/סמטת הרימון")).toBeTruthy();
+    expect(open.getByText("הולכים 116 מ' (2 דק') לבן גוריון/השקד")).toBeTruthy();
+    await waitFor(() => expect(open.getAllByText("בזמן ב-78% מהנסיעות")).toHaveLength(2));
+  });
+
+  it("the walking line shows when walk_line is set", () => {
+    const { unmount } = view(item([TWO]));
+    expect(screen.getByText("או ללכת ברגל: 32 דק'")).toBeTruthy();
+    unmount();
+    view(item([TWO], TWO.id, { walk_line: null }));
+    expect(screen.queryByText(/או ללכת ברגל/)).toBeNull();
+  });
+
+  it("opening another card reports its id", () => {
     const onOpen = vi.fn();
-    const { rerender } = render(<OptionsView item={item(3)} busy={false} onOpen={onOpen} onSort={vi.fn()} />);
-    await screen.findByText("בזמן ב-70%");
-    fireEvent.click(screen.getAllByRole("button", { expanded: false })[0]);
-    expect(onOpen).toHaveBeenCalledWith("t2");
-    rerender(<OptionsView item={item(3, "fastest", "t2")} busy={false} onOpen={onOpen} onSort={vi.fn()} />);
-    await waitFor(() => expect(urls.filter((u) => u.includes("/reliability"))).toHaveLength(2));
-    expect(urls.filter((u) => u.includes("/reliability"))[1]).toContain("line=1002");
-    expect(screen.getAllByRole("button", { expanded: true })).toHaveLength(1);
+    view(item([TWO, ONE]), { onOpen });
+    fireEvent.click(within(card(1)).getAllByRole("button")[0]);
+    expect(onOpen).toHaveBeenCalledWith(ONE.id);
   });
 
-  it("shows minutes and the confidence in words as well as shape", async () => {
-    serve({
-      arrivals: arrivalsFor({
-        "1001": bus("t1", "green", 4),
-        "1002": bus("t2", "orange", 9, 12),
-        "1003": bus("t3", "red", 15),
-      }),
-      reliability: () => ready(80, 0),
-    });
-    render(<OptionsView item={item(3)} busy={false} onOpen={vi.fn()} onSort={vi.fn()} />);
-    await screen.findByText("בדרך");
-    expect(screen.getByText("GPS מלפני 12 דק'")).toBeTruthy();
-    expect(screen.getByText("4")).toBeTruthy();
-    expect(screen.getByText("9")).toBeTruthy();
-    expect(screen.getAllByText("לוח זמנים").length).toBeGreaterThan(0);
-    expect(document.querySelector('[data-confidence="green"]')).toBeTruthy();
-    expect(document.querySelector('[data-confidence="orange"]')).toBeTruthy();
-    expect(document.querySelector('[data-confidence="red"]')).toBeTruthy();
-  });
-
-  it("a bus missing from the arrivals falls back to the schedule", async () => {
-    serve({ arrivals: () => arrivals([]), reliability: () => ready(80, 0) });
-    render(<OptionsView item={item(1)} busy={false} onOpen={vi.fn()} onSort={vi.fn()} />);
-    await screen.findByText("לוח זמנים");
-    expect(screen.getByText("15:04")).toBeTruthy();
-  });
-
-  it("a bus that has passed says so and shows no minutes", async () => {
-    serve({
-      arrivals: () => arrivals([], { passed: [{ trip: { id: "t1", service_date: "2026-12-09" }, seen_past: true }] }),
-      reliability: () => ready(80, 0),
-    });
-    render(<OptionsView item={item(1)} busy={false} onOpen={vi.fn()} onSort={vi.fn()} />);
-    await screen.findByText("כבר עבר את התחנה");
-    expect(screen.queryByText("דק'")).toBeNull();
-  });
-
-  it("live data unavailable is the red schedule mark", async () => {
-    serve({ arrivals: () => arrivals([bus("t1", "green", 4)], { live: "unavailable" }), reliability: () => ready(80, 0) });
-    render(<OptionsView item={item(1)} busy={false} onOpen={vi.fn()} onSort={vi.fn()} />);
-    await screen.findByText("לוח זמנים");
-    expect(screen.queryByText("בדרך")).toBeNull();
-  });
-
-  it("failed arrivals are also the schedule, never a wrong number", async () => {
-    serve({ reliability: () => ready(80, 0) });
-    render(<OptionsView item={item(1)} busy={false} onOpen={vi.fn()} onSort={vi.fn()} />);
-    await screen.findByText("לוח זמנים");
-  });
-
-  it("reliability calculating shows a placeholder, then the figures after retry_after_s", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    let n = 0;
-    serve({
-      arrivals: arrivalsFor({}),
-      reliability: () => (n++ === 0 ? { status: "calculating", retry_after_s: 5, selected: null } : ready(91, -1)),
-    });
-    render(<OptionsView item={item(1)} busy={false} onOpen={vi.fn()} onSort={vi.fn()} />);
-    await waitFor(() => expect(n).toBe(1));
-    expect(screen.queryByText("בזמן ב-91%")).toBeNull();
-    expect(screen.queryByText("אין עדיין נתוני דיוק.")).toBeNull();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(5100);
-    });
-    await screen.findByText("בזמן ב-91%");
-    expect(screen.getByText("בדרך כלל מקדים 1 דקות.")).toBeTruthy();
-  });
-
-  it("no figures says so", async () => {
-    serve({ arrivals: arrivalsFor({}), reliability: () => ready(null, null) });
-    render(<OptionsView item={item(1)} busy={false} onOpen={vi.fn()} onSort={vi.fn()} />);
-    await screen.findByText("אין עדיין נתוני דיוק.");
-  });
-
-  it("reliability unavailable says so", async () => {
-    serve({ arrivals: arrivalsFor({}), reliability: () => ({ status: "unavailable", retry_after_s: null, selected: null }) });
-    render(<OptionsView item={item(1)} busy={false} onOpen={vi.fn()} onSort={vi.fn()} />);
-    await screen.findByText("אין עדיין נתוני דיוק.");
-  });
-
-  it("shows times as written, whatever the timezone of the browser", async () => {
-    serve({ arrivals: arrivalsFor({}), reliability: () => ready(80, 0) });
-    render(<OptionsView item={item(1)} busy={false} onOpen={vi.fn()} onSort={vi.fn()} />);
-    expect(screen.getByText("15:04")).toBeTruthy();
-    expect(screen.getByText("15:30")).toBeTruthy();
-  });
-
-  it("the sort switch reports the choice and is disabled while busy", async () => {
-    serve({ arrivals: arrivalsFor({}), reliability: () => ready(80, 0) });
-    const onSort = vi.fn();
-    const { rerender } = render(<OptionsView item={item(2)} busy={false} onOpen={vi.fn()} onSort={onSort} />);
-    expect(screen.getByRole("button", { name: "הכי מהר" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "פחות הליכה" }));
-    expect(onSort).toHaveBeenCalledWith("least_walking");
-    rerender(<OptionsView item={item(2)} busy={true} onOpen={vi.fn()} onSort={onSort} />);
-    expect((screen.getByRole("button", { name: "פחות הליכה" }) as HTMLButtonElement).disabled).toBe(true);
+  it("no request goes anywhere but /api/v1/*", async () => {
+    view(item([TWO, ONE]));
+    await waitFor(() => expect(urls.length).toBeGreaterThan(0));
+    expect(urls.every((u) => u.startsWith("/api/v1/"))).toBe(true);
   });
 
   it("empty results render nothing", () => {
-    const { container } = render(<OptionsView item={item(0)} busy={false} onOpen={vi.fn()} onSort={vi.fn()} />);
+    const { container } = view(item([], "", { walk_line: null }));
     expect(container.textContent).toBe("");
-    expect(urls).toEqual([]);
-  });
-});
-
-describe("options in the chat", () => {
-  const frames = (...events: [string, object][]) =>
-    events.map(([name, body]) => `event: ${name}\ndata: ${JSON.stringify(body)}\n\n`).join("");
-  const sse = (text: string) => new Response(text, { headers: { "content-type": "text/event-stream" } });
-
-  function chatWith(...responses: Response[]) {
-    const bodies: Record<string, unknown>[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
-        if (url === "/api/v1/chat") {
-          bodies.push(JSON.parse(init!.body as string));
-          return responses.shift() ?? sse(frames(["done", {}]));
-        }
-        return new Response("nope", { status: 503 });
-      }),
-    );
-    Object.defineProperty(window, "isSecureContext", { value: false, configurable: true });
-    return bodies;
-  }
-  const say = (text: string) => {
-    const box = screen.getByRole("textbox", { name: "הודעה" });
-    fireEvent.change(box, { target: { value: text } });
-    fireEvent.submit(box.closest("form")!);
-  };
-  const options = () =>
-    sse(frames(["conversation", { conversation_id: "c1" }], ["options", data(3)], ["done", {}]));
-
-  it("the next question carries the open card as selected", async () => {
-    const bodies = chatWith(options(), sse(frames(["text", { text: "כי" }], ["done", {}])));
-    render(<Chat />);
-    say("לעזריאלי");
-    await screen.findByRole("button", { name: "הכי מהר" });
-    await waitFor(() => expect((screen.getByRole("textbox") as HTMLInputElement).disabled).toBe(false));
-    fireEvent.click(screen.getAllByRole("button", { expanded: false })[0]); // opens t2
-    say("למה זה כתום?");
-    await screen.findByText("כי");
-    expect(bodies[1]).toMatchObject({ message: "למה זה כתום?", selected: { trip_id: "t2" } });
-  });
-
-  it("the sort switch posts set_sort", async () => {
-    const bodies = chatWith(options(), sse(frames(["done", {}])));
-    render(<Chat />);
-    say("לעזריאלי");
-    fireEvent.click(await screen.findByRole("button", { name: "פחות הליכה" }));
-    await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toMatchObject({ action: { type: "set_sort", sort: "least_walking" } });
   });
 });

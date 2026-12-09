@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { GET as arrivals } from "@/app/api/v1/arrivals/route";
+import { POST as journeyChecks } from "@/app/api/v1/journey-checks/route";
 import { GET as reliability } from "@/app/api/v1/reliability/route";
 import { GET as shapes } from "@/app/api/v1/shapes/[id]/route";
 import { GET as stops } from "@/app/api/v1/stops/route";
@@ -85,4 +86,46 @@ describe("path values that could reach elsewhere are refused", () => {
       expect(fetch).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("POST /api/v1/journey-checks forwards to transit", () => {
+  const post = (body: string, type = "application/json") =>
+    journeyChecks(
+      new Request("http://web/api/v1/journey-checks", {
+        method: "POST",
+        headers: { "content-type": type },
+        body,
+      }),
+    );
+
+  it("sends the body on, as a POST", async () => {
+    const fetch = transit();
+    const body = JSON.stringify({ legs: [{ trip_id: "T1" }], open: true });
+    const response = await post(body);
+    expect(response.status).toBe(200);
+    expect(fetch.mock.calls[0][0]).toBe(`${TRANSIT}/v1/journey-checks`);
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: "POST", body });
+  });
+
+  it("refuses a body that isn't JSON, or is too large", async () => {
+    const fetch = transit();
+    expect((await post("legs", "text/plain")).status).toBe(422);
+    expect((await post(JSON.stringify({ legs: "x".repeat(5000) }))).status).toBe(422);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("passes transit's problem on", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          { type: "about:blank", title: "Not Found", status: 404, code: "NOT_FOUND" },
+          { status: 404, headers: { "content-type": "application/problem+json" } },
+        ),
+      ),
+    );
+    const response = await post(JSON.stringify({ legs: [] }));
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: "NOT_FOUND" });
+  });
 });

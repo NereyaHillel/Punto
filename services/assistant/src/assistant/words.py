@@ -2,6 +2,60 @@
 time or line can be invented: the values come from transit's answers."""
 
 SENTENCES: dict[str, dict[str, str]] = {
+    # A route with changes (transfers-chat design §1): the verdict, then the deciding fact.
+    "explain_route": {"en": "With {lines}: {verdict}.", "he": "עם {lines}: {verdict}."},
+    "trust_green": {"en": "you can count on it", "he": "אפשר לסמוך"},
+    "trust_orange": {"en": "it should work, but take care", "he": "כדאי לשים לב"},
+    "trust_red": {"en": "don't count on it", "he": "לא כדאי לסמוך"},
+    "reason_change_tight": {
+        "en": (
+            "The change at {stop} is tight: line {line} is sometimes "
+            "{delay} minutes late, and you have {slack}."
+        ),
+        "he": "חיבור צפוף ב{stop}: קו {line} מאחר לפעמים {delay} דק', יש לכם {slack}.",
+    },
+    "reason_change_tight_default": {
+        "en": "The change at {stop} is tight: you have {slack} minutes.",
+        "he": "חיבור צפוף ב{stop}: יש לכם {slack} דק'.",
+    },
+    "reason_change_miss": {
+        "en": (
+            "You will likely miss the change at {stop}: line {line} is "
+            "usually {delay} minutes late, and you have {slack}."
+        ),
+        "he": (
+            "כנראה תפספסו את ההחלפה ב{stop}: קו {line} מאחר בדרך כלל {delay} דק', יש לכם {slack}."
+        ),
+    },
+    "reason_change_broken": {
+        "en": "The change at {stop} won't work: line {line} is running late.",
+        "he": "ההחלפה ב{stop} כבר לא תצליח: קו {line} מאחר.",
+    },
+    "reason_line": {
+        "en": "Line {line} is on time {pct}% of trips at {stop}.",
+        "he": "קו {line} בזמן ב-{pct}% מהנסיעות ב{stop}.",
+    },
+    "reason_gps_old": {
+        "en": "The first bus was last seen {age} minutes ago.",
+        "he": "האוטובוס הראשון נראה לאחרונה לפני {age} דק'.",
+    },
+    "reason_gps_none": {
+        "en": "The first bus hasn't been seen on the road yet.",
+        "he": "האוטובוס הראשון עוד לא נראה בדרך.",
+    },
+    "reason_missing": {
+        "en": "The first bus should be on its way but isn't seen.",
+        "he": "האוטובוס הראשון היה אמור כבר לנסוע, אבל הוא לא נראה.",
+    },
+    "reason_live_unavailable": {
+        "en": "Live bus data is unavailable right now.",
+        "he": "נתוני זמן אמת לא זמינים כרגע.",
+    },
+    "reason_no_history": {
+        "en": "There are no figures yet for line {line} at {stop}.",
+        "he": "אין עדיין נתונים לקו {line} ב{stop}.",
+    },
+    "as_planned": {"en": "As planned:", "he": "לפי התכנון:"},
     "off_topic": {
         "en": "I can help with bus trips",
         "he": "אני יכול לעזור בנסיעות באוטובוס",
@@ -21,24 +75,32 @@ SENTENCES: dict[str, dict[str, str]] = {
         "he": 'לא מצאתי את "{place}". לאן התכוונתם?',
     },
     "options_one": {
-        "en": "I found one option: line {line}, leave at {time}.",
-        "he": "מצאתי אפשרות אחת: קו {line}, יציאה ב-{time}.",
+        "en": "I found one option: {lines}, leave at {time}.",
+        "he": "מצאתי אפשרות אחת: {lines}, יציאה ב-{time}.",
     },
     "options_many": {
-        "en": "I found {count} options. The first is line {line}, leave at {time}.",
-        "he": "מצאתי {count} אפשרויות. הראשונה: קו {line}, יציאה ב-{time}.",
+        "en": "I found {count} options. The first: {lines}, leave at {time}.",
+        "he": "מצאתי {count} אפשרויות. הראשונה: {lines}, יציאה ב-{time}.",
     },
-    "walk_faster": {
-        "en": "Walking is faster: about {minutes} minutes.",
-        "he": "מהר יותר ללכת ברגל: בערך {minutes} דקות.",
+    "walk_only": {
+        "en": "Walking is fastest: about {minutes} minutes.",
+        "he": "הכי מהיר ללכת: בערך {minutes} דקות.",
+    },
+    "by_bus_ok": {"en": "OK, by bus.", "he": "בסדר, באוטובוס."},
+    "walk_too": {
+        "en": "You can also walk: about {minutes} minutes.",
+        "he": "אפשר גם ללכת ברגל: בערך {minutes} דקות.",
     },
     "no_service": {
-        "en": "No service at that time. The next departure is line {line} on {date} at {time}.",
-        "he": "אין שירות בשעה הזו. היציאה הבאה: קו {line} ב-{date} בשעה {time}.",
+        "en": "No service at that time. The next departure: {lines} on {date} at {time}.",
+        "he": "אין שירות בשעה הזו. היציאה הבאה: {lines} ב-{date} בשעה {time}.",
     },
     "no_route": {
-        "en": 'I found no direct bus. Try another time, or say "more walking".',
-        "he": 'לא מצאתי אוטובוס ישיר. נסו שעה אחרת, או כתבו "אפשר ללכת יותר".',
+        "en": (
+            "I found no bus for this trip, even with changes. Try "
+            'another time, or say "more walking".'
+        ),
+        "he": 'לא מצאתי אוטובוס לנסיעה הזו, גם עם החלפות. נסו שעה אחרת, או כתבו "אפשר ללכת יותר".',
     },
     "cant_plan": {
         "en": "I couldn't plan that. Trips can be planned inside Israel, from now to 7 days ahead.",
@@ -103,3 +165,10 @@ SENTENCES: dict[str, dict[str, str]] = {
 
 def say(key: str, lang: str, **values) -> str:
     return SENTENCES[key][lang].format(**values)
+
+
+def lines_text(lines: list[str], lang: str) -> str:
+    """The lines of a journey in order: "קו 173 ואז קו 444" / "line 173, then line 444"."""
+    if lang == "en":
+        return ", then ".join(f"line {line}" for line in lines)
+    return " ואז ".join(f"קו {line}" for line in lines)

@@ -5,10 +5,19 @@ export type ServerEvent =
   | { event: "text"; data: { text: string } }
   | { event: "confirm_places"; data: ConfirmData }
   | { event: "options"; data: OptionsData }
+  | { event: "walk_suggestion"; data: { walk_min: number } }
   | { event: "error"; data: { code: string; text: string } }
   | { event: "done"; data: Record<string, never> };
 
-const KNOWN = new Set(["conversation", "text", "confirm_places", "options", "error", "done"]);
+const KNOWN = new Set([
+  "conversation",
+  "text",
+  "confirm_places",
+  "options",
+  "walk_suggestion",
+  "error",
+  "done",
+]);
 
 function parseFrame(frame: string): ServerEvent | null {
   let name = "";

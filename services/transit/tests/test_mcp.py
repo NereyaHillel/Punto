@@ -11,18 +11,23 @@ from mcp_helpers import answer, error, list_tools
 from test_arrivals_api import at, ride
 from test_places_api import FIXTURE, NOMINATIM
 from test_problems import assert_problem
-from test_trip_plans_api import DEST, ORIGIN
 
 from transit.answers import WalkOut
 from transit.trip_candidates import TZ
 
 MCP_HEADERS = {"Host": "127.0.0.1:8001", "Accept": "application/json, text/event-stream"}
+ORIGIN, DEST = {"lat": 32.0, "lon": 34.8}, {"lat": 32.045, "lon": 34.8}
 PLAN = {"origin": ORIGIN, "destination": DEST}
 
 
 @pytest.fixture
 def client(planner_client):
+    from datetime import date
+
+    from conftest import PLANNER_TODAY
+
     planner_client.app.state.now = lambda: datetime(*PLANNER_NOW, tzinfo=TZ)
+    planner_client.portal.call(planner_client.app.state.journeys.build_now, date(*PLANNER_TODAY))
     return planner_client
 
 
@@ -51,16 +56,17 @@ def test_find_place_errors(client, nominatim, args):
     assert error(client, "find_place", args).startswith("VALIDATION: ")
 
 
-def test_plan_trip_matches_rest(client):
+def test_plan_journey_matches_rest_on_the_planner_feed(client):
     args = {**PLAN, "time": "2026-12-07T08:00:00+02:00", "sort": "least_walking"}
-    got = answer(client, "plan_trip", args)
-    assert got == client.post("/v1/trip-plans", json=args).json()
+    got = answer(client, "plan_journey", args)
+    assert got == client.post("/v2/trip-plans", json=args).json()
     assert got["options"]
 
 
-def test_plan_trip_time_without_offset_is_local(client):
-    local = answer(client, "plan_trip", {**PLAN, "time": "2026-12-07T08:00:00"})
-    assert local == answer(client, "plan_trip", {**PLAN, "time": "2026-12-07T08:00:00+02:00"})
+def test_plan_journey_time_without_offset_is_local(client):
+    local = answer(client, "plan_journey", {**PLAN, "time": "2026-12-07T08:00:00"})
+    offset = answer(client, "plan_journey", {**PLAN, "time": "2026-12-07T08:00:00+02:00"})
+    assert local == offset
 
 
 @pytest.mark.parametrize(
@@ -75,14 +81,14 @@ def test_plan_trip_time_without_offset_is_local(client):
     ],
     ids=["outside-israel", "extra-key", "bad-time", "small-radius", "bad-sort", "unknown-arg"],
 )
-def test_plan_trip_errors(client, change):
-    assert error(client, "plan_trip", {**PLAN, **change}).startswith("VALIDATION: ")
+def test_plan_journey_errors(client, change):
+    assert error(client, "plan_journey", {**PLAN, **change}).startswith("VALIDATION: ")
 
 
 def test_database_down(make_client):
     url = "postgresql+psycopg://punto@127.0.0.1:1/punto_test"
     with make_client(url) as down:
-        text = error(down, "plan_trip", PLAN)
+        text = error(down, "next_buses", {"stop_code": 30001, "line_ref": 101})
     assert text == "UNAVAILABLE: Database unavailable"
     assert "psycopg" not in text and "127.0.0.1" not in text
 
@@ -91,7 +97,7 @@ def test_http_endpoint(client):
     request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
     ok = client.post("/mcp", json=request, headers=MCP_HEADERS)
     assert ok.status_code == 200, ok.text
-    assert "plan_trip" in {t["name"] for t in ok.json()["result"]["tools"]}
+    assert "plan_journey" in {t["name"] for t in ok.json()["result"]["tools"]}
     foreign = client.post("/mcp", json=request, headers={**MCP_HEADERS, "Host": "evil.example"})
     assert foreign.status_code == 421
 
@@ -125,7 +131,6 @@ def test_tool_list(client):
     tools = {t.name: t for t in list_tools(client)}
     assert set(tools) == {
         "find_place",
-        "plan_trip",
         "stop_reliability",
         "next_buses",
         "bus_position",
@@ -135,7 +140,7 @@ def test_tool_list(client):
     assert all(t.description and t.output_schema for t in tools.values())
     for name in ("next_buses", "stop_reliability"):
         assert "line_ref" in tools[name].description
-        assert "plan_trip" in tools[name].description
+        assert "plan_journey" in tools[name].description
 
 
 def test_next_buses_matches_rest(live):
@@ -211,9 +216,9 @@ def test_a_crash_is_not_blamed_on_the_caller(client, monkeypatch, caplog):
     async def broken(*args, **kwargs):
         WalkOut(walk_m="secret-internals", walk_min=1)  # bad data of ours, not theirs
 
-    monkeypatch.setattr("transit.mcp_server.trip_plan", broken)
-    assert error(client, "plan_trip", PLAN) == "Error executing tool plan_trip"
-    assert "Tool 'plan_trip' raised an unexpected exception" in caplog.text
+    monkeypatch.setattr("transit.mcp_server.trip_plan_v2", broken)
+    assert error(client, "plan_journey", PLAN) == "Error executing tool plan_journey"
+    assert "Tool 'plan_journey' raised an unexpected exception" in caplog.text
 
 
 def test_find_place_lang(client, nominatim):

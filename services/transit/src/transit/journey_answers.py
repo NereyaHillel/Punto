@@ -58,6 +58,8 @@ class ReasonOut(BaseModel):
     delay_min: int | None
     on_time_pct: int | None
     gps_age_min: int | None
+    stop_name_he: str | None  # the stop `stop_code` names
+    stop_name_en: str | None
 
 
 class JourneyOut(BaseModel):
@@ -98,6 +100,8 @@ def reason_out(reason: Reason | None) -> ReasonOut | None:
         delay_min=reason.delay_min,
         on_time_pct=reason.on_time_pct,
         gps_age_min=reason.gps_age_min,
+        stop_name_he=reason.stop_name_he,
+        stop_name_en=reason.stop_name_en,
     )
 
 

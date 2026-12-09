@@ -88,6 +88,7 @@ def test_check_two_legs_live_first(check):
     assert (c["risk"], c["basis"]) == ("unknown", "default")
     # No figures yet: orange, never lowered by the second bus having no GPS.
     assert body["trust"] == "orange" and body["trust_reason"]["kind"] == "no_history"
+    assert body["trust_reason"]["stop_name_he"] == "תחנה X1"
     assert body["catchable"] is True
 
 
