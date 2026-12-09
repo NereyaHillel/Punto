@@ -12,6 +12,7 @@ from sqlalchemy.exc import OperationalError
 from transit import api, health
 from transit.answers import get_now
 from transit.db import make_engine
+from transit.journeys.store import JourneyStore
 from transit.mcp_server import build_mcp
 from transit.nominatim import NominatimClient
 from transit.problems import install_problem_handlers, install_problem_schema, problem_response
@@ -32,10 +33,14 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.reliability = ReliabilityService(
         app.state.engine, app.state.stride, app.state.settings
     )
+    app.state.journeys = JourneyStore(app.state.engine, app.state.settings)
+    if app.state.settings.journey_store_autostart:
+        await app.state.journeys.start()
     async with app.state.mcp.session_manager.run():
         try:
             yield
         finally:
+            await app.state.journeys.aclose()
             await app.state.reliability.aclose()  # before what its jobs use
             await app.state.stride.aclose()
             await app.state.nominatim.aclose()
@@ -57,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(OperationalError, _on_db_down)
     app.include_router(health.router)
     app.include_router(api.router)
+    app.include_router(api.router_v2)
     app.state.now = get_now
     app.state.mcp = build_mcp(app)
     # The MCP app's one route, added as is (not mounted) so other paths keep our 404.

@@ -30,6 +30,13 @@ from transit.answers import (
     trip_plan,
 )
 from transit.db import get_engine
+from transit.journey_answers import (
+    JourneyCheckIn,
+    JourneyCheckOut,
+    TripPlanV2Out,
+    journey_check,
+    trip_plan_v2,
+)
 from transit.nominatim import Lang
 from transit.problems import NOT_FOUND_RESPONSE, PROBLEM_RESPONSES, Problem
 from transit.route_line import Source
@@ -37,6 +44,8 @@ from transit.stop_search import parse_bbox, parse_near, search_stops, stops_in_b
 from transit.tracking import trip_line
 
 router = APIRouter(prefix="/v1", responses=PROBLEM_RESPONSES)
+# A breaking change gets a new version (CLAUDE.md): trip plans with changes are /v2.
+router_v2 = APIRouter(prefix="/v2", responses=PROBLEM_RESPONSES)
 
 SEARCH_LIMIT = (1, 50, 10)  # min, max, default
 BBOX_LIMIT = (1, 500, 200)
@@ -212,4 +221,43 @@ async def get_shape(
         trip=ShapeTripOut(id=trip_id),
         source=line.source,
         points=[(round(lat, 6), round(lon, 6)) for lat, lon in line.points],
+    )
+
+
+# --- POST /v2/trip-plans (transfers) ---------------------------------------------------
+
+
+@router_v2.post("/trip-plans", response_model=TripPlanV2Out)
+async def create_trip_plan_v2(
+    body: TripPlanIn,
+    request: Request,
+    engine: Annotated[AsyncEngine, Depends(get_engine)],
+    now: Annotated[datetime, Depends(get_now)],
+) -> TripPlanV2Out:
+    """Up to 5 options with 1 to 3 buses and walks between stops, each with how much to
+    trust the whole route (`trust`, `trust_reason`) and each change's risk. Walking all the
+    way is in `walk_direct`; `walk_suggested` when it is short. No options come with
+    `empty_reason` (and `next_departure` for `no_service`)."""
+    state = request.app.state
+    return await trip_plan_v2(
+        state.journeys, engine, state.settings, body=body, now=now, stride=state.stride
+    )
+
+
+# --- POST /v1/journey-checks (transfers) -----------------------------------------------------
+
+
+@router.post("/journey-checks", response_model=JourneyCheckOut, responses=NOT_FOUND_RESPONSE)
+async def create_journey_check(
+    body: JourneyCheckIn,
+    request: Request,
+    engine: Annotated[AsyncEngine, Depends(get_engine)],
+    now: Annotated[datetime, Depends(get_now)],
+) -> JourneyCheckOut:
+    """A shown route now: each bus's minutes and how they are known, each change's slack
+    with expected times and its risk, and how much to trust the whole route. Call it for a
+    card on screen every 30 s; with `open` it also queues the figures the changes miss."""
+    state = request.app.state
+    return await journey_check(
+        state.journeys, engine, state.stride, state.reliability, state.settings, body=body, now=now
     )

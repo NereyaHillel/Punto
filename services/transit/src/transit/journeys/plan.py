@@ -1,0 +1,398 @@
+"""A trip plan with changes (transfers design §3-§6): search the timetable in memory,
+pick the options, check the first bus against live data, and say how much to trust each
+route from the figures already computed."""
+
+import asyncio
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
+from typing import Literal
+
+import numpy as np
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from transit.journeys.choose import (
+    Journey,
+    Leg,
+    LegCall,
+    choose,
+    is_catchable,
+    to_journey,
+    with_times,
+)
+from transit.journeys.raptor import Access, search
+from transit.journeys.store import JourneyStore, Snapshot
+from transit.journeys.timetable import walk_seconds
+from transit.journeys.trust import (
+    Basis,
+    ChangeFacts,
+    FirstBus,
+    LineFacts,
+    Reason,
+    Risk,
+    Trust,
+    connection_risk,
+    route_trust,
+)
+from transit.planner import PlanRequest, Walk, distance_m, walk
+from transit.planner_live import lookback_start, with_live
+from transit.problems import Problem
+from transit.reliability import Figure, day_type_of, select, stored
+from transit.settings import Settings
+from transit.stride import StrideClient
+from transit.trip_candidates import TZ, Candidate, Point, WalkRule, instant, midnight
+
+type JourneyEmpty = Literal[
+    "no_stops_near_origin", "no_stops_near_destination", "no_service", "no_route"
+]
+
+
+@dataclass(frozen=True)
+class PlannedOption:
+    journey: Journey
+    risks: tuple[tuple[Risk, Basis], ...]  # one per connection
+    trust: Trust
+    reason: Reason | None
+
+
+@dataclass(frozen=True)
+class JourneyPlan:
+    options: list[PlannedOption]
+    walk_direct: Walk
+    walk_suggested: bool
+    empty_reason: JourneyEmpty | None
+    next_departure: PlannedOption | None
+
+
+# --- figures already computed ----------------------------------------------------------------
+
+
+async def usable_figure(
+    conn: AsyncConnection,
+    line_ref: int,
+    code: int,
+    at: datetime,
+    *,
+    settings: Settings,
+    now: datetime,
+) -> Figure | None:
+    """The stored figure for the line at the stop, for the day type and hour of `at`;
+    None when there is none, it is too old, or it has too few buses."""
+    run, cells = await stored(conn, line_ref, code)
+    if run is None or now - run.computed_at > timedelta(
+        days=settings.reliability_colour_max_age_days
+    ):
+        return None
+    local = at.astimezone(TZ)
+    figure = select(
+        cells, day_type_of(local.date()), local.hour, min_buses=settings.reliability_min_buses
+    )
+    return figure if figure.scope is not None else None
+
+
+async def judge(
+    conn: AsyncConnection,
+    journey: Journey,
+    *,
+    settings: Settings,
+    now: datetime,
+    live_available: bool,
+    checked: bool = True,
+    broken: tuple[bool, ...] | None = None,
+) -> PlannedOption:
+    """Risk of each change and the route's colour, from what is known now."""
+    first = journey.legs[0]
+    lines = []
+    for leg in journey.legs:
+        fig = await usable_figure(
+            conn,
+            leg.line.line_ref,
+            leg.board.stop.code,
+            leg.board.scheduled_time,
+            settings=settings,
+            now=now,
+        )
+        lines.append(
+            LineFacts(leg.line.short_name, leg.board.stop.code, fig.on_time_pct if fig else None)
+        )
+    changes = []
+    for i, c in enumerate(journey.connections):
+        incoming = journey.legs[i]
+        fig = await usable_figure(
+            conn,
+            incoming.line.line_ref,
+            incoming.alight.stop.code,
+            incoming.alight.scheduled_time,
+            settings=settings,
+            now=now,
+        )
+        changes.append(
+            ChangeFacts(
+                c.slack_min,
+                incoming.line.short_name,
+                incoming.alight.stop.code,
+                fig,
+                live_broken=bool(broken and broken[i]),
+            )
+        )
+    first_bus = FirstBus(
+        gps_age_min=first.live.gps_age_min if first.live else None,
+        started_min_ago=(now - first.trip_start).total_seconds() / 60,
+        live_available=live_available,
+        checked=checked,
+    )
+    trust, reason = route_trust(first_bus, lines, changes, settings)
+    risks = tuple(connection_risk(c, settings) for c in changes)
+    return PlannedOption(journey, risks, trust, reason)
+
+
+# --- live first bus ----------------------------------------------------------------------------
+
+
+class _Recorder:
+    """Stride as with_live sees it, remembering which lines it asked and which answered."""
+
+    def __init__(self, stride: StrideClient):
+        self._stride = stride
+        self.asked: set[int] = set()
+        self.answered: set[int] = set()
+
+    async def live_positions_within(self, line_refs, seconds):
+        lines = list(line_refs)
+        self.asked |= set(lines)
+        got = await self._stride.live_positions_within(lines, seconds)
+        self.answered |= set(got)
+        return got
+
+
+def _candidate(leg: Leg) -> Candidate:
+    base = midnight(leg.service_date)
+    return Candidate(
+        trip_id=leg.trip_id,
+        service_date=leg.service_date,
+        line_ref=leg.line.line_ref,
+        agency_id=leg.line.agency_id,
+        short_name=leg.line.short_name,
+        headsign=leg.headsign,
+        board=leg.board.stop,
+        board_s=int((leg.board.time - base).total_seconds()),
+        alight=leg.alight.stop,
+        alight_s=int((leg.alight.time - base).total_seconds()),
+    )
+
+
+def _shift(leg: Leg, c: Candidate) -> Leg:
+    return replace(
+        leg,
+        board=LegCall(leg.board.stop, instant(c.service_date, c.board_s), leg.board.scheduled_time),
+        alight=LegCall(
+            leg.alight.stop, instant(c.service_date, c.alight_s), leg.alight.scheduled_time
+        ),
+        live=c.live,
+    )
+
+
+async def _live_first_bus(
+    engine,
+    stride,
+    journeys: list[Journey],
+    chosen: list[Journey],
+    missed: list[Journey],
+    *,
+    settings,
+    now,
+) -> tuple[list[Journey], _Recorder]:
+    recorder = _Recorder(stride)
+    firsts = {(x.legs[0].trip_id, x.legs[0].service_date): _candidate(x.legs[0]) for x in journeys}
+    adjusted, gone = await with_live(
+        engine,
+        recorder,
+        list(firsts.values()),
+        chosen=[firsts[(x.legs[0].trip_id, x.legs[0].service_date)] for x in chosen],
+        missed=[firsts[(x.legs[0].trip_id, x.legs[0].service_date)] for x in missed],
+        settings=settings,
+        now=now,
+    )
+    by_key = {(c.trip_id, c.service_date): c for c in adjusted}
+    kept = []
+    for x in journeys:
+        key = (x.legs[0].trip_id, x.legs[0].service_date)
+        if key in gone:
+            continue  # its first bus has left
+        c = by_key.get(key)
+        if c is not None and c.live is not None:
+            x = with_times(x, (_shift(x.legs[0], c), *x.legs[1:]))
+            if x.connections and x.connections[0].slack_min < settings.transfer_min_slack_minutes:
+                continue  # the late first bus breaks the change
+        kept.append(x)
+    return kept, recorder
+
+
+# --- the plan ----------------------------------------------------------------------------------
+
+
+def _days(snapshot: Snapshot, day: date) -> list[tuple[date, int]]:
+    return [
+        (day + timedelta(days=k), k * 86400)
+        for k in (-1, 0, 1)
+        if day + timedelta(days=k) in snapshot.runs
+    ]
+
+
+def _search(snapshot, day, access, egress, t0, t1, time_type, settings, max_runs=None):
+    days = _days(snapshot, day)
+    if not days:
+        return []
+    kwargs = {} if max_runs is None else {"max_runs": max_runs}
+    return search(
+        snapshot.network,
+        snapshot.trips,
+        days,
+        access=access,
+        egress=egress,
+        t0_s=t0,
+        t1_s=t1,
+        time_type=time_type,
+        max_buses=settings.journey_max_buses,
+        min_slack_s=settings.transfer_min_slack_minutes * 60,
+        runs=np.vstack([snapshot.runs[d] for d, _ in days]),
+        **kwargs,
+    )
+
+
+def _seconds(moment: datetime, day: date) -> int:
+    return int((moment - midnight(day)).total_seconds())
+
+
+async def plan_journeys(
+    store: JourneyStore,
+    engine: AsyncEngine,
+    req: PlanRequest,
+    *,
+    settings: Settings,
+    now: datetime,
+    stride: StrideClient | None,
+) -> JourneyPlan:
+    snapshot = store.snapshot()
+    rule = WalkRule(settings.walk_detour_factor, settings.walk_speed_kmh)
+    walk_direct = walk(distance_m(req.origin, req.destination), rule)
+    walk_suggested = walk_direct.walk_min <= settings.walk_only_max_minutes
+
+    def empty(reason: JourneyEmpty, nxt: PlannedOption | None = None) -> JourneyPlan:
+        return JourneyPlan([], walk_direct, walk_suggested, reason, nxt)
+
+    window = timedelta(minutes=settings.plan_window_minutes)
+    start, end = (
+        (req.time, req.time + window)
+        if req.time_type == "depart_at"
+        else (req.time - window, req.time)
+    )
+    if stride and req.time_type == "depart_at":
+        start = lookback_start(start, settings, now)
+    day = start.astimezone(TZ).date()
+    if snapshot is None or day not in snapshot.runs:
+        raise Problem("UNAVAILABLE", 503, "journey planner is loading the timetable")
+    network = snapshot.network
+    radius = req.walk_radius_m
+
+    def ends(point: Point) -> list[Access]:
+        return [
+            Access(i, walk_seconds(m, settings))
+            for i, m in network.near(point.lat, point.lon, radius)
+        ]
+
+    access, egress = ends(req.origin), ends(req.destination)
+    if not access:
+        return empty("no_stops_near_origin")
+    if not egress:
+        return empty("no_stops_near_destination")
+
+    def journeys_of(found, on: date) -> list[Journey]:
+        return [
+            to_journey(
+                f,
+                network,
+                snapshot.trips,
+                request_date=on,
+                origin=req.origin,
+                destination=req.destination,
+                settings=settings,
+                walk_direct=walk_direct,
+                runs=snapshot.runs,
+            )
+            for f in found
+        ]
+
+    found = await asyncio.to_thread(
+        _search,
+        snapshot,
+        day,
+        access,
+        egress,
+        _seconds(start, day),
+        _seconds(end, day),
+        req.time_type,
+        settings,
+    )
+    journeys = journeys_of(found, day)
+
+    def pick(xs: list[Journey]) -> list[Journey]:
+        return choose(
+            xs, time=req.time, time_type=req.time_type, sort=req.sort, settings=settings, now=now
+        )
+
+    chosen = pick(journeys)
+    live_lines: set[int] | None = None
+    recorder = None
+    if stride and journeys:
+        missed = [x for x in journeys if not is_catchable(x, req.time, req.time_type, now)]
+        journeys, recorder = await _live_first_bus(
+            engine, stride, journeys, chosen, missed, settings=settings, now=now
+        )
+        live_lines = recorder.answered
+        chosen = pick(journeys)
+
+    def available(x: Journey) -> bool:
+        line = x.legs[0].line.line_ref
+        if stride is None:
+            return False
+        if recorder is None or line not in recorder.asked:
+            return True  # not asked (not about now): nothing says live data is down
+        return line in (live_lines or set())
+
+    def checked(x: Journey) -> bool:
+        return recorder is not None and x.legs[0].line.line_ref in recorder.asked
+
+    if chosen:
+        async with engine.connect() as conn:
+            options = [
+                await judge(
+                    conn,
+                    x,
+                    settings=settings,
+                    now=now,
+                    live_available=available(x),
+                    checked=checked(x),
+                )
+                for x in chosen
+            ]
+        return JourneyPlan(options, walk_direct, walk_suggested, None, None)
+
+    # Nothing in the window: the first journey after it, a service date at a time.
+    after = max(end if req.time_type == "depart_at" else start, now)
+    for k in range(settings.plan_horizon_days + 1):
+        on = after.astimezone(TZ).date() + timedelta(days=k)
+        if on not in snapshot.runs:
+            break
+        t0 = _seconds(after, on) if k == 0 else 0
+        found = await asyncio.to_thread(
+            _search, snapshot, on, access, egress, max(t0, 0), 30 * 3600, "depart_at", settings, 1
+        )
+        later = [x for x in journeys_of(found, on) if x.leave_at >= after]
+        if later:
+            first = min(later, key=lambda x: (x.arrive_at, len(x.legs)))
+            async with engine.connect() as conn:
+                nxt = await judge(
+                    conn, first, settings=settings, now=now, live_available=True, checked=False
+                )
+            return empty("no_service", nxt)
+    return empty("no_route")

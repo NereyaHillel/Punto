@@ -1,0 +1,258 @@
+"""POST /v1/journey-checks (transfers design §5) on the journeys fixture. Each leg's live
+state comes from live.arrivals, which has its own tests; here it is replaced by a fake so
+these tests are about putting the legs together."""
+
+from datetime import date, datetime, timedelta
+
+import pytest
+from test_problems import assert_problem
+
+from transit.journeys import check as check_module
+from transit.live import Arrivals, Bus, PassedBus
+from transit.trip_candidates import TZ
+
+MON = date(2026, 12, 7)
+NOW = datetime(2026, 12, 7, 7, 30, tzinfo=TZ)
+LEGS = [
+    {
+        "trip_id": "T21a",
+        "service_date": "2026-12-07",
+        "line_ref": 1021,
+        "board_code": 40001,
+        "alight_code": 40010,
+    },
+    {
+        "trip_id": "T22a",
+        "service_date": "2026-12-07",
+        "line_ref": 1022,
+        "board_code": 40010,
+        "alight_code": 40002,
+    },
+]
+
+
+def at(hhmm: str) -> datetime:
+    h, m = hhmm.split(":")
+    return datetime(2026, 12, 7, int(h), int(m), tzinfo=TZ)
+
+
+def bus(trip: str, scheduled: str, delay: int | None, age: int | None) -> Bus:
+    eta = at(scheduled) + timedelta(minutes=delay or 0)
+    return Bus(
+        trip,
+        MON,
+        at(scheduled),
+        eta,
+        int((eta - NOW).total_seconds() // 60),
+        delay,
+        age,
+        None,
+        "red",
+    )
+
+
+def fake_arrivals(by_line: dict[int, tuple[list[Bus], list[PassedBus]]], live="ok", calls=None):
+    async def fake(engine, stride, *, code, line_ref, now, settings):
+        if calls is not None:
+            calls.append((code, line_ref))
+        buses, passed = by_line.get(line_ref, ([], []))
+        return Arrivals(code, "", None, line_ref, "", None, live, buses, passed)
+
+    return fake
+
+
+@pytest.fixture
+def check(journeys_client, monkeypatch):
+    def run(by_line, *, live="ok", legs=LEGS, open_card=False, calls=None):
+        monkeypatch.setattr(check_module, "arrivals", fake_arrivals(by_line, live, calls))
+        return journeys_client.post("/v1/journey-checks", json={"legs": legs, "open": open_card})
+
+    return run
+
+
+def test_check_two_legs_live_first(check):
+    r = check(
+        {
+            1021: ([bus("T21a", "08:00", 0, 3)], []),
+            1022: ([bus("T22a", "08:20", None, None), bus("T22b", "08:32", None, None)], []),
+        }
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    first, second = body["legs"]
+    assert (first["source"], first["delay_min"], first["passed"]) == ("live", 0, "no")
+    assert first["minutes"] == 30 and first["eta"].startswith("2026-12-07T08:00")
+    assert (second["source"], second["minutes"]) == ("timetable", 50)
+    c = body["connections"][0]
+    assert (c["slack_min"], c["walk_m"], c["fallback_min"]) == (5, 0, 12)
+    assert (c["risk"], c["basis"]) == ("unknown", "default")
+    # No figures yet: orange, never lowered by the second bus having no GPS.
+    assert body["trust"] == "orange" and body["trust_reason"]["kind"] == "no_history"
+    assert body["catchable"] is True
+
+
+def test_live_delay_breaks_change(check):
+    r = check(
+        {
+            1021: ([bus("T21a", "08:00", 9, 2)], []),
+            1022: ([bus("T22a", "08:20", None, None), bus("T22b", "08:32", None, None)], []),
+        }
+    )
+    body = r.json()
+    c = body["connections"][0]
+    assert c["slack_min"] == 5 - 9 and c["risk"] == "likely_miss" and c["fallback_min"] == 12
+    assert body["trust"] == "red" and body["trust_reason"]["kind"] == "change_risk"
+    assert body["catchable"] is False
+
+
+def test_passed_first_bus(check):
+    gone = PassedBus("T21a", MON, at("08:00"), at("08:00"), 0, True)
+    body = check({1021: ([], [gone])}).json()
+    assert body["legs"][0]["passed"] == "yes" and body["catchable"] is False
+
+
+def test_maybe_passed(check):
+    maybe = PassedBus("T21a", MON, at("08:00"), at("08:00"), 0, False)
+    body = check({1021: ([], [maybe])}).json()
+    assert body["legs"][0]["passed"] == "maybe"
+
+
+def test_live_unavailable(check):
+    body = check({}, live="unavailable").json()
+    assert all(leg["source"] == "timetable" for leg in body["legs"])
+    assert body["trust"] == "orange" and body["trust_reason"]["kind"] in (
+        "live_unavailable",
+        "no_history",
+    )
+    assert body["trust"] != "red"
+
+
+def test_open_queues_reliability(check, journeys_client):
+    asked = []
+
+    class Reliability:
+        async def get(self, line_ref, code):
+            asked.append((line_ref, code))
+
+        async def aclose(self):
+            pass
+
+    journeys_client.app.state.reliability = Reliability()
+    check({}, open_card=True)
+    assert asked == [(1021, 40010)]  # the incoming line at the change stop
+    asked.clear()
+    check({}, open_card=False)
+    assert asked == []
+
+
+def test_each_leg_asks_its_boarding_stop(check):
+    calls = []
+    check({}, calls=calls)
+    assert sorted(calls) == [(40001, 1021), (40010, 1022)]
+
+
+def test_one_leg(check):
+    body = check(
+        {1010: ([bus("T10a", "08:10", 1, 4)], [])},
+        legs=[
+            {
+                "trip_id": "T10a",
+                "service_date": "2026-12-07",
+                "line_ref": 1010,
+                "board_code": 40001,
+                "alight_code": 40002,
+            }
+        ],
+    ).json()
+    assert body["connections"] == [] and body["legs"][0]["delay_min"] == 1
+
+
+def test_unknown_trip_404(check):
+    legs = [{**LEGS[0], "trip_id": "nope"}]
+    assert_problem(check({}, legs=legs), 404, "NOT_FOUND")
+
+
+def test_bad_stop_422(check):
+    assert_problem(check({}, legs=[{**LEGS[0], "alight_code": 40002}]), 422, "VALIDATION")
+    backwards = [{**LEGS[0], "board_code": 40010, "alight_code": 40001}]
+    assert_problem(check({}, legs=backwards), 422, "VALIDATION")
+
+
+def test_four_legs_422(check):
+    assert_problem(check({}, legs=LEGS * 2), 422, "VALIDATION")
+    assert_problem(check({}, legs=[]), 422, "VALIDATION")
+
+
+def test_a_trip_arrivals_did_not_list_is_not_missing(check, journeys_client):
+    # 08:40: T21a started 40 min ago, and arrivals (3 buses) simply didn't list it.
+    later = datetime(2026, 12, 7, 8, 40, tzinfo=TZ)
+    journeys_client.app.state.now = lambda: later
+    from transit.api import get_now
+
+    journeys_client.app.dependency_overrides[get_now] = lambda: later
+    body = check({1021: ([bus("T99", "08:45", None, None)], [])}).json()
+    assert body["trust"] != "red"
+
+
+def test_fallback_comes_from_the_timetable(check):
+    # arrivals for 22 lists only the planned bus: the next one (08:32) comes from the timetable.
+    body = check({1022: ([bus("T22a", "08:20", None, None)], [])}).json()
+    assert body["connections"][0]["fallback_min"] == 12
+
+
+def test_loop_line_boards_at_the_stop_index_given(check):
+    legs = [
+        {
+            "trip_id": "T81a",
+            "service_date": "2026-12-07",
+            "line_ref": 1081,
+            "board_code": 40001,
+            "alight_code": 40002,
+            "board_index": 2,
+            "alight_index": 3,
+        }
+    ]
+    body = check({}, legs=legs).json()
+    assert body["legs"][0]["eta"].startswith("2026-12-07T08:22")  # the second visit, not 08:12
+    wrong = [{**legs[0], "board_index": 1}]  # index 1 is L1, not 40001
+    assert_problem(check({}, legs=wrong), 422, "VALIDATION")
+
+
+def test_reliability_failing_does_not_fail_the_check(check, journeys_client):
+    class Broken:
+        async def get(self, line_ref, code):
+            raise RuntimeError("queue full")
+
+        async def aclose(self):
+            pass
+
+    journeys_client.app.state.reliability = Broken()
+    assert check({}, open_card=True).status_code == 200
+
+
+def test_no_fallback_without_the_timetable_in_memory():
+    from transit.journeys.check import LegRef, _fallback
+    from transit.settings import Settings
+
+    class Empty:
+        def snapshot(self):
+            return None
+
+    ref = LegRef("T22a", MON, 1022, 40010, 40002)
+    assert _fallback(Empty(), ref, ([], 0, 1), Settings(_env_file=None)) is None
+    assert _fallback(None, ref, ([], 0, 1), Settings(_env_file=None)) is None
+
+
+def test_no_fallback_for_an_unknown_line(journeys_client):
+    from transit.journeys.check import LegRef, _fallback
+    from transit.settings import Settings
+
+    ref = LegRef("T22a", MON, 999999, 40010, 40002)
+    store = journeys_client.app.state.journeys
+    assert _fallback(store, ref, ([], 0, 1), Settings(_env_file=None)) is None
+
+
+def test_reason_out_of_a_green_route():
+    from transit.journey_answers import reason_out
+
+    assert reason_out(None) is None

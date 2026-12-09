@@ -89,6 +89,19 @@ class Settings(BaseSettings):
     plan_late_lookback_minutes: float = 30
     plan_live_late_lines: int = 3  # lines asked beyond the chosen ones, to find late buses
     plan_past_minutes: float = 60  # "the 8:00 bus" asked at 8:05 still works
+    # Trips with changes (transfers design: docs/superpowers/specs/2026-12-09-transfers-design.md)
+    journey_max_buses: int = 3
+    transfer_walk_max_m: float = 400  # straight line between two stops
+    transfer_min_slack_minutes: float = 3  # never offer a change with less
+    transfer_prefer_slack_minutes: float = 5  # arriving this much later for a safer change is fine
+    transfer_tight_minutes: float = 5  # no history: a change with less slack is shown as tight
+    direct_keep_minutes: float = 15  # a direct bus this close to the fastest stays in the top 5
+    walk_only_max_minutes: float = 10  # walking alone is suggested up to this
+    journey_memory_budget_mb: float = 600
+    journey_reload_check_minutes: float = 10
+    journey_build_timeout_s: float = 300  # the query that reads every trip (42 s locally)
+    journey_fallback_ahead_minutes: float = 180
+    journey_store_autostart: bool = True  # build and keep the timetable in memory at start
 
     @field_validator("database_url")
     @classmethod
