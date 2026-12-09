@@ -216,3 +216,43 @@ def test_loop_line_boards_at_the_stop_index_given(check):
     assert body["legs"][0]["eta"].startswith("2026-12-07T08:22")  # the second visit, not 08:12
     wrong = [{**legs[0], "board_index": 1}]  # index 1 is L1, not 40001
     assert_problem(check({}, legs=wrong), 422, "VALIDATION")
+
+
+def test_reliability_failing_does_not_fail_the_check(check, journeys_client):
+    class Broken:
+        async def get(self, line_ref, code):
+            raise RuntimeError("queue full")
+
+        async def aclose(self):
+            pass
+
+    journeys_client.app.state.reliability = Broken()
+    assert check({}, open_card=True).status_code == 200
+
+
+def test_no_fallback_without_the_timetable_in_memory():
+    from transit.journeys.check import LegRef, _fallback
+    from transit.settings import Settings
+
+    class Empty:
+        def snapshot(self):
+            return None
+
+    ref = LegRef("T22a", MON, 1022, 40010, 40002)
+    assert _fallback(Empty(), ref, ([], 0, 1), Settings(_env_file=None)) is None
+    assert _fallback(None, ref, ([], 0, 1), Settings(_env_file=None)) is None
+
+
+def test_no_fallback_for_an_unknown_line(journeys_client):
+    from transit.journeys.check import LegRef, _fallback
+    from transit.settings import Settings
+
+    ref = LegRef("T22a", MON, 999999, 40010, 40002)
+    store = journeys_client.app.state.journeys
+    assert _fallback(store, ref, ([], 0, 1), Settings(_env_file=None)) is None
+
+
+def test_reason_out_of_a_green_route():
+    from transit.journey_answers import reason_out
+
+    assert reason_out(None) is None

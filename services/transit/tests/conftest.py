@@ -1,4 +1,8 @@
 import os
+
+# The search's inner loop is compiled with numba; coverage can't see compiled code, so
+# tests run it as plain Python. test_journey_kernel.py runs the compiled one once too.
+os.environ.setdefault("NUMBA_DISABLE_JIT", "1")
 from collections.abc import Callable
 
 import pytest

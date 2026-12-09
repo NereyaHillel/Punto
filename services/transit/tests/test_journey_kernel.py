@@ -118,3 +118,106 @@ def test_a_ride_to_the_destination_after_an_earlier_round_walk():
     )
     found = run(network, trips, 0, 2, H8 - 900)
     assert ("L0", "L1") in {tuple(r.line.short_name for r in f.rides) for f in found}
+
+
+def test_no_ends_no_search():
+    network, trips = tiny(2, [([0, 1], [[H8, H8 + 60]])], {})
+    assert (
+        search(
+            network,
+            trips,
+            [(DAY, 0)],
+            access=[],
+            egress=[Access(1, 0)],
+            t0_s=H8,
+            t1_s=H8 + 60,
+            time_type="depart_at",
+            max_buses=1,
+            min_slack_s=0,
+        )
+        == []
+    )
+
+
+def test_the_window_ends_after_the_last_bus_found():
+    # One bus at 08:00 in a 07:00-08:00 window: after it, the next search would start
+    # after the window, so the search stops.
+    network, trips = tiny(2, [([0, 1], [[H8, H8 + 600]])], {})
+    found = search(
+        network,
+        trips,
+        [(DAY, 0)],
+        access=[Access(0, 0)],
+        egress=[Access(1, 0)],
+        t0_s=H8 - 3600,
+        t1_s=H8,
+        time_type="depart_at",
+        max_buses=1,
+        min_slack_s=0,
+    )
+    assert [f.leave_s for f in found] == [H8]
+
+
+def test_arrive_by_gets_off_at_the_first_stop_that_will_do():
+    # Both 1 and 2 are near the destination; the bus reaches 1 first. Searching backwards,
+    # the same bus is "boarded" at 2, then again at 1: the rider gets off at 1.
+    network, trips = tiny(3, [([0, 1, 2], [[H8, H8 + 600, H8 + 1200]])], {})
+    found = search(
+        network,
+        trips,
+        [(DAY, 0)],
+        access=[Access(0, 0)],
+        egress=[Access(1, 0), Access(2, 0)],
+        t0_s=H8,
+        t1_s=H8 + 1800,
+        time_type="arrive_by",
+        max_buses=1,
+        min_slack_s=0,
+    )
+    assert found and found[0].rides[0].alight_stop == 1
+
+
+def test_the_compiled_search_gives_the_same_answers():
+    """Tests run the search as plain Python (conftest: coverage); here it runs compiled,
+    in another process, on the same tiny timetable."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = (
+        "from test_journey_kernel import tiny, run, H8\n"
+        "network, trips = tiny(5, [([0, 1], [[H8, H8 + 600]]), ([0, 2], [[H8, H8 + 900]]),"
+        " ([3, 4], [[H8 + 1800, H8 + 2400]])], {(1, 2): 120, (2, 3): 120})\n"
+        "found = run(network, trips, 0, 4, H8 - 60)\n"
+        "print(sorted((f.leave_s, f.arrive_s, f.walks) for f in found))\n"
+    )
+    env = {**os.environ, "NUMBA_DISABLE_JIT": "0"}
+    here = Path(__file__).parent
+    out = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=here,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert out.returncode == 0, out.stderr
+    network, trips = tiny(
+        5,
+        [
+            ([0, 1], [[H8, H8 + 600]]),
+            ([0, 2], [[H8, H8 + 900]]),
+            ([3, 4], [[H8 + 1800, H8 + 2400]]),
+        ],
+        {(1, 2): 120, (2, 3): 120},
+    )
+    expected = sorted((f.leave_s, f.arrive_s, f.walks) for f in run(network, trips, 0, 4, H8 - 60))
+    assert out.stdout.strip() == str(expected)
+
+
+def test_no_stops_no_walks():
+    from transit.journeys.timetable import _footpaths
+    from transit.settings import Settings
+
+    assert _footpaths(np.array([]), np.array([]), Settings(_env_file=None)) == []

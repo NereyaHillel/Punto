@@ -119,9 +119,7 @@ class JourneyStore:
             while True:
                 try:
                     await self.refresh(today())
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:  # logged and retried
+                except Exception as exc:  # logged and retried (cancelling is not an Exception)
                     log.warning("journey timetable refresh failed: %s", type(exc).__name__)
                 await asyncio.sleep(self._settings.journey_reload_check_minutes * 60)
 

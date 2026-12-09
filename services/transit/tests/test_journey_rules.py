@@ -211,3 +211,21 @@ async def test_fallback_minutes(journeys_engine, journeys_settings):
     assert x.connections[0].fallback_min == 12  # the next 22 leaves X1 at 08:32
     y = next(x for x in journeys if names([x]) == [("31", "32")])
     assert y.connections[0].fallback_min is None  # no later 32
+
+
+def test_buffer_rule_for_arrive_by():
+    tight = j(("21", "22"), "08:00", "08:20", slack=(3,))
+    safe = j(("21", "22"), "07:57", "08:15", slack=(9,))  # leaves 3 min earlier: within 5
+    got = pick([tight, safe], time_type="arrive_by", time="08:30", now="07:00")
+    assert got == [safe]
+
+
+@pytest.mark.anyio
+async def test_no_next_bus_from_the_last_stop(journeys_engine, journeys_settings):
+    from transit.journeys.choose import next_bus_after
+
+    network = await build_network(journeys_engine, journeys_settings)
+    trips = await build_trips(journeys_engine, network)
+    d1 = network.index_of_code(40002)
+    # Line 22 ends at D1: nobody boards it there.
+    assert next_bus_after(trips, trips.runs(MON), d1, (3, "22"), 0, ahead_min=1440) is None

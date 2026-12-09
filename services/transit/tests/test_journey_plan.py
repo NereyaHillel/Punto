@@ -308,3 +308,100 @@ async def test_unasked_first_bus_is_never_missing(journeys_engine, journeys_sett
             checked=False,
         )
     assert o.trust != "red"
+
+
+async def test_no_stops_near_origin(store, journeys_engine, journeys_settings):
+    got = await plan(
+        store,
+        journeys_engine,
+        journeys_settings,
+        request(at(MON, "07:45"), origin=Point(32.05, 34.9)),
+        at(MON, "07:30"),
+    )
+    assert got.empty_reason == "no_stops_near_origin"
+
+
+async def test_without_stride_nothing_is_live(store, journeys_engine, journeys_settings):
+    got = await plan_journeys(
+        store,
+        journeys_engine,
+        request(at(MON, "07:45")),
+        settings=journeys_settings,
+        now=at(MON, "07:30"),
+        stride=None,
+    )
+    assert got.options and all(o.journey.legs[0].live is None for o in got.options)
+
+
+async def test_no_route_near_the_end_of_the_horizon(store, journeys_engine, journeys_settings):
+    # Tuesday: the search for a next bus runs out of built dates after a week.
+    tue = MON + timedelta(days=1)
+    by_z2 = Point(32.076, 34.8)
+    got = await plan(
+        store,
+        journeys_engine,
+        journeys_settings,
+        request(at(tue, "07:45"), destination=by_z2),
+        at(tue, "07:30"),
+    )
+    assert got.empty_reason == "no_route"
+
+
+async def test_search_outside_the_built_dates(store, journeys_settings):
+    from transit.journeys.plan import _search
+
+    far = MON + timedelta(days=30)
+    assert _search(store.snapshot(), far, [], [], 0, 60, "depart_at", journeys_settings) == []
+
+
+async def test_refresh_without_a_timetable(timetable_db):
+    from transit.db import make_engine
+
+    engine = make_engine(timetable_db)
+    empty = JourneyStore(engine, Settings(_env_file=None, database_url=timetable_db))
+    await empty.refresh(MON)
+    assert empty.snapshot() is None
+    await engine.dispose()
+
+
+async def test_background_refresh_keeps_going_after_an_error(
+    journeys_engine, journeys_db, monkeypatch
+):
+    import asyncio
+
+    quick = Settings(_env_file=None, database_url=journeys_db, journey_reload_check_minutes=0.001)
+    s = JourneyStore(journeys_engine, quick)
+    real = s.refresh
+    calls = []
+
+    async def flaky(today):
+        calls.append(today)
+        if len(calls) == 1:
+            raise RuntimeError("database hiccup")
+        await real(today)
+
+    monkeypatch.setattr(s, "refresh", flaky)
+    await s.start(lambda: MON)
+    for _ in range(600):
+        if s.snapshot() is not None:
+            break
+        await asyncio.sleep(0.05)
+    await s.aclose()
+    await s.aclose()  # closing twice is fine
+    assert s.snapshot() is not None and len(calls) >= 2
+
+
+def test_the_app_builds_the_timetable_by_itself(journeys_db):
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from transit.main import create_app
+
+    settings = Settings(_env_file=None, database_url=journeys_db, journey_store_autostart=True)
+    with TestClient(create_app(settings)) as client:
+        for _ in range(600):
+            if client.app.state.journeys.snapshot() is not None:
+                break
+            time.sleep(0.05)
+        assert client.app.state.journeys.snapshot() is not None
