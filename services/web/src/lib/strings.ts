@@ -1,0 +1,55 @@
+// Every word the interface shows, in Hebrew (the design's copy). The assistant's own
+// sentences come from the assistant.
+
+export const strings = {
+  opening: {
+    heading: "לאן נוסעים?",
+    intro: "כתבו לאן ומתי. Punto יגיד אם האוטובוס באמת בדרך, וכמה לסמוך על הדקות.",
+    examples: ["להגיע לקניון עזריאלי עד 9", "מדיזנגוף סנטר, עכשיו", "הכי פחות הליכה לתחנה המרכזית"],
+    location: "אם תאשרו מיקום, נצא ממנו. אחרת נשאל מאיפה.",
+  },
+  composer: {
+    label: "הודעה",
+    placeholder: "למשל: לעזריאלי עד 9",
+    placeholderOnCard: "שאלו על אחת האפשרויות",
+    send: "שליחה",
+  },
+  connection: "אין חיבור כרגע. נסו שוב.",
+  confirm: {
+    mapLabel: "מפה: המוצא והיעד",
+    origin: "מוצא",
+    destination: "יעד",
+    hint: "אפשר לגרור סמן, או להקיש על נקודה אחרת.",
+    onMap: "על המפה",
+    confirm: "אישור",
+    change: "שינוי",
+    confirmed: "אושר",
+    others: "מקומות אחרים",
+  },
+  options: {
+    sortLabel: "מיון",
+    fastest: "הכי מהר",
+    leastWalking: "פחות הליכה",
+    leaves: "יציאה",
+    arrives: "מגיעים",
+    walk: (minutes: number) => `הליכה ${minutes} דקות`,
+    minutes: "דק'",
+    atYourStop: "בתחנה שלכם:",
+    onTimeBar: (pct: number) => `בזמן ב-${pct} אחוז מהנסיעות`,
+    onTime: (pct: number) => `בזמן ב-${pct}%`,
+    ofTrips: "מהנסיעות.",
+    late: (minutes: number) => `בדרך כלל מאחר ${minutes} דקות.`,
+    early: (minutes: number) => `בדרך כלל מקדים ${minutes} דקות.`,
+    usuallyOnTime: "בדרך כלל בזמן.",
+    noFigures: "אין עדיין נתוני דיוק.",
+    passed: "כבר עבר את התחנה",
+    maybePassed: "ייתכן שכבר עבר את התחנה",
+  },
+  confidence: {
+    green: "בדרך",
+    orange: (age: number) => `GPS מלפני ${age} דק'`,
+    orangeNoAge: "GPS חלקי",
+    red: "לוח זמנים",
+  },
+  loading: "טוען",
+} as const;

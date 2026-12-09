@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+
+import { initial, reduce, type State, type Update } from "@/lib/chat-state";
+import type { ConfirmData, OptionsData, Place } from "@/lib/types";
+
+const place = (name: string): Place => ({ name, lat: 32, lon: 34.8 });
+const confirm = (id: string): ConfirmData => ({
+  confirmation: id,
+  origin: [place("המיקום שלי")],
+  destination: [place("עזריאלי")],
+});
+const option = (trip: string) =>
+  ({ trip: { id: trip, service_date: "2026-12-08" } }) as unknown as OptionsData["options"][number];
+const options = (...trips: string[]): OptionsData => ({
+  options: trips.map(option),
+  walk_direct: { walk_m: 3000, walk_min: 40 },
+  empty_reason: null,
+  next_departure: null,
+  sort: "fastest",
+  time: "now",
+  time_type: "depart_at",
+});
+
+const run = (...updates: Update[]): State => updates.reduce(reduce, initial);
+
+describe("reduce", () => {
+  it("starts empty and idle", () => {
+    expect(initial).toMatchObject({ conversationId: null, items: [], busy: false });
+  });
+
+  it("shows what the rider sent and waits", () => {
+    const state = run({ type: "sent", text: "לעזריאלי" });
+    expect(state.busy).toBe(true);
+    expect(state.items).toMatchObject([{ kind: "me", text: "לעזריאלי" }]);
+  });
+
+  it("a button sends nothing to show", () => {
+    expect(run({ type: "sent" }).items).toEqual([]);
+  });
+
+  it("keeps the conversation id", () => {
+    const state = run({
+      type: "event",
+      event: { event: "conversation", data: { conversation_id: "abc" } },
+    });
+    expect(state.conversationId).toBe("abc");
+  });
+
+  it("adds the assistant's sentences and errors", () => {
+    const state = run(
+      { type: "event", event: { event: "text", data: { text: "שלום" } } },
+      { type: "event", event: { event: "error", data: { code: "UNAVAILABLE", text: "תקלה" } } },
+    );
+    expect(state.items).toMatchObject([
+      { kind: "bot", text: "שלום" },
+      { kind: "error", text: "תקלה" },
+    ]);
+  });
+
+  it("a new map makes the older one old", () => {
+    const state = run(
+      { type: "event", event: { event: "confirm_places", data: confirm("one") } },
+      { type: "event", event: { event: "confirm_places", data: confirm("two") } },
+    );
+    expect(state.items).toMatchObject([
+      { kind: "confirm", status: "old" },
+      { kind: "confirm", status: "open" },
+    ]);
+  });
+
+  it("confirming records the places chosen", () => {
+    const first = run({ type: "event", event: { event: "confirm_places", data: confirm("one") } });
+    const chosen = { origin: place("א"), destination: place("ב") };
+    const state = reduce(first, { type: "confirmed", id: first.items[0].id, chosen });
+    expect(state.items[0]).toMatchObject({ kind: "confirm", status: "confirmed", chosen });
+  });
+
+  it("options open on the first option, and another can be opened", () => {
+    const first = run({ type: "event", event: { event: "options", data: options("a", "b") } });
+    expect(first.items[0]).toMatchObject({ kind: "options", open: "a" });
+    const state = reduce(first, { type: "opened", id: first.items[0].id, trip: "b" });
+    expect(state.items[0]).toMatchObject({ open: "b" });
+  });
+
+  it("no options leaves nothing open", () => {
+    const state = run({ type: "event", event: { event: "options", data: options() } });
+    expect(state.items[0]).toMatchObject({ kind: "options", open: "" });
+  });
+
+  it("done ends the wait", () => {
+    const state = run({ type: "sent", text: "x" }, { type: "event", event: { event: "done", data: {} } });
+    expect(state.busy).toBe(false);
+  });
+
+  it("a failed request says so and ends the wait", () => {
+    const state = run({ type: "sent", text: "x" }, { type: "failed" });
+    expect(state.busy).toBe(false);
+    expect(state.items.at(-1)).toMatchObject({ kind: "error", text: "אין חיבור כרגע. נסו שוב." });
+  });
+
+  it("gives every item its own id", () => {
+    const state = run(
+      { type: "sent", text: "a" },
+      { type: "event", event: { event: "text", data: { text: "b" } } },
+      { type: "failed" },
+    );
+    expect(new Set(state.items.map((item) => item.id)).size).toBe(3);
+  });
+});
