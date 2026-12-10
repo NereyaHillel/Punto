@@ -66,6 +66,7 @@ class TrackBus:
 class Tracking:
     line_ref: int
     short_name: str
+    agency_id: int
     headsign: str
     live: Literal["ok", "unavailable"]
     bus: TrackBus
@@ -73,7 +74,7 @@ class Tracking:
 
 
 _TRIP = f"""
-    SELECT t.line_ref, r.short_name, t.headsign, t.shape_id,
+    SELECT t.line_ref, r.short_name, r.agency_id, t.headsign, t.shape_id,
            (SELECT loaded_at FROM gtfs.feed LIMIT 1) AS loaded_at
     FROM gtfs.trips t
     JOIN gtfs.routes r ON r.line_ref = t.line_ref
@@ -212,6 +213,7 @@ async def tracking(
     return Tracking(
         line_ref=trip.line_ref,
         short_name=trip.short_name,
+        agency_id=trip.agency_id,
         headsign=trip.headsign,
         live=live,
         bus=bus,

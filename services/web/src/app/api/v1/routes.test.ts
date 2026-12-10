@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { GET as arrivals } from "@/app/api/v1/arrivals/route";
 import { POST as journeyChecks } from "@/app/api/v1/journey-checks/route";
+import { POST as journeyTrackings } from "@/app/api/v1/journey-trackings/route";
 import { GET as reliability } from "@/app/api/v1/reliability/route";
 import { GET as shapes } from "@/app/api/v1/shapes/[id]/route";
 import { GET as stops } from "@/app/api/v1/stops/route";
@@ -52,6 +53,21 @@ describe("GET handlers forward to transit", () => {
     [
       "shapes",
       () => shapes(request("/api/v1/shapes/L6a?debug=1"), withId("L6a")),
+      "/v1/trips/L6a/shape",
+    ],
+    [
+      "a shape cut to the rider's part",
+      () => shapes(request("/api/v1/shapes/L6a?from=2&to=14&debug=1"), withId("L6a")),
+      "/v1/trips/L6a/shape?from=2&to=14",
+    ],
+    [
+      "a shape with a half or odd cut is whole",
+      () => shapes(request("/api/v1/shapes/L6a?from=2&to=x"), withId("L6a")),
+      "/v1/trips/L6a/shape",
+    ],
+    [
+      "a shape with only one end is whole",
+      () => shapes(request("/api/v1/shapes/L6a?from=2"), withId("L6a")),
       "/v1/trips/L6a/shape",
     ],
   ])("%s", async (_name, call, path) => {
@@ -127,5 +143,32 @@ describe("POST /api/v1/journey-checks forwards to transit", () => {
     const response = await post(JSON.stringify({ legs: [] }));
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ code: "NOT_FOUND" });
+  });
+});
+
+describe("POST /api/v1/journey-trackings forwards to transit", () => {
+  const post = (body: string, type = "application/json") =>
+    journeyTrackings(
+      new Request("http://web/api/v1/journey-trackings", {
+        method: "POST",
+        headers: { "content-type": type },
+        body,
+      }),
+    );
+
+  it("sends the body on, as a POST", async () => {
+    const fetch = transit();
+    const body = JSON.stringify({ legs: [{ trip_id: "T1" }], egress_walk_min: 3 });
+    const response = await post(body);
+    expect(response.status).toBe(200);
+    expect(fetch.mock.calls[0][0]).toBe(`${TRANSIT}/v1/journey-trackings`);
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: "POST", body });
+  });
+
+  it("refuses a body that isn't JSON, or is too large", async () => {
+    const fetch = transit();
+    expect((await post("legs", "text/plain")).status).toBe(422);
+    expect((await post(JSON.stringify({ legs: "x".repeat(5000) }))).status).toBe(422);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

@@ -38,7 +38,7 @@ function Fit({ points }: { points: [number, number][] }) {
   const map = useMap();
   const key = points.map((p) => p.join(",")).join(";");
   useEffect(() => {
-    map.fitBounds(L.latLngBounds(points), { padding: [28, 28], maxZoom: 16 });
+    map.fitBounds(L.latLngBounds(points), { padding: [28, 28], maxZoom: 16, animate: false });
     // re-fit only when the places change
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, key]);

@@ -1,19 +1,30 @@
 """Answers for trips with changes (transfers design §7): POST /v2/trip-plans and
 POST /v1/journey-checks, also used by the MCP tools."""
 
-from datetime import date, datetime
+from dataclasses import asdict
+from datetime import date, datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from transit.answers import LineOut, TripOut, TripPlanIn, WalkOut, _plan_time, _point
-from transit.journeys.check import LegRef, check_journey
+from transit.answers import (
+    LineOut,
+    TrackBusOut,
+    TripOut,
+    TripPlanIn,
+    WalkOut,
+    _plan_time,
+    _point,
+)
+from transit.journeys.check import JourneyState, LegRef, check_journey
 from transit.journeys.choose import Leg
+from transit.journeys.follow import follow_journey, role
 from transit.journeys.plan import PlannedOption, plan_journeys
 from transit.journeys.store import JourneyStore
 from transit.journeys.trust import Basis, Reason, ReasonKind, Risk, Source, Trust, source
 from transit.planner import PlanRequest
+from transit.route_line import LineCache
 from transit.settings import Settings
 from transit.stride import StrideClient
 
@@ -241,7 +252,15 @@ async def journey_check(
     body: JourneyCheckIn,
     now: datetime,
 ) -> JourneyCheckOut:
-    refs = [
+    refs = _refs(body.legs)
+    state = await check_journey(
+        store, engine, stride, reliability, refs, open_card=body.open, now=now, settings=settings
+    )
+    return _check_out(state, settings)
+
+
+def _refs(legs: list[LegRefIn]) -> list[LegRef]:
+    return [
         LegRef(
             x.trip_id,
             x.service_date,
@@ -251,11 +270,11 @@ async def journey_check(
             x.board_index,
             x.alight_index,
         )
-        for x in body.legs
+        for x in legs
     ]
-    state = await check_journey(
-        store, engine, stride, reliability, refs, open_card=body.open, now=now, settings=settings
-    )
+
+
+def _check_out(state: JourneyState, settings: Settings) -> JourneyCheckOut:
     out = journey_out(state.option, settings)
     return JourneyCheckOut(
         legs=[
@@ -273,4 +292,110 @@ async def journey_check(
         trust=out.trust,
         trust_reason=out.trust_reason,
         catchable=state.catchable,
+    )
+
+
+# --- POST /v1/journey-trackings (trip screen) -----------------------------------------------
+
+
+class JourneyTrackingIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    legs: list[LegRefIn] = Field(min_length=1, max_length=3)
+    egress_walk_min: int = Field(ge=0, le=60, description="The plan's egress_walk.walk_min")
+    started_at: AwareDatetime | None = Field(
+        None, description="When the rider pressed start (default: now): tells a missed bus"
+    )
+
+
+class TrackedStopOut(BaseModel):
+    code: int
+    name_he: str
+    name_en: str | None
+    lat: float
+    lon: float
+    scheduled_at: datetime
+    expected_at: datetime
+    passed: bool
+    role: Literal["board", "alight", "between"]
+
+
+class TrackedLegOut(BaseModel):
+    line: LineOut
+    trip: TripOut
+    state: Literal["done", "riding", "waiting"]
+    stops: list[TrackedStopOut]  # board_index .. alight_index of the trip
+    bus: TrackBusOut
+    bus_after: int  # index in `stops` the bus has just passed; -1 before boarding
+    stops_to_go: int | None  # the current leg only: stops left until `alight`
+
+
+class MissedOut(BaseModel):
+    """The trip as planned can't be made: plan again. `first_bus`: it left before the
+    rider started; `change`: a change still ahead has no time left."""
+
+    kind: Literal["first_bus", "change"]
+    fallback_min: int | None  # the change's next bus, minutes after the planned one
+
+
+class JourneyTrackingOut(BaseModel):
+    current_leg: int | None  # null: arrived
+    legs: list[TrackedLegOut]
+    check: JourneyCheckOut  # its `catchable` is false while riding the first bus: see missed
+    missed: MissedOut | None
+    arrive_at: datetime  # the last stop's expected_at + egress_walk_min
+    as_of: datetime
+
+
+async def journey_tracking(
+    store: JourneyStore,
+    engine: AsyncEngine,
+    stride: StrideClient,
+    reliability,
+    lines: LineCache,
+    settings: Settings,
+    *,
+    body: JourneyTrackingIn,
+    now: datetime,
+) -> JourneyTrackingOut:
+    followed = await follow_journey(
+        store,
+        engine,
+        stride,
+        reliability,
+        lines,
+        _refs(body.legs),
+        started_at=body.started_at,
+        now=now,
+        settings=settings,
+    )
+    legs = []
+    for leg in followed.legs:
+        t, count = leg.tracking, len(leg.stops)
+        legs.append(
+            TrackedLegOut(
+                line=LineOut(
+                    short_name=t.short_name,
+                    line_ref=t.line_ref,
+                    agency_id=t.agency_id,
+                    headsign=t.headsign,
+                ),
+                trip=TripOut(id=leg.ref.trip_id, service_date=leg.ref.service_date),
+                state=leg.state,
+                stops=[
+                    TrackedStopOut(**asdict(s), role=role(i, count))
+                    for i, s in enumerate(leg.stops)
+                ],
+                bus=TrackBusOut(**asdict(t.bus)),
+                bus_after=leg.bus_after,
+                stops_to_go=leg.stops_to_go,
+            )
+        )
+    last = followed.legs[-1].stops[-1]
+    return JourneyTrackingOut(
+        current_leg=followed.current_leg,
+        legs=legs,
+        check=_check_out(followed.check, settings),
+        missed=MissedOut(**asdict(followed.missed)) if followed.missed else None,
+        arrive_at=last.expected_at + timedelta(minutes=body.egress_walk_min),
+        as_of=now,
     )

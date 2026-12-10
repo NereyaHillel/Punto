@@ -31,8 +31,11 @@ from transit.db import get_engine
 from transit.journey_answers import (
     JourneyCheckIn,
     JourneyCheckOut,
+    JourneyTrackingIn,
+    JourneyTrackingOut,
     TripPlanV2Out,
     journey_check,
+    journey_tracking,
     trip_plan_v2,
 )
 from transit.nominatim import Lang
@@ -193,19 +196,35 @@ async def get_shape(
     request: Request,
     engine: Annotated[AsyncEngine, Depends(get_engine)],
     trip_id: Annotated[str, Path(description="legs[].trip.id from trip-plans or arrivals")],
+    first: Annotated[
+        int | None,
+        Query(alias="from", ge=0, le=MAX_INT, description="Cut from this stop_index (with to)"),
+    ] = None,
+    last: Annotated[
+        int | None,
+        Query(alias="to", ge=0, le=MAX_INT, description="Cut to this stop_index (with from)"),
+    ] = None,
 ) -> ShapeOut:
     """The line to draw for a trip, as [lat, lon] points; fetch it once. `road` follows
-    the streets, `stops` is straight lines between stops, `mixed` is some of each."""
+    the streets, `stops` is straight lines between stops, `mixed` is some of each. With
+    `from` and `to` (legs[].board/alight.stop_index), only the rider's part."""
+    if (first is None) != (last is None):
+        raise Problem("VALIDATION", 422, "give both from and to, or neither")
     line = await trip_line(
         engine,
         request.app.state.route_lines,
         trip_id=trip_id,
         settings=request.app.state.settings,
     )
+    points = line.points
+    if first is not None and last is not None:
+        if not first < last < len(line.stop_m):
+            raise Problem("VALIDATION", 422, f"need from < to < {len(line.stop_m)}")
+        points = line.between(first, last)
     return ShapeOut(
         trip=ShapeTripOut(id=trip_id),
         source=line.source,
-        points=[(round(lat, 6), round(lon, 6)) for lat, lon in line.points],
+        points=[(round(lat, 6), round(lon, 6)) for lat, lon in points],
     )
 
 
@@ -245,4 +264,30 @@ async def create_journey_check(
     state = request.app.state
     return await journey_check(
         state.journeys, engine, state.stride, state.reliability, state.settings, body=body, now=now
+    )
+
+
+# --- POST /v1/journey-trackings (trip screen) ------------------------------------------------
+
+
+@router.post("/journey-trackings", response_model=JourneyTrackingOut, responses=NOT_FOUND_RESPONSE)
+async def create_journey_tracking(
+    body: JourneyTrackingIn,
+    request: Request,
+    engine: Annotated[AsyncEngine, Depends(get_engine)],
+    now: Annotated[datetime, Depends(get_now)],
+) -> JourneyTrackingOut:
+    """The trip screen for a chosen route, every 30 s: each bus's stops cut to the rider's
+    part with where its bus is (step 7's tracking), which bus is current (`current_leg`,
+    null once arrived), the journey check for the colour, and the arrival time."""
+    state = request.app.state
+    return await journey_tracking(
+        state.journeys,
+        engine,
+        state.stride,
+        state.reliability,
+        state.route_lines,
+        state.settings,
+        body=body,
+        now=now,
     )

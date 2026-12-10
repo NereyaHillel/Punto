@@ -42,6 +42,7 @@ class LegState:
     delay_min: int | None
     gps_age_min: int | None
     passed: Literal["no", "maybe", "yes"]
+    passed_at: datetime | None = None  # when it left the stop, by its delay (if passed)
 
 
 @dataclass(frozen=True)
@@ -155,6 +156,7 @@ async def check_journey(
                 delay_min=bus.delay_min if bus else None,
                 gps_age_min=bus.gps_age_min if bus else None,
                 passed="no" if gone is None else ("yes" if gone.seen_past else "maybe"),
+                passed_at=gone.expected_at if gone else None,
             )
         )
         has_live = bus is not None and bus.gps_age_min is not None

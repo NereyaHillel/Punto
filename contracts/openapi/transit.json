@@ -480,6 +480,101 @@
         "title": "JourneyOut",
         "type": "object"
       },
+      "JourneyTrackingIn": {
+        "additionalProperties": false,
+        "properties": {
+          "egress_walk_min": {
+            "description": "The plan's egress_walk.walk_min",
+            "maximum": 60.0,
+            "minimum": 0.0,
+            "title": "Egress Walk Min",
+            "type": "integer"
+          },
+          "legs": {
+            "items": {
+              "$ref": "#/components/schemas/LegRefIn"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Legs",
+            "type": "array"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the rider pressed start (default: now): tells a missed bus",
+            "title": "Started At"
+          }
+        },
+        "required": [
+          "legs",
+          "egress_walk_min"
+        ],
+        "title": "JourneyTrackingIn",
+        "type": "object"
+      },
+      "JourneyTrackingOut": {
+        "properties": {
+          "arrive_at": {
+            "format": "date-time",
+            "title": "Arrive At",
+            "type": "string"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "check": {
+            "$ref": "#/components/schemas/JourneyCheckOut"
+          },
+          "current_leg": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Leg"
+          },
+          "legs": {
+            "items": {
+              "$ref": "#/components/schemas/TrackedLegOut"
+            },
+            "title": "Legs",
+            "type": "array"
+          },
+          "missed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MissedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "current_leg",
+          "legs",
+          "check",
+          "missed",
+          "arrive_at",
+          "as_of"
+        ],
+        "title": "JourneyTrackingOut",
+        "type": "object"
+      },
       "Lang": {
         "enum": [
           "he",
@@ -715,6 +810,36 @@
           "headsign"
         ],
         "title": "LineOut",
+        "type": "object"
+      },
+      "MissedOut": {
+        "description": "The trip as planned can't be made: plan again. `first_bus`: it left before the\nrider started; `change`: a change still ahead has no time left.",
+        "properties": {
+          "fallback_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Min"
+          },
+          "kind": {
+            "enum": [
+              "first_bus",
+              "change"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "fallback_min"
+        ],
+        "title": "MissedOut",
         "type": "object"
       },
       "NamedPlaceOut": {
@@ -1639,6 +1764,128 @@
         "title": "TrackStopOut",
         "type": "object"
       },
+      "TrackedLegOut": {
+        "properties": {
+          "bus": {
+            "$ref": "#/components/schemas/TrackBusOut"
+          },
+          "bus_after": {
+            "title": "Bus After",
+            "type": "integer"
+          },
+          "line": {
+            "$ref": "#/components/schemas/LineOut"
+          },
+          "state": {
+            "enum": [
+              "done",
+              "riding",
+              "waiting"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/TrackedStopOut"
+            },
+            "title": "Stops",
+            "type": "array"
+          },
+          "stops_to_go": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stops To Go"
+          },
+          "trip": {
+            "$ref": "#/components/schemas/TripOut"
+          }
+        },
+        "required": [
+          "line",
+          "trip",
+          "state",
+          "stops",
+          "bus",
+          "bus_after",
+          "stops_to_go"
+        ],
+        "title": "TrackedLegOut",
+        "type": "object"
+      },
+      "TrackedStopOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
+          "expected_at": {
+            "format": "date-time",
+            "title": "Expected At",
+            "type": "string"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "name_he": {
+            "title": "Name He",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "board",
+              "alight",
+              "between"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "scheduled_at": {
+            "format": "date-time",
+            "title": "Scheduled At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name_he",
+          "name_en",
+          "lat",
+          "lon",
+          "scheduled_at",
+          "expected_at",
+          "passed",
+          "role"
+        ],
+        "title": "TrackedStopOut",
+        "type": "object"
+      },
       "TrackingOut": {
         "properties": {
           "as_of": {
@@ -1956,6 +2203,65 @@
           }
         },
         "summary": "Create Journey Check"
+      }
+    },
+    "/v1/journey-trackings": {
+      "post": {
+        "description": "The trip screen for a chosen route, every 30 s: each bus's stops cut to the rider's\npart with where its bus is (step 7's tracking), which bus is current (`current_leg`,\nnull once arrived), the journey check for the colour, and the arrival time.",
+        "operationId": "create_journey_tracking_v1_journey_trackings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JourneyTrackingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyTrackingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource (code NOT_FOUND)"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request (code VALIDATION)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database unavailable (code UNAVAILABLE)"
+          }
+        },
+        "summary": "Create Journey Tracking"
       }
     },
     "/v1/places": {
@@ -2327,7 +2633,7 @@
     },
     "/v1/trips/{trip_id}/shape": {
       "get": {
-        "description": "The line to draw for a trip, as [lat, lon] points; fetch it once. `road` follows\nthe streets, `stops` is straight lines between stops, `mixed` is some of each.",
+        "description": "The line to draw for a trip, as [lat, lon] points; fetch it once. `road` follows\nthe streets, `stops` is straight lines between stops, `mixed` is some of each. With\n`from` and `to` (legs[].board/alight.stop_index), only the rider's part.",
         "operationId": "get_shape_v1_trips__trip_id__shape_get",
         "parameters": [
           {
@@ -2339,6 +2645,46 @@
               "description": "legs[].trip.id from trip-plans or arrivals",
               "title": "Trip Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Cut from this stop_index (with to)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cut from this stop_index (with to)",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Cut to this stop_index (with from)",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cut to this stop_index (with from)",
+              "title": "To"
             }
           }
         ],

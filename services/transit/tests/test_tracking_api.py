@@ -141,3 +141,21 @@ def test_reloaded_timetable_gives_the_new_line(arrivals_client, timetable_db, tm
     assert arrivals_client.get("/v1/trips/L6a/shape").json()["source"] == "stops"
     load(timetable_db, road_feed(tmp_path), today=date(*PLANNER_TODAY))
     assert arrivals_client.get("/v1/trips/L6a/shape").json()["source"] == "road"
+
+
+def test_shape_from_to(road_client, stride):
+    full = road_client.get("/v1/trips/L6a/shape").json()["points"]
+    cut = road_client.get("/v1/trips/L6a/shape?from=1&to=2").json()["points"]
+    # The bus stands on stop 1 at 09:20 and on stop 2 at 09:40: the cut's ends.
+    assert cut[0] == pytest.approx(where(get(road_client, at(11, "09:20"))["bus"]), abs=1e-6)
+    assert cut[-1] == pytest.approx(where(get(road_client, at(11, "09:40"))["bus"]), abs=1e-6)
+    assert 2 < len(cut) < len(full)
+    assert all(p in full for p in cut[1:-1])
+    assert road_client.get("/v1/trips/L6a/shape?from=0&to=3").json()["points"][-1] == full[-1]
+
+
+@pytest.mark.parametrize(
+    "query", ["from=3&to=1", "from=1&to=1", "from=0&to=4", "from=1", "to=2", "from=-1&to=2"]
+)
+def test_shape_from_to_invalid(road_client, query):
+    assert_problem(road_client.get(f"/v1/trips/L6a/shape?{query}"), 422, "VALIDATION")

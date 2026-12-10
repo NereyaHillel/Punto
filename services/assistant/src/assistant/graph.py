@@ -55,7 +55,14 @@ class ByBus(BaseModel):
     type: Literal["by_bus"]
 
 
-type Action = ConfirmPlaces | SetSort | ByBus
+class Replan(BaseModel):
+    """The trip screen's "plan again from here" (a missed bus or a broken change)."""
+
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["replan"]
+
+
+type Action = ConfirmPlaces | SetSort | ByBus | Replan
 
 
 class Turn(TypedDict, total=False):
@@ -73,6 +80,7 @@ class Turn(TypedDict, total=False):
     trace: Trace
     done: bool  # the reply is complete: nothing else to do
     by_bus: bool  # this turn the rider asked for the bus
+    replan: str  # this turn the rider asked to plan again: "here" (GPS) or "same_origin"
 
 
 def _emit(name: str, data: dict[str, Any]) -> None:
@@ -157,6 +165,13 @@ async def apply_action(turn: Turn) -> Turn:
     if isinstance(action, ByBus):
         trip.prefers_bus = True
         return {"by_bus": True}
+    if isinstance(action, Replan):
+        if gps := _gps(turn):  # else the confirmed origin stays
+            name = say("my_location", conversation.lang)
+            trip.origin, trip.origin_text = Place(name, *gps), None
+        trip.time, trip.time_type, trip.latest_leave = "now", "depart_at", None
+        trip.walk_offered = True  # they are on the way: no walking suggestion
+        return {"replan": "here" if gps else "same_origin"}
     if action.confirmation != conversation.confirmation:
         return {}  # an old map's button: show where the trip stands now instead
     trip.origin = Place(**action.origin.model_dump())
@@ -349,6 +364,8 @@ async def plan(turn: Turn) -> Turn:
         _tell(conversation, "walk_only", minutes=walk_min)
         _emit("walk_suggestion", {"walk_min": walk_min})
         return {}
+    if replan := turn.get("replan"):
+        _tell(conversation, "replan_ok" if replan == "here" else "replan_same_origin")
     if turn.get("by_bus"):
         _tell(conversation, "by_bus_ok")
     cards = result["options"] or ([nxt] if (nxt := result["next_departure"]) else [])

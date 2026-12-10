@@ -1,0 +1,328 @@
+{
+ "confirm": [
+  [
+   "conversation",
+   {
+    "conversation_id": "c1"
+   }
+  ],
+  [
+   "text",
+   {
+    "text": "אלו המקומות? אשרו על המפה."
+   }
+  ],
+  [
+   "confirm_places",
+   {
+    "confirmation": "m1",
+    "origin": [
+     {
+      "name": "המיקום שלי",
+      "lat": 32.0168,
+      "lon": 34.9457
+     }
+    ],
+    "destination": [
+     {
+      "name": "שוהם מרכז",
+      "lat": 31.998,
+      "lon": 34.946
+     }
+    ]
+   }
+  ],
+  [
+   "done",
+   {}
+  ]
+ ],
+ "options": [
+  [
+   "options",
+   {
+    "options": [
+     {
+      "id": "T173@2026-12-09+T444@2026-12-09",
+      "legs": [
+       {
+        "line": {
+         "short_name": "173",
+         "line_ref": 173,
+         "agency_id": 3,
+         "headsign": "שוהם"
+        },
+        "trip": {
+         "id": "T173",
+         "service_date": "2026-12-09"
+        },
+        "board": {
+         "code": 39781,
+         "name_he": "ברקת",
+         "name_en": null,
+         "lat": 32.016,
+         "lon": 34.9,
+         "time": "2026-12-09T12:35:00+02:00",
+         "scheduled_time": "2026-12-09T12:35:00+02:00",
+         "stop_index": 3
+        },
+        "alight": {
+         "code": 35537,
+         "name_he": "צומת חבל מודיעין",
+         "name_en": null,
+         "lat": 32.005,
+         "lon": 34.9,
+         "time": "2026-12-09T12:44:00+02:00",
+         "scheduled_time": "2026-12-09T12:44:00+02:00",
+         "stop_index": 6
+        },
+        "delay_min": null,
+        "gps_age_min": null,
+        "source": "timetable"
+       },
+       {
+        "line": {
+         "short_name": "444",
+         "line_ref": 444,
+         "agency_id": 3,
+         "headsign": "שוהם"
+        },
+        "trip": {
+         "id": "T444",
+         "service_date": "2026-12-09"
+        },
+        "board": {
+         "code": 35526,
+         "name_he": "חבל מודיעין",
+         "name_en": null,
+         "lat": 32.004,
+         "lon": 34.9,
+         "time": "2026-12-09T12:50:00+02:00",
+         "scheduled_time": "2026-12-09T12:50:00+02:00",
+         "stop_index": 2
+        },
+        "alight": {
+         "code": 40001,
+         "name_he": "שוהם מרכז",
+         "name_en": null,
+         "lat": 31.998,
+         "lon": 34.9,
+         "time": "2026-12-09T12:58:00+02:00",
+         "scheduled_time": "2026-12-09T12:58:00+02:00",
+         "stop_index": 4
+        },
+        "delay_min": null,
+        "gps_age_min": null,
+        "source": "timetable"
+       }
+      ],
+      "connections": [
+       {
+        "walk_m": 116,
+        "walk_min": 2,
+        "slack_min": 4,
+        "risk": "tight",
+        "basis": "default",
+        "fallback_min": 55
+       }
+      ],
+      "access_walk": {
+       "walk_m": 300,
+       "walk_min": 4
+      },
+      "egress_walk": {
+       "walk_m": 130,
+       "walk_min": 2
+      },
+      "leave_at": "2026-12-09T12:31:00+02:00",
+      "arrive_at": "2026-12-09T13:00:00+02:00",
+      "total_min": 29,
+      "walk_m": 546,
+      "buses": 2,
+      "slower_than_walking": false,
+      "trust": "orange",
+      "trust_reason": {
+       "kind": "change_risk",
+       "stop_code": 35537,
+       "stop_name_he": "צומת חבל מודיעין",
+       "stop_name_en": null,
+       "line": "173",
+       "slack_min": 4,
+       "delay_min": null,
+       "on_time_pct": null,
+       "gps_age_min": null
+      }
+     }
+    ],
+    "walk_direct": {
+     "walk_m": 2600,
+     "walk_min": 32
+    },
+    "walk_suggested": false,
+    "walk_line": 32,
+    "empty_reason": null,
+    "next_departure": null,
+    "sort": "fastest",
+    "time": "now",
+    "time_type": "depart_at"
+   }
+  ],
+  [
+   "text",
+   {
+    "text": "מצאתי אפשרות אחת: קו 173 ואז קו 444, יציאה ב-12:31."
+   }
+  ],
+  [
+   "done",
+   {}
+  ]
+ ],
+ "replan": [
+  [
+   "text",
+   {
+    "text": "מתכננים מחדש מהמקום שלכם."
+   }
+  ],
+  [
+   "options",
+   {
+    "options": [
+     {
+      "id": "T173@2026-12-09+T444@2026-12-09",
+      "legs": [
+       {
+        "line": {
+         "short_name": "173",
+         "line_ref": 173,
+         "agency_id": 3,
+         "headsign": "שוהם"
+        },
+        "trip": {
+         "id": "T173",
+         "service_date": "2026-12-09"
+        },
+        "board": {
+         "code": 39781,
+         "name_he": "ברקת",
+         "name_en": null,
+         "lat": 32.016,
+         "lon": 34.9,
+         "time": "2026-12-09T12:35:00+02:00",
+         "scheduled_time": "2026-12-09T12:35:00+02:00",
+         "stop_index": 3
+        },
+        "alight": {
+         "code": 35537,
+         "name_he": "צומת חבל מודיעין",
+         "name_en": null,
+         "lat": 32.005,
+         "lon": 34.9,
+         "time": "2026-12-09T12:44:00+02:00",
+         "scheduled_time": "2026-12-09T12:44:00+02:00",
+         "stop_index": 6
+        },
+        "delay_min": null,
+        "gps_age_min": null,
+        "source": "timetable"
+       },
+       {
+        "line": {
+         "short_name": "444",
+         "line_ref": 444,
+         "agency_id": 3,
+         "headsign": "שוהם"
+        },
+        "trip": {
+         "id": "T444",
+         "service_date": "2026-12-09"
+        },
+        "board": {
+         "code": 35526,
+         "name_he": "חבל מודיעין",
+         "name_en": null,
+         "lat": 32.004,
+         "lon": 34.9,
+         "time": "2026-12-09T12:50:00+02:00",
+         "scheduled_time": "2026-12-09T12:50:00+02:00",
+         "stop_index": 2
+        },
+        "alight": {
+         "code": 40001,
+         "name_he": "שוהם מרכז",
+         "name_en": null,
+         "lat": 31.998,
+         "lon": 34.9,
+         "time": "2026-12-09T12:58:00+02:00",
+         "scheduled_time": "2026-12-09T12:58:00+02:00",
+         "stop_index": 4
+        },
+        "delay_min": null,
+        "gps_age_min": null,
+        "source": "timetable"
+       }
+      ],
+      "connections": [
+       {
+        "walk_m": 116,
+        "walk_min": 2,
+        "slack_min": 4,
+        "risk": "tight",
+        "basis": "default",
+        "fallback_min": 55
+       }
+      ],
+      "access_walk": {
+       "walk_m": 300,
+       "walk_min": 4
+      },
+      "egress_walk": {
+       "walk_m": 130,
+       "walk_min": 2
+      },
+      "leave_at": "2026-12-09T12:31:00+02:00",
+      "arrive_at": "2026-12-09T13:00:00+02:00",
+      "total_min": 29,
+      "walk_m": 546,
+      "buses": 2,
+      "slower_than_walking": false,
+      "trust": "orange",
+      "trust_reason": {
+       "kind": "change_risk",
+       "stop_code": 35537,
+       "stop_name_he": "צומת חבל מודיעין",
+       "stop_name_en": null,
+       "line": "173",
+       "slack_min": 4,
+       "delay_min": null,
+       "on_time_pct": null,
+       "gps_age_min": null
+      }
+     }
+    ],
+    "walk_direct": {
+     "walk_m": 2600,
+     "walk_min": 32
+    },
+    "walk_suggested": false,
+    "walk_line": 32,
+    "empty_reason": null,
+    "next_departure": null,
+    "sort": "fastest",
+    "time": "now",
+    "time_type": "depart_at"
+   }
+  ],
+  [
+   "text",
+   {
+    "text": "מצאתי אפשרות אחת: קו 173 ואז קו 444, יציאה ב-12:31."
+   }
+  ],
+  [
+   "done",
+   {}
+  ]
+ ]
+}

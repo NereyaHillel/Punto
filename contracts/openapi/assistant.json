@@ -27,6 +27,7 @@
                   "mapping": {
                     "by_bus": "#/components/schemas/ByBus",
                     "confirm_places": "#/components/schemas/ConfirmPlaces",
+                    "replan": "#/components/schemas/Replan",
                     "set_sort": "#/components/schemas/SetSort"
                   },
                   "propertyName": "type"
@@ -40,6 +41,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/ByBus"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Replan"
                   }
                 ]
               },
@@ -254,6 +258,22 @@
           "code"
         ],
         "title": "ProblemBody",
+        "type": "object"
+      },
+      "Replan": {
+        "additionalProperties": false,
+        "description": "The trip screen's \"plan again from here\" (a missed bus or a broken change).",
+        "properties": {
+          "type": {
+            "const": "replan",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "Replan",
         "type": "object"
       },
       "SelectedIn": {

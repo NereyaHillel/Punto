@@ -27,11 +27,17 @@ function Walker() {
   );
 }
 
-type Props = { journey: Journey; open: boolean; active: boolean; onOpen: () => void };
+type Props = {
+  journey: Journey;
+  open: boolean;
+  active: boolean;
+  onOpen: () => void;
+  onStart?: () => void; // התחלה: follow this option on the trip screen
+};
 
 /** One option: its buses in order, the route's colour and why, and what if a change is
  * missed. The live check replaces the plan's colour once it answers. */
-export function OptionCard({ journey, open, active, onOpen }: Props) {
+export function OptionCard({ journey, open, active, onOpen, onStart }: Props) {
   const { check, reliability } = useJourney(journey, open, active);
   const trust = check ? check.trust : journey.trust;
   const connections = check?.connections ?? journey.connections;
@@ -106,6 +112,13 @@ export function OptionCard({ journey, open, active, onOpen }: Props) {
         </div>
       )}
       {open && <JourneyLegs journey={journey} check={check} reliability={reliability} />}
+      {open && onStart && (
+        <div className="px-3.5 pb-3.5">
+          <button type="button" onClick={onStart} className="min-h-11 w-full rounded-full bg-road text-sm font-semibold text-white">
+            {strings.trip.start}
+          </button>
+        </div>
+      )}
     </article>
   );
 }

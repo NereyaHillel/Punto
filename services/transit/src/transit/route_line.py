@@ -36,7 +36,15 @@ class RouteLine:
 
     def along(self, leg: int, fraction: float) -> Point2:
         """The point `fraction` of the way from stop `leg` to stop `leg + 1`, on the line."""
-        m = self.stop_m[leg] + fraction * (self.stop_m[leg + 1] - self.stop_m[leg])
+        return self._at(self.stop_m[leg] + fraction * (self.stop_m[leg + 1] - self.stop_m[leg]))
+
+    def between(self, first: int, last: int) -> list[Point2]:
+        """The line from stop `first` to stop `last` (first < last): the rider's part."""
+        start, end = self.stop_m[first], self.stop_m[last]
+        inner = [p for p, m in zip(self.points, self.cum_m, strict=True) if start < m < end]
+        return [self._at(start), *inner, self._at(end)]
+
+    def _at(self, m: float) -> Point2:
         i = bisect_right(self.cum_m, m) - 1
         if i >= len(self.points) - 1:
             return self.points[-1]
