@@ -222,3 +222,10 @@ def test_the_by_bus_button_is_an_action():
 
     body = ChatIn.model_validate({"conversation_id": "c1", "action": {"type": "by_bus"}})
     assert body.action.type == "by_bus"
+
+
+def test_the_replan_button_is_an_action():
+    from assistant.api import ChatIn
+
+    body = ChatIn.model_validate({"conversation_id": "c1", "action": {"type": "replan"}})
+    assert body.action.type == "replan"

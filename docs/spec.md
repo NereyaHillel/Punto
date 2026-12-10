@@ -16,7 +16,7 @@
 | **Ask** | The app opens on the chat alone (Hebrew interface; the assistant answers in the rider's language). A chat asks where the rider is going and when: *"Azrieli, I need to be there by 9"*. The origin defaults to GPS where the browser allows it (HTTPS or `localhost`); otherwise the assistant asks for it. If something is unclear it asks one question (*"Azrieli Tel Aviv or Jerusalem?"*) |
 | **Confirm** | A map inside the chat shows the origin and destination pins with **Confirm** / **Change** buttons |
 | **Choose** | Up to 5 options appear as cards in the chat; an option may change buses (up to 3 buses, walks of up to 400 m between stops, [transfers design](superpowers/specs/2026-12-09-transfers-design.md)), and walking is offered beside the buses, never instead of them unless the walk is short. The top card is expanded; tapping another expands it. An expanded card shows **how reliable the line is at the rider's stop** (*"on time 62%, usually 3 min late"*, per hour) and the **minutes to the next bus** in **green / orange / red**. The rider can keep refining (*"less walking"*, *"something later"*) or ask *"why orange?"* |
-| **Follow** | *Start* → the trip screen, switching between a **map** and a **stop list** where the bus is a dot on the line through the stops (live, or dashed when estimated), refreshed every 30 s. Screens: [web design](superpowers/specs/2026-12-08-web-design.md) |
+| **Follow** | *Start* → the trip screen, switching between a **map** and a **stop list** where the bus is a dot on the line through the stops (live, or dashed when estimated), refreshed every 30 s. A trip with changes is one continuous line (each bus's stops, the walks between them); a missed bus or broken change offers "plan again from here". Screens: [web design](superpowers/specs/2026-12-08-web-design.md), [trip screen](superpowers/specs/2026-12-09-trip-screen-design.md) |
 | **Not included** | Trains, exact walking routes, accounts, notifications, payments, native app, chat about anything other than bus trips |
 
 ## 3. User flow
@@ -45,9 +45,9 @@ sequenceDiagram
   A->>T: MCP check_journey, stop_reliability
   A-->>W: 2-3 sentences from the tool results only
   U->>W: Start
-  W->>T: GET /v1/trips/{id}/shape (once)
+  W->>T: GET /v1/trips/{id}/shape?from=&to= (once per bus)
   loop every 30 s
-    W->>T: GET /v1/trips/{id}/tracking?service_date=
+    W->>T: POST /v1/journey-trackings (the whole trip)
   end
 ```
 
@@ -91,7 +91,7 @@ flowchart LR
 | **assistant** | The chat agent: understands the request, asks when unclear, calls transit's tools, explains. Streams text plus **UI events** (`confirm_places`, `options`) that `web` renders as the map card and the option cards | `POST /v1/chat` (server-sent events) | conversation state in memory (1 h) |
 | **transit** | All bus data: schedule, planning, reliability, live positions, ETA and colour. The **only service that talks to Stride**. Runs the **Stride MCP server** for the assistant and outside AI clients | REST (below) + `/mcp` | Postgres |
 
-**transit REST:** `/v1/stops?q=` (name in Hebrew or English, or sign code; optional `near=lat,lon`), `/v1/stops?bbox=` (stops in a map view), `/v1/places?q=` (stops + named places and addresses), `POST /v2/trip-plans` (trips with changes), `POST /v1/journey-checks` (a shown route now), `/v1/reliability?line=&stop=`, `/v1/stops/{id}/arrivals`, `/v1/trips/{id}/tracking?service_date=` (stops with expected times, and the bus where it should be now: `live` from recent GPS, else `estimated`), `/v1/trips/{id}/shape` (the road line to draw; straight lines between stops where the road can't be matched).
+**transit REST:** `/v1/stops?q=` (name in Hebrew or English, or sign code; optional `near=lat,lon`), `/v1/stops?bbox=` (stops in a map view), `/v1/places?q=` (stops + named places and addresses), `POST /v2/trip-plans` (trips with changes), `POST /v1/journey-checks` (a shown route now), `POST /v1/journey-trackings` (the trip screen: the current bus, each bus cut to the rider's stops, `missed`), `/v1/reliability?line=&stop=`, `/v1/stops/{id}/arrivals`, `/v1/trips/{id}/tracking?service_date=` (stops with expected times, and the bus where it should be now: `live` from recent GPS, else `estimated`), `/v1/trips/{id}/shape` (the road line to draw; straight lines between stops where the road can't be matched).
 
 **Chat (`POST /v1/chat` on `assistant`):** a typed `message` or a button `action` (`confirm_places` with the event's `confirmation` id and the final points, `set_sort`, `by_bus` ("by bus anyway" under a walking suggestion); a button needs an existing conversation, and an old map's button shows the current one), plus the browser's `location`. Answered as server-sent events: `conversation` (its id), `text`, `confirm_places`, `options` (transit's `plan_journey` answer plus `sort`, `time`, `time_type`, `walk_line`), `walk_suggestion` (a short walk is suggested once per trip, without cards), `error`, `done`. A Hebrew message is answered in Hebrew, an English one in English; the sentences are fixed text filled from tool results. The model (Claude on Amazon Bedrock) only reads the rider's message and has no tools. `/v1/places` and `find_place` take `lang` (`he` | `en`).
 
@@ -186,7 +186,7 @@ flowchart LR
 | Live matching | A saved live ride is matched to the right scheduled trip by line + start time |
 | transit APIs + MCP | `TestClient` per endpoint and each MCP tool, happy path + errors; Stride and Nominatim mocked with saved responses; timeout / 500 → `UNAVAILABLE` |
 | Agent | Fake LLM: missing time → asks; `confirm_places` comes before `plan_journey`; a short walk is suggested once, then "לא רוצה ללכת" or the button shows buses; *"less walking"* → re-plans with `least_walking`; a reply with an invented number is replaced |
-| UI | `web` route handlers tested with the services mocked. Playwright: chat → map confirm → option cards, the top one expanded → *Start* → map |
+| UI | `web` route handlers tested with the services mocked. Playwright (services mocked, `services/web/e2e/`): chat → map confirm → option cards, the top one expanded → *Start* → stop list → map → back; a failed refresh keeps the screen; "missed the bus" plans again |
 
 ## 10. Future: non-functional requirements (to do)
 

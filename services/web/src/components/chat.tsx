@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Bubble } from "@/components/bubbles";
 import { ChatShell } from "@/components/chat-shell";
@@ -8,7 +8,9 @@ import { ConfirmCard } from "@/components/confirm-card";
 import { Composer } from "@/components/composer";
 import { OptionsView } from "@/components/options-view";
 import { Opening } from "@/components/opening";
+import { TripScreen } from "@/components/trip-screen";
 import { strings } from "@/lib/strings";
+import type { Journey } from "@/lib/types";
 import { useChat } from "@/lib/use-chat";
 
 /** The whole conversation: the opening screen, then what was said. */
@@ -17,6 +19,27 @@ export function Chat() {
   const end = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const wasBusy = useRef(false);
+  // The trip screen, over the chat (which stays as it was, only hidden).
+  const [trip, setTrip] = useState<{ journey: Journey; startedAt: string } | null>(null);
+
+  useEffect(() => {
+    const closed = () => setTrip(null); // the browser's Back
+    window.addEventListener("popstate", closed);
+    return () => window.removeEventListener("popstate", closed);
+  }, []);
+
+  const start = (journey: Journey) => {
+    window.history.pushState({ punto: "trip" }, "");
+    setTrip({ journey, startedAt: new Date().toISOString() });
+  };
+  const back = () => {
+    setTrip(null);
+    if (window.history.state?.punto === "trip") window.history.back();
+  };
+  const replan = () => {
+    back();
+    send({ action: { type: "replan" } });
+  };
 
   // The card the rider has open in the newest options: their next question is about it.
   const newest = [...state.items].reverse().find((i) => i.kind === "options");
@@ -35,6 +58,9 @@ export function Chat() {
   }, [state.busy]);
 
   return (
+    <>
+      {trip && <TripScreen journey={trip.journey} startedAt={trip.startedAt} onBack={back} onReplan={replan} />}
+      <div hidden={trip !== null}>
     <ChatShell
       composer={
         <Composer
@@ -88,6 +114,7 @@ export function Chat() {
               busy={state.busy}
               active={item.id === latestOptions}
               onOpen={(journey) => dispatch({ type: "opened", id: item.id, journey })}
+              onStart={start}
               onSort={(sort) => send({ action: { type: "set_sort", sort } })}
             />
           );
@@ -95,5 +122,7 @@ export function Chat() {
       )}
       <div ref={end} />
     </ChatShell>
+      </div>
+    </>
   );
 }

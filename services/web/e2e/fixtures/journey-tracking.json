@@ -1,0 +1,184 @@
+{
+ "current_leg": 0,
+ "legs": [
+  {
+   "line": {
+    "short_name": "173",
+    "line_ref": 173,
+    "agency_id": 3,
+    "headsign": "שוהם"
+   },
+   "trip": {
+    "id": "T173",
+    "service_date": "2026-12-09"
+   },
+   "state": "riding",
+   "stops": [
+    {
+     "code": 39781,
+     "name_he": "ברקת",
+     "name_en": null,
+     "lat": 32.016,
+     "lon": 34.9,
+     "scheduled_at": "2026-12-09T12:35:00+02:00",
+     "expected_at": "2026-12-09T12:36:00+02:00",
+     "passed": true,
+     "role": "board"
+    },
+    {
+     "code": 39790,
+     "name_he": "הגפן",
+     "name_en": null,
+     "lat": 32.012,
+     "lon": 34.9,
+     "scheduled_at": "2026-12-09T12:38:00+02:00",
+     "expected_at": "2026-12-09T12:39:00+02:00",
+     "passed": true,
+     "role": "between"
+    },
+    {
+     "code": 39795,
+     "name_he": "הזית",
+     "name_en": null,
+     "lat": 32.008,
+     "lon": 34.9,
+     "scheduled_at": "2026-12-09T12:41:00+02:00",
+     "expected_at": "2026-12-09T12:42:00+02:00",
+     "passed": false,
+     "role": "between"
+    },
+    {
+     "code": 35537,
+     "name_he": "צומת חבל מודיעין",
+     "name_en": null,
+     "lat": 32.005,
+     "lon": 34.9,
+     "scheduled_at": "2026-12-09T12:44:00+02:00",
+     "expected_at": "2026-12-09T12:45:00+02:00",
+     "passed": false,
+     "role": "alight"
+    }
+   ],
+   "bus": {
+    "source": "live",
+    "state": "on_route",
+    "lat": 32.01,
+    "lon": 34.9,
+    "delay_min": 1,
+    "gps_age_min": 0,
+    "last_seen": {
+     "lat": 32.01,
+     "lon": 34.9,
+     "at": "2026-12-09T12:40:00+02:00"
+    }
+   },
+   "bus_after": 1,
+   "stops_to_go": 2
+  },
+  {
+   "line": {
+    "short_name": "444",
+    "line_ref": 444,
+    "agency_id": 3,
+    "headsign": "שוהם"
+   },
+   "trip": {
+    "id": "T444",
+    "service_date": "2026-12-09"
+   },
+   "state": "waiting",
+   "stops": [
+    {
+     "code": 35526,
+     "name_he": "חבל מודיעין",
+     "name_en": null,
+     "lat": 32.004,
+     "lon": 34.9,
+     "scheduled_at": "2026-12-09T12:50:00+02:00",
+     "expected_at": "2026-12-09T12:50:00+02:00",
+     "passed": false,
+     "role": "board"
+    },
+    {
+     "code": 35600,
+     "name_he": "שוהם צפון",
+     "name_en": null,
+     "lat": 32.001,
+     "lon": 34.9,
+     "scheduled_at": "2026-12-09T12:54:00+02:00",
+     "expected_at": "2026-12-09T12:54:00+02:00",
+     "passed": false,
+     "role": "between"
+    },
+    {
+     "code": 40001,
+     "name_he": "שוהם מרכז",
+     "name_en": null,
+     "lat": 31.998,
+     "lon": 34.9,
+     "scheduled_at": "2026-12-09T12:58:00+02:00",
+     "expected_at": "2026-12-09T12:58:00+02:00",
+     "passed": false,
+     "role": "alight"
+    }
+   ],
+   "bus": {
+    "source": "estimated",
+    "state": "not_started",
+    "lat": 31.99,
+    "lon": 34.95,
+    "delay_min": null,
+    "gps_age_min": null,
+    "last_seen": null
+   },
+   "bus_after": -1,
+   "stops_to_go": null
+  }
+ ],
+ "check": {
+  "legs": [
+   {
+    "minutes": 0,
+    "eta": "2026-12-09T12:36:00+02:00",
+    "delay_min": 1,
+    "gps_age_min": 0,
+    "source": "live",
+    "passed": "yes"
+   },
+   {
+    "minutes": 10,
+    "eta": "2026-12-09T12:50:00+02:00",
+    "delay_min": null,
+    "gps_age_min": null,
+    "source": "timetable",
+    "passed": "no"
+   }
+  ],
+  "connections": [
+   {
+    "walk_m": 116,
+    "walk_min": 2,
+    "slack_min": 3,
+    "risk": "tight",
+    "basis": "default",
+    "fallback_min": 55
+   }
+  ],
+  "trust": "orange",
+  "trust_reason": {
+   "kind": "change_risk",
+   "stop_code": 35537,
+   "stop_name_he": "צומת חבל מודיעין",
+   "stop_name_en": null,
+   "line": "173",
+   "slack_min": 4,
+   "delay_min": null,
+   "on_time_pct": null,
+   "gps_age_min": null
+  },
+  "catchable": true
+ },
+ "missed": null,
+ "arrive_at": "2026-12-09T13:00:00+02:00",
+ "as_of": "2026-12-09T12:40:00+02:00"
+}

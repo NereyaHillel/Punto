@@ -3,7 +3,7 @@
 import { OptionCard } from "@/components/option-card";
 import type { Item } from "@/lib/chat-state";
 import { strings } from "@/lib/strings";
-import type { Sort } from "@/lib/types";
+import type { Journey, Sort } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -13,6 +13,7 @@ type Props = {
   active?: boolean;
   onOpen: (journey: string) => void;
   onSort: (sort: Sort) => void;
+  onStart?: (journey: Journey) => void;
 };
 
 const sorts: [Sort, string][] = [
@@ -22,7 +23,7 @@ const sorts: [Sort, string][] = [
 
 /** The options as cards: one open at a time, with the sort switch above. No options → nothing
  * (the assistant's own sentence explains). */
-export function OptionsView({ item, busy, active = true, onOpen, onSort }: Props) {
+export function OptionsView({ item, busy, active = true, onOpen, onSort, onStart }: Props) {
   const { options, sort, walk_line: walk } = item.data;
   if (options.length === 0) return null;
   return (
@@ -56,6 +57,7 @@ export function OptionsView({ item, busy, active = true, onOpen, onSort }: Props
           open={item.open === journey.id}
           active={active}
           onOpen={() => onOpen(journey.id)}
+          onStart={active && onStart ? () => onStart(journey) : undefined}
         />
       ))}
     </div>

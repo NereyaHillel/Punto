@@ -112,3 +112,31 @@ def test_stops_past_the_end_of_the_road():
     got = line([A, past, before], [A, B])
     assert got.source == "road"
     near(got.along(1, 1.0), B)
+
+
+ROAD_STOPS = [(32.000, 34.800), (32.010, 34.800), (32.020, 34.800), (32.030, 34.800)]
+ROAD = [
+    (32.000, 34.800),
+    (32.005, 34.803),
+    (32.010, 34.800),
+    (32.015, 34.803),
+    (32.020, 34.800),
+    (32.025, 34.803),
+    (32.030, 34.800),
+]
+
+
+def test_between_road_line():
+    got = line(ROAD_STOPS, ROAD)
+    assert got.source == "road"
+    cut = got.between(1, 3)
+    assert cut[0] == got.along(1, 0.0)
+    assert cut[-1] == got.along(2, 1.0)
+    assert (32.015, 34.803) in cut and (32.025, 34.803) in cut
+    assert (32.005, 34.803) not in cut
+
+
+def test_between_straight_line():
+    got = line(ROAD_STOPS, None)
+    assert got.between(1, 3) == ROAD_STOPS[1:4]
+    assert got.between(0, 1) == ROAD_STOPS[:2]

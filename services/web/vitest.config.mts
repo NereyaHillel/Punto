@@ -11,5 +11,10 @@ export default defineConfig({
       "server-only": fileURLToPath(new URL("./vitest.server-only.ts", import.meta.url)),
     },
   },
-  test: { environment: "node", unstubGlobals: true, unstubEnvs: true },
+  test: {
+    environment: "node",
+    unstubGlobals: true,
+    unstubEnvs: true,
+    include: ["src/**/*.test.{ts,tsx}"], // e2e/ is Playwright's
+  },
 });

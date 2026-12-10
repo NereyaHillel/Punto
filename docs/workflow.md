@@ -185,7 +185,7 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 
 **Goal:** *Start* opens the trip screen: a map and a stop list with the bus on the line (dashed when estimated), refreshed every 30 s.
 
-**Done when:** Playwright: chat → map confirm → option cards, top one expanded → *Start* → map (services mocked). Added to `pr.yml`.
+**Done when:** Playwright: chat → map confirm → option cards, top one expanded → *Start* → map (services mocked). Added to `pr.yml`. Design: [2026-12-09-trip-screen-design.md](superpowers/specs/2026-12-09-trip-screen-design.md); done when it merges.
 
 ## Step 14: Deploy to EC2
 

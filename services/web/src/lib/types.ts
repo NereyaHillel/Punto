@@ -108,6 +108,50 @@ export type JourneyCheck = {
   catchable: boolean;
 };
 
+// The trip screen (trip-screen design): transit's journey tracking, as it sends it.
+export type TrackBus = {
+  source: "live" | "estimated";
+  state: "not_started" | "on_route" | "finished";
+  lat: number;
+  lon: number;
+  delay_min: number | null;
+  gps_age_min: number | null;
+  last_seen: { lat: number; lon: number; at: string } | null;
+};
+
+export type TrackedStop = {
+  code: number;
+  name_he: string;
+  name_en: string | null;
+  lat: number;
+  lon: number;
+  scheduled_at: string;
+  expected_at: string;
+  passed: boolean;
+  role: "board" | "alight" | "between";
+};
+
+export type TrackedLeg = {
+  line: { short_name: string; line_ref: number; agency_id: number; headsign: string };
+  trip: { id: string; service_date: string };
+  state: "done" | "riding" | "waiting";
+  stops: TrackedStop[]; // the rider's stops only
+  bus: TrackBus;
+  bus_after: number; // index in `stops` just passed; -1 before boarding
+  stops_to_go: number | null; // the current leg only
+};
+
+export type JourneyTracking = {
+  current_leg: number | null; // null: arrived
+  legs: TrackedLeg[];
+  check: JourneyCheck;
+  // The trip can't be made as planned: plan again (first bus left before the rider started,
+  // or a change ahead has no time left).
+  missed?: { kind: "first_bus" | "change"; fallback_min: number | null } | null;
+  arrive_at: string;
+  as_of: string;
+};
+
 export type Colour = "green" | "orange" | "red";
 
 export type Bus = {
@@ -146,4 +190,5 @@ export type Action =
       destination: Place;
     }
   | { type: "set_sort"; sort: Sort }
-  | { type: "by_bus" };
+  | { type: "by_bus" }
+  | { type: "replan" };

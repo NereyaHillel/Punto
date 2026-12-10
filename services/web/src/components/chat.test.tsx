@@ -195,3 +195,89 @@ describe("the walk suggestion", () => {
     expect((screen.getByRole("button", { name: "באוטובוס בכל זאת" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe("the trip screen from the chat", () => {
+  const journeyOption = {
+    id: "T85@2026-12-09",
+    legs: [{
+      line: { short_name: "85", line_ref: 85, agency_id: 3, headsign: "" },
+      trip: { id: "T85", service_date: "2026-12-09" },
+      board: { code: 1, name_he: "ברקת", name_en: null, lat: 32, lon: 34.9, time: "2026-12-09T12:40:00+02:00", scheduled_time: "2026-12-09T12:40:00+02:00", stop_index: 0 },
+      alight: { code: 2, name_he: "שוהם מרכז", name_en: null, lat: 32.01, lon: 34.95, time: "2026-12-09T13:05:00+02:00", scheduled_time: "2026-12-09T13:05:00+02:00", stop_index: 5 },
+      delay_min: null, gps_age_min: null, source: "timetable",
+    }],
+    connections: [], access_walk: { walk_m: 100, walk_min: 2 }, egress_walk: { walk_m: 100, walk_min: 2 },
+    leave_at: "2026-12-09T12:38:00+02:00", arrive_at: "2026-12-09T13:07:00+02:00", total_min: 29, walk_m: 200,
+    buses: 1, slower_than_walking: false, trust: "green", trust_reason: null,
+  };
+  const options = frames(
+    ["conversation", { conversation_id: "c1" }],
+    ["options", { options: [journeyOption], walk_direct: { walk_m: 2600, walk_min: 32 }, walk_suggested: false,
+      walk_line: 32, empty_reason: null, next_departure: null, sort: "fastest", time: null, time_type: "depart_at" }],
+    ["text", { text: "מצאתי אפשרות אחת" }],
+    ["done", {}],
+  );
+
+  const tracking = {
+    current_leg: 0,
+    legs: [{
+      line: journeyOption.legs[0].line, trip: journeyOption.legs[0].trip, state: "waiting",
+      stops: [
+        { code: 1, name_he: "ברקת", name_en: null, lat: 32, lon: 34.9, scheduled_at: "2026-12-09T12:40:00+02:00", expected_at: "2026-12-09T12:40:00+02:00", passed: false, role: "board" },
+        { code: 2, name_he: "שוהם מרכז", name_en: null, lat: 32.01, lon: 34.95, scheduled_at: "2026-12-09T13:05:00+02:00", expected_at: "2026-12-09T13:05:00+02:00", passed: false, role: "alight" },
+      ],
+      bus: { source: "estimated", state: "not_started", lat: 32, lon: 34.9, delay_min: null, gps_age_min: null, last_seen: null },
+      bus_after: -1, stops_to_go: 1,
+    }],
+    check: { legs: [], connections: [], trust: "green", trust_reason: null, catchable: true },
+    missed: null, arrive_at: "2026-12-09T13:07:00+02:00", as_of: "2026-12-09T12:35:00+02:00",
+  };
+
+  async function shown(...more: Response[]) {
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+      const url = String(input);
+      if (url === "/api/v1/chat") return chats.shift() ?? sse(reply("…"));
+      if (url.includes("/shapes/")) return Response.json({ points: [] });
+      if (url === "/api/v1/journey-trackings") return Response.json(tracking);
+      return new Response("down", { status: 503 }); // the card's live check: not needed here
+    });
+    const chats = [sse(options), ...more];
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
+    render(<Chat />);
+    type("לשוהם");
+    fireEvent.submit(input().closest("form")!);
+    await screen.findByText("מצאתי אפשרות אחת");
+    return fetch;
+  }
+
+  it("start opens the trip screen from the open card", async () => {
+    await shown();
+    fireEvent.click(screen.getByRole("button", { name: "התחלה" }));
+    expect(await screen.findByRole("button", { name: "לצ'אט" })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "הודעה" })).toBeNull(); // the chat is out of view
+  });
+
+  it("back returns to the chat as it was", async () => {
+    await shown();
+    fireEvent.click(screen.getByRole("button", { name: "התחלה" }));
+    await screen.findByRole("button", { name: "לצ'אט" });
+    await act(async () => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(screen.getByText("מצאתי אפשרות אחת")).toBeTruthy();
+    expect(screen.getAllByRole("button", { expanded: true })).toHaveLength(1); // the card still open
+    fireEvent.click(screen.getByRole("button", { name: "התחלה" }));
+    fireEvent.click(await screen.findByRole("button", { name: "לצ'אט" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "הודעה" })).toBeTruthy());
+  });
+
+  it("replan goes to the chat and sends the action", async () => {
+    const fetch = await shown(sse(reply("מתכננים מחדש מהמקום שלכם.")));
+    fireEvent.click(screen.getByRole("button", { name: "התחלה" }));
+    fireEvent.click(await screen.findByRole("button", { name: "פספסתי את האוטובוס" }));
+    await screen.findByText("מתכננים מחדש מהמקום שלכם.");
+    const sent = fetch.mock.calls.filter((c) => String(c[0]) === "/api/v1/chat").map((c) => JSON.parse(String(c[1]!.body)));
+    expect(sent.at(-1)).toMatchObject({ conversation_id: "c1", action: { type: "replan" } });
+  });
+});

@@ -101,6 +101,9 @@ class Settings(BaseSettings):
     journey_reload_check_minutes: float = 10
     journey_build_timeout_s: float = 300  # the query that reads every trip (42 s locally)
     journey_fallback_ahead_minutes: float = 180
+    # The trip screen: a first bus GPS saw leave this long before the rider pressed start
+    # was missed; less, and the rider is probably on it (pressed start just after boarding).
+    follow_start_grace_minutes: float = 2
     journey_store_autostart: bool = True  # build and keep the timetable in memory at start
 
     @field_validator("database_url")

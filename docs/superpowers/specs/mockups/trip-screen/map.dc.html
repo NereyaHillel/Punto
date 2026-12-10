@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>מסך הנסיעה: מפה</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700&family=Secular+One&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1b4fd1}a:hover{color:#142038}
+</style>
+</helmet>
+<div dir="rtl" style="width: 390px; height: 844px; box-sizing: border-box; background: #f2f4f7; font-family: 'IBM Plex Sans Hebrew', sans-serif; color: #142038; display: flex; flex-direction: column">
+  <header style="background: #fff; border-bottom: 1px solid #dde2ea; padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; align-items: center; justify-content: space-between">
+      <a href="#" style="display: flex; align-items: center; gap: 4px; min-height: 44px; text-decoration: none; color: #142038; font-size: 15px">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>לצ'אט</a>
+      <span style="display: flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: #fff4e5; color: #9a5300; font-size: 13px; font-weight: 600">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 1.5a4.5 4.5 0 0 1 0 9z" fill="currentColor"/></svg>כדאי לשים לב</span>
+    </div>
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+      <div style="display: flex; flex-direction: column; gap: 2px">
+        <span style="font-size: 20px; font-weight: 700">לשוהם מרכז</span>
+        <span style="font-size: 14px; color: #4a5568">מגיעים <b style="color: #142038">12:56</b> · עוד 18 דק'</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 5px">
+        <span style="background: #ffc928; border-radius: 6px; padding: 2px 8px; font-family: 'Secular One', sans-serif; font-size: 17px">173</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4a5568" stroke-width="2" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+        <span style="background: #ffc928; border-radius: 6px; padding: 2px 8px; font-family: 'Secular One', sans-serif; font-size: 17px">444</span>
+      </div>
+    </div>
+    <div role="group" aria-label="תצוגה" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: #f2f4f7; border-radius: 12px; padding: 3px">
+      <button aria-pressed="false" style="min-height: 40px; border: 0; border-radius: 10px; background: transparent; font: inherit; font-size: 14px; color: #4a5568">תחנות</button>
+      <button aria-pressed="true" style="min-height: 40px; border: 0; border-radius: 10px; background: #fff; box-shadow: 0 1px 2px rgba(20,32,56,.15); font: inherit; font-size: 14px; font-weight: 600; color: #142038">מפה</button>
+    </div>
+  </header>
+
+  <div style="position: relative; flex: 1; overflow: hidden; background: #ece9e2">
+    <svg width="390" height="560" viewBox="0 0 390 560" role="img" aria-label="מפה: הקו מברקת לשוהם, האוטובוס בדרך לכביש 444" style="display: block">
+      <rect width="390" height="560" fill="#ece9e2"/>
+      <path d="M0 120 L390 160" stroke="#fff" stroke-width="10"/>
+      <path d="M0 330 L390 300" stroke="#fff" stroke-width="12"/>
+      <path d="M120 0 L160 560" stroke="#fff" stroke-width="8"/>
+      <path d="M300 0 L260 560" stroke="#fff" stroke-width="8"/>
+      <path d="M0 470 L390 440" stroke="#fff" stroke-width="7"/>
+      <rect x="180" y="180" width="70" height="50" fill="#dfe8d0"/>
+      <rect x="30" y="380" width="80" height="40" fill="#dfe8d0"/>
+      <polyline points="320,70 300,110 285,150" fill="none" stroke="#9aa5b5" stroke-width="6" stroke-linecap="round"/>
+      <polyline points="285,150 270,200 250,260 215,305 190,330" fill="none" stroke="#1b4fd1" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      <polyline points="190,330 180,350" fill="none" stroke="#4a5568" stroke-width="3" stroke-dasharray="2 5" stroke-linecap="round"/>
+      <polyline points="180,350 150,400 120,450 100,490" fill="none" stroke="#6f8fdc" stroke-width="5" stroke-dasharray="10 7" stroke-linecap="round"/>
+      <circle cx="320" cy="70" r="7" fill="#fff" stroke="#9aa5b5" stroke-width="3"/>
+      <circle cx="300" cy="110" r="5" fill="#9aa5b5"/>
+      <circle cx="270" cy="200" r="6" fill="#1b4fd1" stroke="#fff" stroke-width="2"/>
+      <circle cx="250" cy="260" r="6" fill="#1b4fd1" stroke="#fff" stroke-width="2"/>
+      <circle cx="190" cy="330" r="8" fill="#fff" stroke="#1b4fd1" stroke-width="4"/>
+      <circle cx="180" cy="350" r="8" fill="#fff" stroke="#6f8fdc" stroke-width="4"/>
+      <circle cx="150" cy="400" r="5" fill="#6f8fdc"/>
+      <circle cx="100" cy="490" r="8" fill="#fff" stroke="#6f8fdc" stroke-width="4"/>
+      <circle cx="285" cy="150" r="15" fill="#1b4fd1" stroke="#fff" stroke-width="4"/>
+      <rect x="278" y="142" width="14" height="13" rx="3" fill="none" stroke="#fff" stroke-width="2"/>
+      <path d="M278 149h14" stroke="#fff" stroke-width="2"/>
+      <path d="M92 505 l8 -14 l8 14 z" fill="#142038"/>
+    </svg>
+    <span style="position: absolute; left: 6px; bottom: 132px; font-size: 10px; color: #4a5568; background: rgba(255,255,255,.8); padding: 1px 4px; direction: ltr">© OpenStreetMap</span>
+    <div style="position: absolute; right: 12px; left: 12px; bottom: 12px; background: #fff; border: 1px solid #dde2ea; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 2px 8px rgba(20,32,56,.12)">
+      <div style="display: flex; align-items: center; justify-content: space-between">
+        <span style="font-size: 13px; color: #4a5568">התחנה הבאה</span>
+        <span style="display: flex; align-items: center; gap: 5px; font-size: 13px; color: #0f7040">
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="currentColor"/></svg>בדרך · GPS מלפני 3 דק'</span>
+      </div>
+      <div style="display: flex; align-items: baseline; justify-content: space-between">
+        <span style="font-size: 17px; font-weight: 700">כביש 444/צומת ברקת</span>
+        <span style="font-size: 17px; font-weight: 700">12:40</span>
+      </div>
+      <span style="font-size: 13px; color: #9a5300">עוד 2 תחנות עד ההחלפה בבן גוריון/האלה · 4 דק' לפני ה-444</span>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

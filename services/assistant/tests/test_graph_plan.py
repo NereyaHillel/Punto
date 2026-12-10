@@ -5,7 +5,7 @@ from fakes import LATEST, Chat, FakeTransit, names, place, said, texts
 from samples import journey as a_journey
 from samples import leg, plan_v2
 
-from assistant.graph import ByBus, ConfirmPlaces, SetSort
+from assistant.graph import ByBus, ConfirmPlaces, Replan, SetSort
 from assistant.transit_tools import TransitRefused
 from assistant.words import say
 
@@ -372,3 +372,40 @@ async def test_by_bus_with_only_a_later_bus_still_says_the_walk(settings):
     events = await chat.say(action=ByBus(type="by_bus"))
     assert texts(events)[-1] == say("walk_too", "en", minutes=8)
     assert events[1][1]["options"] == [NEXT]  # the later bus is still a card
+
+
+REPLAN = Replan(type="replan")
+
+
+async def test_replan_from_gps(settings):
+    chat = await confirmed(settings, time="2026-12-08T16:00")
+    chat.location = (32.08, 34.78)  # the rider missed the bus somewhere else
+    events = await chat.say(action=REPLAN)
+    assert names(events) == ["text", "options", "text"]
+    assert texts(events)[0] == say("replan_ok", "en")
+    sent = last_plan(chat)
+    assert sent["origin"] == {"lat": 32.08, "lon": 34.78}
+    assert sent["destination"] == {"lat": 32.0745, "lon": 34.792}
+    assert (sent["time"], sent["time_type"]) == (None, "depart_at")
+    assert chat.conversation.trip.origin.name == "My location"
+    assert len(chat.model.calls) == 1  # a button: no model
+
+
+async def test_replan_without_gps_keeps_origin(settings):
+    chat = await confirmed(settings)
+    chat.location = None
+    await chat.say(action=SetSort(type="set_sort", sort="least_walking"))
+    events = await chat.say(action=REPLAN)
+    assert "confirm_places" not in names(events)
+    sent = last_plan(chat)
+    assert sent["origin"] == {"lat": 32.0741, "lon": 34.7922}
+    assert sent["sort"] == "least_walking"
+    # Not "from where you are": we don't know where that is.
+    assert texts(events)[0] == say("replan_same_origin", "en")
+
+
+async def test_replan_never_suggests_walking(settings):
+    chat = await confirmed(settings, plan=SHORT, time="now")
+    chat.conversation.trip.walk_offered = False
+    events = await chat.say(action=REPLAN)
+    assert "options" in names(events) and "walk_suggestion" not in names(events)

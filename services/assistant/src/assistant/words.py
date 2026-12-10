@@ -87,6 +87,14 @@ SENTENCES: dict[str, dict[str, str]] = {
         "he": "הכי מהיר ללכת: בערך {minutes} דקות.",
     },
     "by_bus_ok": {"en": "OK, by bus.", "he": "בסדר, באוטובוס."},
+    "replan_same_origin": {
+        "en": "Planning again from your starting point, leaving now.",
+        "he": "מתכננים מחדש מנקודת היציאה, מעכשיו.",
+    },
+    "replan_ok": {
+        "en": "Planning again from where you are.",
+        "he": "מתכננים מחדש מהמקום שלכם.",
+    },
     "walk_too": {
         "en": "You can also walk: about {minutes} minutes.",
         "he": "אפשר גם ללכת ברגל: בערך {minutes} דקות.",
