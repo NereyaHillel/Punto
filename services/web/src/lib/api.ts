@@ -1,5 +1,5 @@
 import { parseEvents, type ServerEvent } from "@/lib/sse";
-import type { Action, Arrivals, Journey, JourneyCheck, JourneyTracking, Reliability } from "@/lib/types";
+import type { Action, Arrivals, Journey, JourneyCheck, JourneyTracking, Reliability, StopItem } from "@/lib/types";
 
 export class ChatHttpError extends Error {
   constructor(readonly status: number) {
@@ -96,3 +96,9 @@ export const getShape = (trip: string, from: number, to: number, signal?: AbortS
     `/api/v1/shapes/${encodeURIComponent(trip)}?${new URLSearchParams({ from: String(from), to: String(to) })}`,
     signal,
   );
+
+/** The bus stops in a map box [west, south, east, north]; null if they can't be loaded. */
+export async function getStopsInBox(box: [number, number, number, number], signal: AbortSignal): Promise<StopItem[] | null> {
+  const found = await getJson<{ items: StopItem[] }>(`/api/v1/stops?bbox=${box.join(",")}`, signal);
+  return found?.items ?? null;
+}

@@ -361,7 +361,7 @@ async def test_a_named_origin_is_kept_for_the_next_trip(settings):
     await chat.say()
     await chat.say(action=CONFIRM)
     events = await chat.say("now the beach")
-    assert events[-1][1]["origin"] == [CONFIRM.origin.model_dump()]
+    assert events[-1][1]["origin"] == [CONFIRM.origin.model_dump(exclude_none=True)]
 
 
 async def test_by_bus_with_only_a_later_bus_still_says_the_walk(settings):

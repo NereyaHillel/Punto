@@ -72,7 +72,7 @@ export function Chat() {
       }
     >
       {state.items.length === 0 ? (
-        <Opening disabled={state.busy} onExample={(message) => send({ message })} />
+        <Opening />
       ) : (
         state.items.map((item) => {
           if (item.kind === "me" || item.kind === "bot" || item.kind === "error")

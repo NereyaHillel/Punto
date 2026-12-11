@@ -228,6 +228,303 @@
         }
       ],
       "places_unavailable": false
+    },
+    "bareket": {
+      "items": [
+        {
+          "kind": "town",
+          "name_he": "ברקת",
+          "name_en": "Bareket",
+          "lat": 32.0154365,
+          "lon": 34.944414583333334,
+          "stops": 12
+        },
+        {
+          "kind": "town",
+          "name_he": "בני ברק",
+          "name_en": "Bnei Brak",
+          "lat": 32.08883393627448,
+          "lon": 34.835462132352944,
+          "stops": 204
+        },
+        {
+          "code": 60410,
+          "name_he": "אבני החושן/ברקת",
+          "name_en": "Avne HaHoshen/Bareket",
+          "city_he": "גבעת זאב",
+          "city_en": "Giv'at Ze'ev",
+          "lat": 31.835361,
+          "lon": 35.171622,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 16485,
+          "name_he": "אודם/ברקת",
+          "name_en": "Odem/Bareket",
+          "city_he": "ערד",
+          "city_en": "Arad",
+          "lat": 31.26542,
+          "lon": 35.227039,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 51291,
+          "name_he": "אודם/ברקת",
+          "name_en": "Odem/Bareket",
+          "city_he": "צפת",
+          "city_en": "Safed",
+          "lat": 32.967237,
+          "lon": 35.510624,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 63135,
+          "name_he": "אלמוג/ברקת",
+          "name_en": "Almog/Bareket",
+          "city_he": "שערי תקווה",
+          "city_en": "Sha'are Tikva",
+          "lat": 32.12483,
+          "lon": 35.02563,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 35794,
+          "name_he": "בגין/ברקת",
+          "name_en": "Begin/Bareket",
+          "city_he": "חולון",
+          "city_en": "Holon",
+          "lat": 32.004363,
+          "lon": 34.771845,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "kind": "place",
+          "name": "ברקת, מועצה אזורית חבל מודיעין, נפת פתח תקווה, מחוז המרכז, ישראל",
+          "category": "place/village",
+          "lat": 32.0188526,
+          "lon": 34.943779
+        },
+        {
+          "kind": "place",
+          "name": "ברקת, אבן ספיר, מועצה אזורית מטה יהודה, נפת ירושלים, מחוז ירושלים, 9574320, ישראל",
+          "category": "highway/residential",
+          "lat": 31.7662265,
+          "lon": 35.1345112
+        },
+        {
+          "kind": "place",
+          "name": "ברקת, גילה, ירושלים, נפת ירושלים, מחוז ירושלים, 9119201, ישראל",
+          "category": "highway/residential",
+          "lat": 31.729158,
+          "lon": 35.1911943
+        },
+        {
+          "kind": "place",
+          "name": "ברקת, רמת אפעל, רמת גן, נפת תל אביב, מחוז תל אביב, 5262657, ישראל",
+          "category": "highway/residential",
+          "lat": 32.0427888,
+          "lon": 34.836673
+        },
+        {
+          "kind": "place",
+          "name": "ברקת, אזור התעשייה רמת סיב, איזור תעשייה רמת סיב, פתח תקווה, נפת פתח תקווה, מחוז המרכז, 4912601, ישראל",
+          "category": "highway/residential",
+          "lat": 32.089563,
+          "lon": 34.8585535
+        }
+      ],
+      "places_unavailable": false
+    },
+    "shoham": {
+      "items": [
+        {
+          "kind": "town",
+          "name_he": "שוהם",
+          "name_en": "Shoham",
+          "lat": 31.995868166666657,
+          "lon": 34.94505377380952,
+          "stops": 84
+        },
+        {
+          "kind": "town",
+          "name_he": "נחל שורק",
+          "name_en": "Nahal Sorek",
+          "lat": 31.78292303225806,
+          "lon": 34.80948519354839,
+          "stops": 31
+        },
+        {
+          "code": 5861,
+          "name_he": "אבן ספיר/שוהם",
+          "name_en": "Even Sapir/Shoham",
+          "city_he": "אבן ספיר",
+          "city_en": "Even Sapir",
+          "lat": 31.764487,
+          "lon": 35.132935,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 2328,
+          "name_he": "אבני החושן/שוהם",
+          "name_en": "Avnei HaHoshen/Shoham",
+          "city_he": "כפר ורדים",
+          "city_en": "Kfar Vradim",
+          "lat": 33.006954,
+          "lon": 35.25188,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 57387,
+          "name_he": "אבני החושן/שוהם",
+          "name_en": "Avnei HaHoshen/Shoham",
+          "city_he": "כפר ורדים",
+          "city_en": "Kfar Vradim",
+          "lat": 33.005114,
+          "lon": 35.25502,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 59852,
+          "name_he": "ברקת/שוהם",
+          "name_en": "Bareket/Shoham",
+          "city_he": "גילון",
+          "city_en": "Gilon",
+          "lat": 32.903547,
+          "lon": 35.233714,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 6042,
+          "name_he": "גרנט/שוהם",
+          "name_en": "Granat/Shoham",
+          "city_he": "אבן ספיר",
+          "city_en": "Even Sapir",
+          "lat": 31.76557,
+          "lon": 35.133588,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "kind": "place",
+          "name": "שוהם, נפת רמלה, מחוז המרכז, ישראל",
+          "category": "place/town",
+          "lat": 31.9968113,
+          "lon": 34.9464444
+        },
+        {
+          "kind": "place",
+          "name": "שהם, נפת רמלה, מחוז המרכז, ישראל",
+          "category": "boundary/administrative",
+          "lat": 32.0004845,
+          "lon": 34.9465419
+        },
+        {
+          "kind": "place",
+          "name": "שוהם, אבן ספיר, מועצה אזורית מטה יהודה, נפת ירושלים, מחוז ירושלים, 9574320, ישראל",
+          "category": "highway/residential",
+          "lat": 31.7623532,
+          "lon": 35.134636
+        },
+        {
+          "kind": "place",
+          "name": "שוהם, גילה, ירושלים, נפת ירושלים, מחוז ירושלים, 9695102, ישראל",
+          "category": "highway/residential",
+          "lat": 31.7313227,
+          "lon": 35.1838609
+        },
+        {
+          "kind": "place",
+          "name": "שוהם, נווה סביון, שכונת האקדמאים, אור יהודה, נפת תל אביב, מחוז תל אביב, 6040725, ישראל",
+          "category": "highway/living_street",
+          "lat": 32.0284921,
+          "lon": 34.858771
+        }
+      ],
+      "places_unavailable": false
+    },
+    "checkpoint": {
+      "items": [
+        {
+          "kind": "town",
+          "name_he": "תל אביב יפו",
+          "name_en": "Tel Aviv Yafo",
+          "lat": 32.07777621629486,
+          "lon": 34.78867124248299,
+          "stops": 958
+        },
+        {
+          "code": 20148,
+          "name_he": "דרך תל אביב/פישמן",
+          "name_en": "Tel Aviv Road/Fishman",
+          "city_he": "הרצליה",
+          "city_en": "Hertsliya",
+          "lat": 32.172788,
+          "lon": 34.815224,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 28627,
+          "name_he": "ת.מרכזית תל אביב קומה 6/הורדה",
+          "name_en": "Tel Aviv Central Station 6th Floor/Alight",
+          "city_he": "תל אביב יפו",
+          "city_en": "Tel Aviv Yafo",
+          "lat": 32.055512,
+          "lon": 34.780335,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 21256,
+          "name_he": "ת.מרכזית תל אביב קומה 6/רציפים",
+          "name_en": "Tel Aviv Central Bus Station 6th Floor/Platforms",
+          "city_he": "תל אביב יפו",
+          "city_en": "Tel Aviv Yafo",
+          "lat": 32.05590800000001,
+          "lon": 34.779085,
+          "platforms": 21,
+          "kind": "stop"
+        },
+        {
+          "code": 28624,
+          "name_he": "ת.מרכזית תל אביב קומה 6/רציפים",
+          "name_en": "Tel Aviv Central Bus Station 6th Floor/Platforms",
+          "city_he": "תל אביב יפו",
+          "city_en": "Tel Aviv Yafo",
+          "lat": 32.056487,
+          "lon": 34.779648,
+          "platforms": 7,
+          "kind": "stop"
+        },
+        {
+          "code": 23013,
+          "name_he": "ת.מרכזית תל אביב קומה 7/הורדה",
+          "name_en": "Tel Aviv Central Bus Station 7th Floor/Alight",
+          "city_he": "תל אביב יפו",
+          "city_en": "Tel Aviv Yafo",
+          "lat": 32.055636,
+          "lon": 34.780466,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "kind": "place",
+          "name": "צ'ק פוינט, 5, הסוללים, ביצרון ורמת ישראל, תל־אביב–יפו, נפת תל אביב, מחוז תל אביב, 6789731, ישראל",
+          "category": "building/commercial",
+          "lat": 32.0696326,
+          "lon": 34.795999
+        }
+      ],
+      "places_unavailable": false
     }
   },
   "next_buses": {

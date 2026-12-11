@@ -64,6 +64,10 @@
 .punto-pin-destination { width: 22px; height: 22px; background: var(--color-road); }
 .punto-pin-dot { width: 14px; height: 14px; background: var(--color-passed); }
 
-/* The bus on the trip map: filled when seen live, a dashed ring when only estimated. */
+/* The bus on the trip map: filled when seen live, a white middle when only estimated. */
 .punto-bus { display: block; width: 30px; height: 30px; border-radius: 9999px; background: var(--color-road); border: 4px solid #fff; box-shadow: 0 0 0 2px var(--color-road), 0 1px 4px rgb(0 0 0 / 0.4); box-sizing: border-box; }
-.punto-bus-estimated { background: #fff; border: 3px dashed var(--color-road); box-shadow: 0 1px 4px rgb(0 0 0 / 0.3); }
+.punto-bus-estimated { background: #fff; border: 4px solid var(--color-road); box-shadow: 0 1px 4px rgb(0 0 0 / 0.3); }
+
+
+/* A walk in the open card's line: round grey dots, the same width as the bus line. */
+.punto-walk-dots { background-image: radial-gradient(circle, var(--color-passed) 1.6px, transparent 2px); background-size: 100% 7px; background-repeat: repeat-y; background-position: center top; }

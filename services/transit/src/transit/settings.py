@@ -26,6 +26,7 @@ class Settings(BaseSettings):
 
     # Search (step 3)
     stop_search_min_similarity: float = 0.4
+    place_towns: int = 2  # towns listed first in /v1/places and find_place
     nominatim_url: str = "https://nominatim.openstreetmap.org"
     nominatim_user_agent: str = "Punto/0.1"  # set a contact before launch (Nominatim policy)
     nominatim_timeout_s: float = 5

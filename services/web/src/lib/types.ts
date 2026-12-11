@@ -1,7 +1,11 @@
 // The shapes of what the services send, as far as the interface reads them (see the
 // contracts in contracts/openapi/). Nothing here is worked out by web.
 
-export type Place = { name: string; lat: number; lon: number };
+/** A place on the confirm card; `stop_code` when the rider tapped that bus stop. */
+export type Place = { name: string; lat: number; lon: number; stop_code?: number };
+
+/** A bus stop in a map view (transit's `/v1/stops?bbox=`). */
+export type StopItem = { code: number; name_he: string; name_en: string | null; city_he: string | null; lat: number; lon: number };
 
 export type ConfirmData = { confirmation: string; origin: Place[]; destination: Place[] };
 

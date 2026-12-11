@@ -18,7 +18,7 @@ from transit.problems import Problem
 from transit.reliability import Figure, ReliabilityService, day_type_of, select
 from transit.route_line import LineCache
 from transit.settings import Settings
-from transit.stop_search import in_israel, is_stop_code, parse_near, search_stops
+from transit.stop_search import in_israel, is_stop_code, parse_near, search_stops, search_towns
 from transit.stride import StrideClient
 from transit.tracking import State, tracking
 from transit.trip_candidates import TZ, Point, TimeType
@@ -74,8 +74,17 @@ class NamedPlaceOut(BaseModel):
     lon: float
 
 
+class TownPlaceOut(BaseModel):
+    kind: Literal["town"] = "town"
+    name_he: str
+    name_en: str | None
+    lat: float = Field(description="The average of the town's stops")
+    lon: float
+    stops: int = Field(description="How many stops (sign codes) the town has")
+
+
 class PlacesOut(BaseModel):
-    items: list[Annotated[StopPlaceOut | NamedPlaceOut, Field(discriminator="kind")]]
+    items: list[Annotated[TownPlaceOut | StopPlaceOut | NamedPlaceOut, Field(discriminator="kind")]]
     places_unavailable: bool
 
 
@@ -102,17 +111,16 @@ async def places(
 ) -> PlacesOut:
     q = check_q(q)
     near_point = parse_near(near) if near else None
-    stops, named = await asyncio.gather(
-        search_stops(
-            engine,
-            q,
-            limit=PLACES_STOPS,
-            near=near_point,
-            min_similarity=settings.stop_search_min_similarity,
-        ),
+    similarity = settings.stop_search_min_similarity
+    towns, stops, named = await asyncio.gather(
+        search_towns(engine, q, limit=settings.place_towns, min_similarity=similarity),
+        search_stops(engine, q, limit=PLACES_STOPS, near=near_point, min_similarity=similarity),
         _named_places(nominatim, q, lang),
     )
-    items: list[StopPlaceOut | NamedPlaceOut] = [StopPlaceOut(**asdict(s)) for s in stops]
+    items: list[TownPlaceOut | StopPlaceOut | NamedPlaceOut] = [
+        TownPlaceOut(**asdict(t)) for t in towns
+    ]
+    items += [StopPlaceOut(**asdict(s)) for s in stops]
     items += [NamedPlaceOut(**asdict(p)) for p in named or []]
     return PlacesOut(items=items, places_unavailable=named is None)
 
@@ -120,12 +128,16 @@ async def places(
 # --- trip plans -----------------------------------------------------------------------
 
 WALK_RADIUS_M = (100, 1500)
+MAX_INT = 2_147_483_647  # Postgres integer
 
 
 class PointIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     lat: float
     lon: float
+    stop_code: int | None = Field(
+        None, ge=0, le=MAX_INT, description="This stop only: board or get off here, no walk"
+    )
 
 
 class TripPlanIn(BaseModel):
@@ -165,7 +177,7 @@ class WalkOut(BaseModel):
 def _point(p: PointIn, what: str) -> Point:
     if not in_israel(p.lat, p.lon):
         raise Problem("VALIDATION", 422, f"{what} must be inside Israel")
-    return Point(p.lat, p.lon)
+    return Point(p.lat, p.lon, p.stop_code)
 
 
 def _plan_time(raw: datetime | None, now: datetime, past_min: float, horizon_days: int):
@@ -182,8 +194,6 @@ def _plan_time(raw: datetime | None, now: datetime, past_min: float, horizon_day
 
 
 # --- arrivals -------------------------------------------------------------------------
-
-MAX_INT = 2_147_483_647  # Postgres integer
 
 
 class ArrivalStopOut(BaseModel):

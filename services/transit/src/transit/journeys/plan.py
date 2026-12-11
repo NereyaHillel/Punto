@@ -302,13 +302,22 @@ async def plan_journeys(
     network = snapshot.network
     radius = req.walk_radius_m
 
-    def ends(point: Point) -> list[Access]:
+    def ends(point: Point, what: str) -> list[Access]:
+        if point.stop_code is not None:  # that stop's platforms only, each walked to
+            found = [
+                Access(i, walk_seconds(distance_m(point, Point(st.lat, st.lon)), settings))
+                for i in network.index_of_code(point.stop_code)
+                for st in [network.stops[i]]
+            ]
+            if not found:
+                raise Problem("VALIDATION", 422, f"{what} stop_code is not a bus stop")
+            return found
         return [
             Access(i, walk_seconds(m, settings))
             for i, m in network.near(point.lat, point.lon, radius)
         ]
 
-    access, egress = ends(req.origin), ends(req.destination)
+    access, egress = ends(req.origin, "origin"), ends(req.destination, "destination")
     if not access:
         return empty("no_stops_near_origin")
     if not egress:

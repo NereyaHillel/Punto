@@ -1,10 +1,12 @@
 "use client";
 
 import L from "leaflet";
-import { useEffect } from "react";
-import { MapContainer, Marker, TileLayer, useMap } from "react-leaflet";
+import { useEffect, useState } from "react";
+import { CircleMarker, MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 
-import type { Place } from "@/lib/types";
+import { getStopsInBox } from "@/lib/api";
+import { stopsInView } from "@/lib/stops-in-view";
+import type { Place, StopItem } from "@/lib/types";
 
 import "leaflet/dist/leaflet.css";
 
@@ -13,11 +15,9 @@ export type End = "origin" | "destination";
 export type PlaceMapProps = {
   origin: Place;
   destination: Place;
-  /** Other places the rider might have meant, shown as small dots to tap. */
-  originCandidates: Place[];
-  destinationCandidates: Place[];
   onMove: (end: End, lat: number, lon: number) => void;
-  onPick: (end: End, place: Place) => void;
+  /** A bus stop was tapped: the card decides which end it replaces. */
+  onStop: (stop: StopItem) => void;
 };
 
 const pin = (end: End) =>
@@ -27,48 +27,63 @@ const pin = (end: End) =>
     iconSize: [22, 22],
     iconAnchor: [11, 11],
   });
-const dot = L.divIcon({
-  className: "",
-  html: `<span class="punto-pin punto-pin-dot"></span>`,
-  iconSize: [14, 14],
-  iconAnchor: [7, 7],
-});
 
-function Fit({ points }: { points: [number, number][] }) {
+/** Frames the places when the card opens, and only then: a tapped stop or a dragged pin
+ * keeps the rider's zoom (stops show only when zoomed in). Each confirm card is its own map. */
+export function Fit({ points }: { points: [number, number][] }) {
   const map = useMap();
-  const key = points.map((p) => p.join(",")).join(";");
   useEffect(() => {
     map.fitBounds(L.latLngBounds(points), { padding: [28, 28], maxZoom: 16, animate: false });
-    // re-fit only when the places change
+    // once, on the places the card opened with
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, key]);
+  }, [map]);
   return null;
 }
 
-/** Origin and destination as draggable pins, other candidates as tappable dots. */
-export default function PlaceMap(props: PlaceMapProps) {
-  const { origin, destination } = props;
+/** The bus stops in view (zoomed in only), each a dot to tap, its name on hover. */
+function Stops({ onStop }: { onStop: (stop: StopItem) => void }) {
+  const [stops, setStops] = useState<StopItem[]>([]);
+  const [view] = useState(() => stopsInView(getStopsInBox, setStops));
+  const map = useMapEvents({
+    moveend: () => look(),
+  });
+  const look = () => {
+    const b = map.getBounds();
+    view([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], map.getZoom());
+  };
+  useEffect(() => {
+    look();
+    return view.stop;
+    // once, when the map is ready; moveend does the rest
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return stops.map((stop) => (
+    <CircleMarker
+      key={stop.code}
+      center={[stop.lat, stop.lon]}
+      radius={6}
+      pathOptions={{ color: "#fff", weight: 2, fillColor: "#1b4fd1", fillOpacity: 0.9 }}
+      eventHandlers={{ click: () => onStop(stop) }}
+    >
+      <Tooltip>{`${stop.name_he} (${stop.code})`}</Tooltip>
+    </CircleMarker>
+  ));
+}
+
+/** Origin and destination as draggable pins, and the bus stops around them to tap. */
+export default function PlaceMap({ origin, destination, onMove, onStop }: PlaceMapProps) {
   const ends: [End, Place][] = [
     ["origin", origin],
     ["destination", destination],
   ];
-  const others: [End, Place][] = [
-    ...props.originCandidates.filter((p) => p !== origin).map((p): [End, Place] => ["origin", p]),
-    ...props.destinationCandidates.filter((p) => p !== destination).map((p): [End, Place] => ["destination", p]),
-  ];
   return (
-    <MapContainer
-      center={[origin.lat, origin.lon]}
-      zoom={14}
-      scrollWheelZoom={false}
-      className="h-56 w-full rounded-xl"
-    >
+    <MapContainer center={[origin.lat, origin.lon]} zoom={14} scrollWheelZoom={false} className="h-56 w-full rounded-xl">
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
-      {/* Frame the two chosen places; far-away candidates stay off-screen until tapped. */}
       <Fit points={ends.map(([, p]) => [p.lat, p.lon])} />
+      <Stops onStop={onStop} />
       {ends.map(([end, place]) => (
         <Marker
           key={`${end}-${place.lat}-${place.lon}`}
@@ -78,17 +93,9 @@ export default function PlaceMap(props: PlaceMapProps) {
           eventHandlers={{
             dragend: (e) => {
               const { lat, lng } = (e.target as L.Marker).getLatLng();
-              props.onMove(end, lat, lng);
+              onMove(end, lat, lng);
             },
           }}
-        />
-      ))}
-      {others.map(([end, place]) => (
-        <Marker
-          key={`dot-${end}-${place.lat}-${place.lon}`}
-          position={[place.lat, place.lon]}
-          icon={dot}
-          eventHandlers={{ click: () => props.onPick(end, place) }}
         />
       ))}
     </MapContainer>

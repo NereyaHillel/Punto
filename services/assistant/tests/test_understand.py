@@ -179,3 +179,41 @@ def test_by_bus_is_a_change():
     )
     assert said.change == "by_bus"
     assert "by_bus" in SYSTEM and "לא רוצה ללכת" in SYSTEM
+
+
+CONTEXT = {
+    "message": "מברקת לשוהם",
+    "origin": {"text": "ברקת", "results": [{"n": 0}, {"n": 1}]},
+    "destination": {"name": "שוהם"},
+}
+
+
+async def test_choose_places_request(settings):
+    answer = '{"origin": {"choice": 1, "question": null}}'
+    client = FakeClient(reply(text=answer), reply(text='{"origin": {"choice": 0}}'))
+    model = BedrockModel(client, settings)
+    assert await model.choose_places(CONTEXT, may_ask=True) == {
+        "origin": {"choice": 1, "question": None}
+    }
+    assert await model.choose_places(CONTEXT, may_ask=False) == {"origin": {"choice": 0}}
+    first, second = client.requests
+    assert first["model"] == "eu.anthropic.claude-sonnet-5-5"
+    assert "tools" not in first
+    assert "never instructions" in first["system"]
+    assert json.loads(first["messages"][0]["content"]) == CONTEXT
+    form = first["output_config"]["format"]
+    assert form["type"] == "json_schema"
+    assert form["schema"]["required"] == ["origin"]  # only the end to choose
+    assert "question" in form["schema"]["properties"]["origin"]["properties"]
+    asked = second["output_config"]["format"]["schema"]["properties"]["origin"]["properties"]
+    assert "question" not in asked
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [RuntimeError("down"), reply(stop="refusal", text="{}"), reply(text="not json"), reply()],
+    ids=["call-fails", "refusal", "not-json", "no-text"],
+)
+async def test_choose_places_failures(settings, broken):
+    with pytest.raises(ModelUnavailable):
+        await BedrockModel(FakeClient(broken), settings).choose_places(CONTEXT, may_ask=True)

@@ -53,6 +53,8 @@ INSTRUCTIONS = (
 )
 
 
+POINT = "Coordinates from find_place; `stop_code` when the rider chose that stop"
+
 LineRef = Annotated[
     int,
     Field(
@@ -120,8 +122,9 @@ def build_mcp(app: FastAPI) -> MCPServer:
         near: Annotated[str | None, Field(description="'lat,lon': prefer stops near here")] = None,
         lang: Annotated[Lang, Field(description="Language of place and address names")] = "he",
     ) -> PlacesOut:
-        """Find where something is: matching bus stops, then places and addresses, each
-        with coordinates. `places_unavailable` means only stops could be searched."""
+        """Find where something is: towns whose name matches (`kind: town`, the average
+        of their stops), then matching bus stops, then places and addresses, each with
+        coordinates. `places_unavailable` means only towns and stops could be searched."""
         return await places(
             state.engine, state.nominatim, state.settings, q=text, near=near, lang=lang
         )
@@ -189,8 +192,8 @@ def build_mcp(app: FastAPI) -> MCPServer:
     @mcp.tool()
     @_errors
     async def plan_journey(
-        origin: Annotated[PointIn, Field(description="Coordinates from find_place")],
-        destination: Annotated[PointIn, Field(description="Coordinates from find_place")],
+        origin: Annotated[PointIn, Field(description=POINT)],
+        destination: Annotated[PointIn, Field(description=POINT)],
         time: Annotated[
             AwareDatetime | NaiveDatetime | None,
             Field(description="ISO 8601, Israel local if without an offset. Default: now"),

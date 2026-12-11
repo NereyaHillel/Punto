@@ -16,6 +16,7 @@ ALL_VERSIONS = [
     "004_stop_search",
     "005_reliability",
     "006_trip_shapes",
+    "007_city_search",
 ]
 
 
@@ -79,8 +80,8 @@ def test_upgrade_twice_is_noop(test_db_url):
 
 def test_applies_only_pending_files(test_db_url, mig_dir):
     upgrade(test_db_url, mig_dir)
-    (mig_dir / "007_extra.sql").write_text("CREATE TABLE extra (id int);\n")
-    assert upgrade(test_db_url, mig_dir) == ["007_extra"]
+    (mig_dir / "008_extra.sql").write_text("CREATE TABLE extra (id int);\n")
+    assert upgrade(test_db_url, mig_dir) == ["008_extra"]
     assert "extra" in _tables(test_db_url)
 
 
@@ -94,21 +95,21 @@ def test_edited_applied_migration_is_refused(test_db_url, mig_dir):
 
 def test_failed_migration_rolls_back(test_db_url, mig_dir):
     upgrade(test_db_url, mig_dir)
-    (mig_dir / "007_bad_one.sql").write_text("CREATE TABLE half_done (id int);\nSELECT 1/0;\n")
-    with pytest.raises(MigrationError, match="007_bad_one"):
+    (mig_dir / "008_bad_one.sql").write_text("CREATE TABLE half_done (id int);\nSELECT 1/0;\n")
+    with pytest.raises(MigrationError, match="008_bad_one"):
         upgrade(test_db_url, mig_dir)
     assert "half_done" not in _tables(test_db_url)
-    assert upgrade(test_db_url, MIGRATIONS_DIR) == []  # 007_bad_one was not recorded
+    assert upgrade(test_db_url, MIGRATIONS_DIR) == []  # 008_bad_one was not recorded
 
 
 def test_earlier_files_in_the_same_run_survive_a_later_failure(test_db_url, mig_dir):
-    (mig_dir / "007_good.sql").write_text("CREATE TABLE good (id int);\n")
-    (mig_dir / "008_bad.sql").write_text("SELECT 1/0;\n")
-    with pytest.raises(MigrationError, match="008_bad"):
+    (mig_dir / "008_good.sql").write_text("CREATE TABLE good (id int);\n")
+    (mig_dir / "009_bad.sql").write_text("SELECT 1/0;\n")
+    with pytest.raises(MigrationError, match="009_bad"):
         upgrade(test_db_url, mig_dir)
     assert "good" in _tables(test_db_url)
-    (mig_dir / "008_bad.sql").unlink()
-    assert upgrade(test_db_url, mig_dir) == []  # 001-007 were recorded
+    (mig_dir / "009_bad.sql").unlink()
+    assert upgrade(test_db_url, mig_dir) == []  # 001-008 were recorded
 
 
 def test_models_match_schema(test_db_url):

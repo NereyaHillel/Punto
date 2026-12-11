@@ -4,10 +4,8 @@ only reachable once the rider has confirmed both places.
 
 Events are emitted as (name, data); every sentence comes from words.py."""
 
-import re
 import uuid
 from collections.abc import AsyncIterator
-from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import Any, Literal, TypedDict
 
@@ -17,8 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from assistant import check
 from assistant.facts import facts_for, facts_for_journey
+from assistant.places import Result, ToChoose, checked, merged, model_input, results_of
 from assistant.settings import Settings
-from assistant.state import Conversation, Place, ShownJourney, ShownOption
+from assistant.state import Conversation, Place, PlaceQuestion, ShownJourney, ShownOption
 from assistant.tracing import Trace, TracedTransit
 from assistant.transit_tools import Transit, TransitRefused, TransitUnavailable
 from assistant.understand import Model, ModelUnavailable, Understanding
@@ -30,6 +29,7 @@ class PlaceIn(BaseModel):
     name: str = Field(max_length=300)
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
+    stop_code: int | None = Field(None, ge=0, description="A stop the rider tapped: only it")
 
 
 class ConfirmPlaces(BaseModel):
@@ -81,6 +81,7 @@ class Turn(TypedDict, total=False):
     done: bool  # the reply is complete: nothing else to do
     by_bus: bool  # this turn the rider asked for the bus
     replan: str  # this turn the rider asked to plan again: "here" (GPS) or "same_origin"
+    answering: dict[str, str]  # an answer to our question about a place: end -> its text
 
 
 def _emit(name: str, data: dict[str, Any]) -> None:
@@ -107,9 +108,11 @@ def _merge(conversation: Conversation, said: Understanding, settings: Settings) 
     if said.origin and said.origin != trip.origin_text:
         trip.origin_text, trip.origin = said.origin, None  # to be confirmed again
         conversation.confirmation = None
+        conversation.chosen.pop("origin", None)
     if new_destination:
         trip.destination_text, trip.destination = said.destination, None
         conversation.confirmation = None
+        conversation.chosen.pop("destination", None)
     if said.time:
         trip.time, trip.time_type, trip.latest_leave = said.time, "depart_at", None
     if said.time_type:
@@ -151,8 +154,39 @@ async def understand(turn: Turn) -> Turn:
         return {"explaining": True, "line": said.line}
     conversation.asked = None
     wanted_bus = conversation.trip.prefers_bus
+    answering = _answers(conversation, said, turn["message"])
+    if answering:  # the asked ends keep what the rider first wrote
+        said = said.model_copy(update=dict.fromkeys(answering))
     _merge(conversation, said, turn["settings"])
-    return {"by_bus": True} if conversation.trip.prefers_bus and not wanted_bus else {}
+    found: Turn = {"answering": answering} if answering else {}
+    if conversation.trip.prefers_bus and not wanted_bus:
+        found["by_bus"] = True
+    return found
+
+
+def _answers(conversation: Conversation, said: Understanding, message: str) -> dict[str, str]:
+    """When we asked which place the rider meant: the answer's text for each asked end it
+    names. A reply that names no place answers the first asked end, unless it says
+    something else (a time, a change): then the question stays open. A new destination
+    starts a new trip, which drops the question."""
+    asked = conversation.place_question
+    if not asked:
+        return {}
+    trip = conversation.trip
+    if (
+        said.destination
+        and said.destination != trip.destination_text
+        and "destination" not in asked
+    ):
+        asked.clear()
+        return {}
+    named = {end: text for end in asked if (text := getattr(said, end))}
+    if named:
+        return named
+    if said.time or said.time_type or said.change:
+        return {}
+    first = next(end for end in ("origin", "destination") if end in asked)
+    return {first: message}
 
 
 async def apply_action(turn: Turn) -> Turn:
@@ -176,6 +210,7 @@ async def apply_action(turn: Turn) -> Turn:
         return {}  # an old map's button: show where the trip stands now instead
     trip.origin = Place(**action.origin.model_dump())
     trip.destination = Place(**action.destination.model_dump())
+    conversation.chosen.clear()
     trip.destination_text = trip.destination_text or action.destination.name
     return {}
 
@@ -219,33 +254,8 @@ async def ask(turn: Turn) -> Turn:
 # --- confirm on the map ---------------------------------------------------------------
 
 
-def _candidate(item: dict, lang: str) -> dict:
-    """A name that tells places apart: stops share names across cities."""
-    if item["kind"] == "stop":
-        name = (item.get("name_en") if lang == "en" else None) or item["name_he"]
-        city = (item.get("city_en") if lang == "en" else None) or item.get("city_he")
-        if city and city not in name:
-            name = f"{name}, {city}"
-    else:
-        name = item["name"]
-    return {"name": name, "lat": item["lat"], "lon": item["lon"]}
-
-
-def _choose(items: list[dict], text: str, lang: str, shown: int) -> list[dict]:
-    """Up to `shown` places for the map. Stops and addresses both get room (transit lists
-    stops first, which would crowd the addresses out); a text with a number is an address,
-    so places lead. Entries with one name (two sides of a road) appear once."""
-    kinds: dict[str, dict[str, dict]] = {"stop": {}, "place": {}}
-    for item in items:
-        candidate = _candidate(item, lang)
-        kinds[item["kind"]].setdefault(candidate["name"], candidate)
-    stops, places = list(kinds["stop"].values()), list(kinds["place"].values())
-    first, second = (places, stops) if re.search(r"\d", text) else (stops, places)
-    lead = max(shown - len(second), (shown + 1) // 2)
-    return (first[:lead] + second)[:shown]
-
-
-async def _candidates(turn: Turn, text: str) -> list[dict]:
+async def _search(turn: Turn, text: str) -> list[Result]:
+    """transit's results for `text`, named for the card ([] if it found nothing)."""
     lang, near = turn["conversation"].lang, turn["location"]
     # With a location transit prefers stops near it; it refuses one outside Israel.
     for attempt in [near, None] if near else [None]:
@@ -253,25 +263,99 @@ async def _candidates(turn: Turn, text: str) -> list[dict]:
             found = await turn["transit"].find_place(text, lang=lang, near=attempt)
         except TransitRefused:
             continue
-        return _choose(found["items"], text, lang, turn["settings"].candidates_shown)
+        return results_of(found["items"], lang)
     return []
+
+
+def _known(turn: Turn, end: str) -> Place | None:
+    """An end the rider confirmed, or that we already picked for the card."""
+    conversation = turn["conversation"]
+    return getattr(conversation.trip, end) or conversation.chosen.get(end)
+
+
+async def _choose(turn: Turn, choosing: dict[str, ToChoose], answering: dict[str, str]) -> None:
+    """One model call for every end still to choose; picks go to `chosen`, questions to
+    `place_question`. A failed call or answer takes each end's first result."""
+    conversation, settings = turn["conversation"], turn["settings"]
+    ends: dict[str, ToChoose | str] = {}
+    for end in ("origin", "destination"):
+        if end in choosing:
+            ends[end] = choosing[end]
+        elif known := _known(turn, end):
+            ends[end] = known.name
+        elif end == "origin":  # no text: where the rider is
+            ends[end] = say("my_location", conversation.lang)
+    asked = [conversation.place_question[end] for end in answering]
+    question = " ".join(q.question for q in asked) if asked else None
+    message = turn.get("message") or ""
+    context = model_input(
+        message=message,
+        ends=ends,
+        rider=_gps(turn),
+        question=question,
+        answer=message if asked else None,
+    )
+    may_ask = not answering
+    try:
+        raw = await turn["model"].choose_places(context, may_ask=may_ask, trace=turn["trace"])
+    except ModelUnavailable:
+        raw = {}
+    picks = checked(
+        raw,
+        {end: c.results for end, c in choosing.items()},
+        may_ask=may_ask,
+        max_chars=settings.place_question_max_chars,
+    )
+    for end, pick in picks.items():
+        if pick.question:
+            text = choosing[end]
+            conversation.place_question[end] = PlaceQuestion(text.text, pick.question, text.results)
+        else:
+            conversation.place_question.pop(end, None)
+            conversation.chosen[end] = _place(choosing[end].results[pick.choice])
+
+
+def _place(result: Result) -> Place:
+    return Place(result.name, result.lat, result.lon, result.stop_code)
 
 
 async def confirm(turn: Turn) -> Turn:
     conversation = turn["conversation"]
     trip = conversation.trip
+    answering = turn.get("answering", {})
+    choosing: dict[str, ToChoose] = {}
+    for end in ("origin", "destination"):
+        text = getattr(trip, f"{end}_text")
+        if _known(turn, end) or not text:
+            continue
+        if end in answering:  # the results we asked about, then what the answer finds
+            saved = conversation.place_question[end].results
+            results = merged(saved, await _search(turn, answering[end]))
+        elif end in conversation.place_question:  # asked, not answered: the same results
+            results = conversation.place_question[end].results
+        else:
+            results = await _search(turn, text)
+        if not results:
+            setattr(trip, f"{end}_text", None)
+            conversation.asked = end
+            _tell(conversation, "not_found", place=text)
+            return {}
+        if len(results) == 1:
+            conversation.chosen[end] = _place(results[0])
+        else:
+            choosing[end] = ToChoose(text, results)
+    if choosing:
+        await _choose(turn, choosing, answering)
+    if conversation.place_question:
+        asked = [end for end in ("origin", "destination") if end in conversation.place_question]
+        conversation.asked = asked[0]
+        questions = [conversation.place_question[end].question for end in asked]
+        _emit("text", {"text": " ".join(questions)})
+        return {}
     ends: dict[str, list[dict]] = {}
     for end in ("origin", "destination"):
-        confirmed, text = getattr(trip, end), getattr(trip, f"{end}_text")
-        if confirmed:
-            ends[end] = [asdict(confirmed)]
-        elif text:
-            ends[end] = await _candidates(turn, text)
-            if not ends[end]:
-                setattr(trip, f"{end}_text", None)
-                conversation.asked = end
-                _tell(conversation, "not_found", place=text)
-                return {}
+        if known := _known(turn, end):
+            ends[end] = [known.shown()]
         else:  # the origin is where the rider is
             lat, lon = turn["location"]
             ends[end] = [{"name": say("my_location", conversation.lang), "lat": lat, "lon": lon}]
@@ -338,6 +422,13 @@ def _ask_again(turn: Turn, refused: TransitRefused) -> None:
     _tell(conversation, f"ask_{conversation.asked}")
 
 
+def _point(place: Place) -> dict:
+    point: dict[str, Any] = {"lat": place.lat, "lon": place.lon}
+    if place.stop_code is not None:
+        point["stop_code"] = place.stop_code
+    return point
+
+
 async def plan(turn: Turn) -> Turn:
     conversation = turn["conversation"]
     trip = conversation.trip
@@ -346,8 +437,8 @@ async def plan(turn: Turn) -> Turn:
     try:
         result = await turn["transit"].plan_journey(
             {
-                "origin": {"lat": trip.origin.lat, "lon": trip.origin.lon},
-                "destination": {"lat": trip.destination.lat, "lon": trip.destination.lon},
+                "origin": _point(trip.origin),
+                "destination": _point(trip.destination),
                 "time": None if now else trip.time,
                 "time_type": time_type,
                 "sort": trip.sort,

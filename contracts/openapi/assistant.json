@@ -178,6 +178,19 @@
             "maxLength": 300,
             "title": "Name",
             "type": "string"
+          },
+          "stop_code": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A stop the rider tapped: only it",
+            "title": "Stop Code"
           }
         },
         "required": [

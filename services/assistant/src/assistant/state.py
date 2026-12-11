@@ -9,12 +9,32 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from assistant.places import Result
+
 
 @dataclass
 class Place:
     name: str
     lat: float
     lon: float
+    stop_code: int | None = None  # the rider chose this stop: board or get off only here
+
+    def shown(self) -> dict:
+        """As the confirm card gets it: `stop_code` only when there is one."""
+        out = {"name": self.name, "lat": self.lat, "lon": self.lon}
+        if self.stop_code is not None:
+            out["stop_code"] = self.stop_code
+        return out
+
+
+@dataclass
+class PlaceQuestion:
+    """We asked the rider which place they meant: what they wrote, our question, and the
+    results it was about."""
+
+    text: str
+    question: str
+    results: list[Result]
 
 
 @dataclass
@@ -121,6 +141,8 @@ class Conversation:
     confirmation: str | None = None  # id of the map the rider may confirm now
     refused_gps: tuple[float, float] | None = None  # transit can't plan from here
     shown: list[ShownOption] = field(default_factory=list)  # the options on screen
+    chosen: dict[str, Place] = field(default_factory=dict)  # picked for the card, unconfirmed
+    place_question: dict[str, PlaceQuestion] = field(default_factory=dict)  # per end asked
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one turn at a time
 
 

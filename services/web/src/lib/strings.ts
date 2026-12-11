@@ -5,12 +5,11 @@ export const strings = {
   opening: {
     heading: "לאן נוסעים?",
     intro: "כתבו לאן ומתי. Punto יגיד אם האוטובוס באמת בדרך, וכמה לסמוך על הדקות.",
-    examples: ["להגיע לקניון עזריאלי עד 9", "מדיזנגוף סנטר, עכשיו", "הכי פחות הליכה לתחנה המרכזית"],
     location: "אם תאשרו מיקום, נצא ממנו. אחרת נשאל מאיפה.",
   },
   composer: {
     label: "הודעה",
-    placeholder: "למשל: לעזריאלי עד 9",
+    placeholder: "מאיפה, לאן ומתי",
     placeholderOnCard: "שאלו על אחת האפשרויות",
     send: "שליחה",
   },
@@ -19,12 +18,11 @@ export const strings = {
     mapLabel: "מפה: המוצא והיעד",
     origin: "מוצא",
     destination: "יעד",
-    hint: "אפשר לגרור סמן, או להקיש על נקודה אחרת.",
+    hint: "אפשר לגרור סמן, או להקיש על תחנה במפה כדי לצאת ממנה או לרדת בה.",
     onMap: "על המפה",
     confirm: "אישור",
     change: "שינוי",
     confirmed: "אושר",
-    others: "מקומות אחרים",
   },
   options: {
     sortLabel: "מיון",

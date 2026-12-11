@@ -17,7 +17,7 @@ def test_defaults(settings):
         "conversation_ttl_minutes": 60,
         "conversation_max": 1000,
         "message_max_chars": 500,
-        "candidates_shown": 5,
+        "place_question_max_chars": 120,
         "more_walking_radius_m": 1000,
         "walk_line_max_minutes": 60,
         "langfuse_public_key": None,

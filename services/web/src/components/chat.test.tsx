@@ -7,6 +7,12 @@ import { useChat } from "@/lib/use-chat";
 
 const EXAMPLE = "מדיזנגוף סנטר, עכשיו";
 
+/** The rider writes a message and sends it. */
+const ask = (text: string) => {
+  fireEvent.change(screen.getByRole("textbox", { name: "הודעה" }), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "שליחה" }));
+};
+
 function frames(...events: [string, object][]): string {
   return events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join("");
 }
@@ -60,10 +66,10 @@ const sendButton = () => screen.getByRole("button", { name: "שליחה" }) as H
 const type = (text: string) => fireEvent.change(input(), { target: { value: text } });
 
 describe("sending", () => {
-  it("an example is sent as the rider's message and the reply shown", async () => {
+  it("a message is sent as the rider's and the reply shown", async () => {
     const fetch = stubFetch(sse(reply("אלו המקומות? אשרו על המפה.")));
     render(<Chat />);
-    fireEvent.click(screen.getByRole("button", { name: EXAMPLE }));
+    ask(EXAMPLE);
     await screen.findByText("אלו המקומות? אשרו על המפה.");
     expect(fetch.mock.calls[0][0]).toBe("/api/v1/chat");
     expect(body(fetch, 0)).toMatchObject({ conversation_id: null, message: EXAMPLE });
@@ -88,7 +94,7 @@ describe("sending", () => {
   it("sends the position when it is given", async () => {
     const fetch = stubFetch(sse(reply("x")));
     render(<Chat />);
-    fireEvent.click(screen.getByRole("button", { name: EXAMPLE }));
+    ask(EXAMPLE);
     await screen.findByText("x");
     expect(body(fetch, 0).location).toEqual({ lat: 32.07, lon: 34.79 });
   });
@@ -97,7 +103,7 @@ describe("sending", () => {
     position(result);
     const fetch = stubFetch(sse(reply("x")));
     render(<Chat />);
-    fireEvent.click(screen.getByRole("button", { name: EXAMPLE }));
+    ask(EXAMPLE);
     await screen.findByText("x");
     expect(body(fetch, 0)).not.toHaveProperty("location");
   });
@@ -108,7 +114,7 @@ describe("sending", () => {
     Object.defineProperty(navigator, "geolocation", { configurable: true, value: { getCurrentPosition } });
     const fetch = stubFetch(sse(reply("x")));
     render(<Chat />);
-    fireEvent.click(screen.getByRole("button", { name: EXAMPLE }));
+    ask(EXAMPLE);
     await screen.findByText("x");
     expect(getCurrentPosition).not.toHaveBeenCalled();
     expect(body(fetch, 0)).not.toHaveProperty("location");
@@ -117,7 +123,7 @@ describe("sending", () => {
   it("waits while a request is out", async () => {
     stubFetch(sse(new ReadableStream({ start: () => {} })));
     render(<Chat />);
-    fireEvent.click(screen.getByRole("button", { name: EXAMPLE }));
+    ask(EXAMPLE);
     await waitFor(() => expect(input().disabled).toBe(true));
     expect(sendButton().disabled).toBe(true);
   });
@@ -129,7 +135,7 @@ describe("sending", () => {
   ])("says so when %s, and lets the rider try again", async (_name, make) => {
     stubFetch(make());
     render(<Chat />);
-    fireEvent.click(screen.getByRole("button", { name: EXAMPLE }));
+    ask(EXAMPLE);
     await screen.findByText("אין חיבור כרגע. נסו שוב.");
     await waitFor(() => expect(input().disabled).toBe(false));
   });

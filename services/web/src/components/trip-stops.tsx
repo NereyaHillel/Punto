@@ -13,13 +13,24 @@ function stopLabel(stop: TrackedStop, leg: TrackedLeg): string {
   return stop.name_he;
 }
 
-function Stop({ stop, leg }: { stop: TrackedStop; leg: TrackedLeg }) {
+/** The bus's line, drawn under the dots so it runs through each of them: from the first
+ * stop's dot, through every row, to the last stop's dot. `mid` is the dot's middle. */
+function Rail({ passed, first, last, mid }: { passed: boolean; first: boolean; last: boolean; mid: number }) {
+  if (first && last) return null;
+  const style = { top: first ? mid : 0, ...(last ? { height: mid } : { bottom: 0 }) };
+  return <span data-rail className={cn("absolute w-[3px]", passed ? "bg-passed" : "bg-road")} style={style} />;
+}
+
+type Place = { first: boolean; last: boolean };
+
+function Stop({ stop, leg, first, last }: { stop: TrackedStop; leg: TrackedLeg } & Place) {
   const late = stop.expected_at !== stop.scheduled_at;
+  const big = stop.role !== "between";
   return (
     <li className={cn("flex min-h-10 gap-3 text-sm", stop.passed ? "text-ink-soft" : "text-foreground")}>
-      <span className="flex w-4 flex-col items-center" aria-hidden="true">
-        <span className={cn("mt-1 size-2.5 rounded-full", stop.passed ? "bg-passed" : "bg-road", stop.role !== "between" && "size-4 border-4 bg-white", stop.role !== "between" && (stop.passed ? "border-passed" : "border-road"))} />
-        <span className={cn("w-[3px] flex-1", stop.passed ? "bg-passed" : "bg-road")} />
+      <span className="relative flex w-4 justify-center" aria-hidden="true">
+        <Rail passed={stop.passed} first={first} last={last} mid={big ? 12 : 9} />
+        <span className={cn("relative mt-1 size-2.5 rounded-full", stop.passed ? "bg-passed" : "bg-road", big && "size-4 border-4 bg-white", big && (stop.passed ? "border-passed" : "border-road"))} />
       </span>
       <span className="flex flex-1 justify-between gap-2">
         <span className={stop.role !== "between" ? "font-semibold" : undefined}>{stopLabel(stop, leg)}</span>
@@ -36,8 +47,10 @@ function BusHere({ leg }: { leg: TrackedLeg }) {
   const estimated = leg.bus.source === "estimated";
   return (
     <li data-bus="here" className="flex min-h-8 items-center gap-3 text-[13px] font-semibold text-road">
-      <span className="flex w-4 justify-center" aria-hidden="true">
-        <span className={cn("size-5 rounded-full border-[3px] border-white bg-road shadow-[0_0_0_2px_var(--color-road)]", estimated && "border-dashed bg-white shadow-none ring-2 ring-road ring-offset-0")} />
+      <span className="relative flex w-4 self-stretch items-center justify-center" aria-hidden="true">
+        <Rail passed={false} first={false} last={false} mid={0} />
+        {/* Filled when seen live; a white middle when only estimated. */}
+        <span className={cn("relative size-5 rounded-full border-[3px] border-white bg-road shadow-[0_0_0_2px_var(--color-road)]", estimated && "border-road bg-white shadow-none")} />
       </span>
       <span>{t.busHere}</span>
     </li>
@@ -60,7 +73,7 @@ export function TripStops({ journey, tracking, onMissed }: Props) {
             <section
               aria-label={`קו ${leg.line.short_name}`}
               data-state={leg.state}
-              className={cn("flex flex-col gap-2 rounded-2xl bg-white p-3.5", leg.state === "waiting" ? "border border-dashed border-passed" : "border", leg.state === "done" && "opacity-70")}
+              className={cn("flex flex-col gap-2 rounded-2xl border p-3.5", leg.state === "waiting" ? "border-passed bg-ground" : "bg-white", leg.state === "done" && "opacity-70")}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[15px] font-bold">
@@ -82,7 +95,14 @@ export function TripStops({ journey, tracking, onMissed }: Props) {
               )}
               <ol className="m-0 list-none p-0">
                 {leg.stops.map((stop, k) => (
-                  <Stopish key={stop.code + "-" + k} stop={stop} leg={leg} busAfter={leg.state === "riding" && leg.bus_after === k} />
+                  <Stopish
+                    key={stop.code + "-" + k}
+                    stop={stop}
+                    leg={leg}
+                    first={k === 0}
+                    last={k === leg.stops.length - 1}
+                    busAfter={leg.state === "riding" && leg.bus_after === k}
+                  />
                 ))}
               </ol>
             </section>
@@ -109,10 +129,10 @@ export function TripStops({ journey, tracking, onMissed }: Props) {
   );
 }
 
-function Stopish({ stop, leg, busAfter }: { stop: TrackedStop; leg: TrackedLeg; busAfter: boolean }) {
+function Stopish({ stop, leg, first, last, busAfter }: { stop: TrackedStop; leg: TrackedLeg; busAfter: boolean } & Place) {
   return (
     <>
-      <Stop stop={stop} leg={leg} />
+      <Stop stop={stop} leg={leg} first={first} last={last && !busAfter} />
       {busAfter && <BusHere leg={leg} />}
     </>
   );

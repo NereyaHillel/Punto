@@ -50,7 +50,7 @@ async def test_confirm_places(settings):
     assert texts(events) == [say("confirm", "en")]
     data = events[1][1]
     assert data["origin"] == [{"name": "My location", "lat": HERE[0], "lon": HERE[1]}]
-    assert [c["name"] for c in data["destination"]] == [f"Azrieli {i}" for i in range(5)]
+    assert [c["name"] for c in data["destination"]] == ["Azrieli 0"]  # the model's pick only
     assert chat.transit.calls == [("find_place", "Azrieli", "en", HERE)]
 
 
@@ -124,38 +124,3 @@ async def test_gps_outside_israel(settings):
     chat = Chat(settings, fake, said(destination="Azrieli", time="now"), location=(48.8, 2.3))
     assert "confirm_places" in names(await chat.say())
     assert [c[3] for c in fake.named("find_place")] == [(48.8, 2.3), None]
-
-
-def in_city(name: str, city: str) -> dict:
-    return {**stop(name, name), "city_he": city, "city_en": city}
-
-
-async def offered(settings, items, text="Azrieli") -> list[str]:
-    chat = Chat(settings, transit(**{text: items}), said(destination=text, time="now"))
-    return [c["name"] for c in (await chat.say())[1][1]["destination"]]
-
-
-async def test_stop_names_carry_their_city_and_repeats_merge(settings):
-    items = [
-        in_city("Azrieli Mall", "Modiin"),
-        in_city("Azrieli Mall", "Modiin"),  # the other side of the road
-        in_city("Azrieli Mall", "Ramla"),
-        in_city("Ramla Station", "Ramla"),  # the city is already in the name
-    ]
-    assert await offered(settings, items) == [
-        "Azrieli Mall, Modiin",
-        "Azrieli Mall, Ramla",
-        "Ramla Station",
-    ]
-
-
-async def test_places_are_not_crowded_out_by_stops(settings):
-    items = [stop(f"s{i}", f"s{i}") for i in range(5)] + [place(f"p{i}") for i in range(5)]
-    assert await offered(settings, items) == ["s0", "s1", "s2", "p0", "p1"]
-    assert await offered(settings, items[:6]) == ["s0", "s1", "s2", "s3", "p0"]
-
-
-async def test_an_address_offers_places_first(settings):
-    items = [stop(f"s{i}", f"s{i}") for i in range(5)] + [place("Rothschild 22, Tel Aviv")]
-    got = await offered(settings, items, "Rothschild 22")
-    assert got == ["Rothschild 22, Tel Aviv", "s0", "s1", "s2", "s3"]

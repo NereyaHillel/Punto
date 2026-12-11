@@ -20,8 +20,10 @@ def said(**fields) -> Understanding:
 
 
 class FakeModel:
-    def __init__(self, *answers, explanations=()) -> None:
+    def __init__(self, *answers, explanations=(), choices=()) -> None:
         self.answers = list(answers)
+        self.choices = list(choices)
+        self.choose_calls: list[dict] = []
         self.calls: list[dict] = []
         self.explanations = list(explanations)
         self.explain_calls: list[dict] = []
@@ -31,6 +33,13 @@ class FakeModel:
             {"question": question, "facts": facts, "lang": lang, "problem": problem}
         )
         answer = self.explanations.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def choose_places(self, context, *, may_ask, trace=None):
+        self.choose_calls.append({"context": context, "may_ask": may_ask})
+        answer = self.choices.pop(0) if self.choices else {}  # {}: each end's first result
         if isinstance(answer, Exception):
             raise answer
         return answer
