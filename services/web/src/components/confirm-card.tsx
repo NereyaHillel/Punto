@@ -6,7 +6,7 @@ import { PlaceMap } from "@/components/place-map-loader";
 import { Button } from "@/components/ui/button";
 import type { Chosen, Item } from "@/lib/chat-state";
 import { strings } from "@/lib/strings";
-import type { Place } from "@/lib/types";
+import type { Place, StopItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -16,7 +16,11 @@ type Props = {
   onChange: () => void;
 };
 
-/** "Is this where you mean?": the places in words and on a map, to confirm, adjust or change. */
+const gap = (a: Place, s: StopItem) => (a.lat - s.lat) ** 2 + (a.lon - s.lon) ** 2;
+
+/** "Is this where you mean?": the places in words and on a map, to confirm, adjust or change.
+ * A tapped bus stop replaces the nearer place and keeps its code: the trip boards or gets off
+ * exactly there. A dragged pin is a point: any stop within walking distance. */
 export function ConfirmCard({ item, busy = false, onConfirm, onChange }: Props) {
   const { origin, destination } = item.data;
   const [from, setFrom] = useState<Place>(item.chosen?.origin ?? origin[0]);
@@ -26,29 +30,18 @@ export function ConfirmCard({ item, busy = false, onConfirm, onChange }: Props) 
   const pick = (end: "origin" | "destination", place: Place) => (end === "origin" ? setFrom(place) : setTo(place));
   const move = (end: "origin" | "destination", lat: number, lon: number) =>
     pick(end, { name: strings.confirm.onMap, lat, lon });
+  const tapStop = (stop: StopItem) =>
+    pick(gap(from, stop) <= gap(to, stop) ? "origin" : "destination", {
+      name: stop.name_he,
+      lat: stop.lat,
+      lon: stop.lon,
+      stop_code: stop.code,
+    });
 
-  const row = (label: string, place: Place, end: "origin" | "destination", all: Place[]) => (
-    <div className="flex flex-col gap-1">
-      <div className="flex gap-2">
-        <span className="text-ink-soft">{label}</span>
-        <span className="font-medium">{place.name}</span>
-      </div>
-      {open && all.length > 1 && (
-        <div className="flex flex-wrap gap-1.5" aria-label={strings.confirm.others}>
-          {all
-            .filter((p) => p !== place)
-            .map((p, i) => (
-              <button
-                key={`${i}-${p.lat},${p.lon}`}
-                type="button"
-                className="rounded-full border px-2.5 py-1 text-sm"
-                onClick={() => pick(end, p)}
-              >
-                {p.name}
-              </button>
-            ))}
-        </div>
-      )}
+  const row = (label: string, place: Place) => (
+    <div className="flex gap-2">
+      <span className="text-ink-soft">{label}</span>
+      <span className="font-medium">{place.name}</span>
     </div>
   );
 
@@ -59,19 +52,12 @@ export function ConfirmCard({ item, busy = false, onConfirm, onChange }: Props) 
     >
       {open && (
         <div role="group" aria-label={strings.confirm.mapLabel}>
-          <PlaceMap
-            origin={from}
-            destination={to}
-            originCandidates={origin}
-            destinationCandidates={destination}
-            onMove={move}
-            onPick={pick}
-          />
+          <PlaceMap origin={from} destination={to} onMove={move} onStop={tapStop} />
           <p className="mt-1 text-sm text-ink-soft">{strings.confirm.hint}</p>
         </div>
       )}
-      {row(strings.confirm.origin, from, "origin", origin)}
-      {row(strings.confirm.destination, to, "destination", destination)}
+      {row(strings.confirm.origin, from)}
+      {row(strings.confirm.destination, to)}
       {open && (
         <div className="flex gap-2">
           <Button

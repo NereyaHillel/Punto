@@ -58,6 +58,21 @@ describe("the trip screen", () => {
     expect(screen.getByText("שוהם מרכז")).toBeTruthy(); // the destination in the header
   });
 
+  it("one solid line runs through every dot: no gaps, no dashes", async () => {
+    answers = [{ ...RIDING, legs: [{ ...RIDING_173, bus: { ...RIDING_173.bus, source: "estimated", gps_age_min: null } }, WAITING_444] }];
+    const { container } = show();
+    await screen.findByText("אתם עליו");
+    for (const n of [0, 1]) {
+      const rows = [...leg(n).querySelectorAll("li")];
+      const rails = rows.map((li) => li.querySelector<HTMLElement>("[data-rail]"));
+      expect(rails.every(Boolean)).toBe(true); // the bus's own row too
+      expect(rails[0]!.style.top).not.toBe("0px"); // starts at the first dot
+      expect(rails.at(-1)!.style.height).not.toBe(""); // ends at the last dot
+      for (const rail of rails.slice(1, -1)) expect([rail!.style.top, rail!.style.bottom]).toEqual(["0px", "0px"]);
+    }
+    expect(container.querySelector("[class*=dashed], [class*=dotted]")).toBeNull();
+  });
+
   it("waiting and done legs look different", async () => {
     answers = [{ ...RIDING, current_leg: 1, legs: [{ ...RIDING_173, state: "done" }, { ...WAITING_444, state: "riding", bus_after: 0 }] }];
     show();

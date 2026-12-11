@@ -66,7 +66,8 @@ def test_button(settings):
     with client(settings, FakeModel(said(language="he"))) as c:
         conversation = events(post(c, message="היי"))[0][1]["conversation_id"]
         got = events(post(c, conversation_id=conversation, action=SORT))
-    assert got[1] == ("text", {"text": say("ask_destination", "he")})
+    # The first wait takes messages only: the button changes nothing (chat-graph design).
+    assert [name for name, _ in got] == ["conversation", "done"]
 
 
 def test_a_button_cannot_start_a_conversation(settings):
@@ -201,8 +202,8 @@ def test_default_clients_are_built_from_settings(settings):
 def test_selected_reaches_the_chat(settings, monkeypatch):
     seen = []
 
-    async def spy(conversation, *, selected, **_):
-        seen.append(selected)
+    async def spy(graph, conversation, given, services, **_):
+        seen.append(given.selected)
         return
         yield
 
@@ -229,3 +230,50 @@ def test_the_replan_button_is_an_action():
 
     body = ChatIn.model_validate({"conversation_id": "c1", "action": {"type": "replan"}})
     assert body.action.type == "replan"
+
+
+# --- the chat graph's actions and endings (chat-graph design) ---------------------------
+
+
+def test_end_ends_the_conversation_and_later_requests_404(settings):
+    with client(settings, FakeModel(said(language="he"))) as c:
+        conversation = events(post(c, message="היי"))[0][1]["conversation_id"]
+        got = events(
+            post(c, conversation_id=conversation, action={"type": "end", "reason": "fresh_start"})
+        )
+        assert [name for name, _ in got] == ["conversation", "done"]
+        assert_problem(post(c, conversation_id=conversation, message="היי"), 404, "NOT_FOUND")
+        assert not c.app.state.graph.checkpointer.get_tuple(
+            {"configurable": {"thread_id": conversation}}
+        )
+
+
+def test_start_trip_and_end_are_actions():
+    from assistant.api import ChatIn
+
+    start = ChatIn.model_validate(
+        {"conversation_id": "c1", "action": {"type": "start_trip", "option_id": "T1@2026-12-09"}}
+    )
+    assert start.action.option_id == "T1@2026-12-09"
+    for bad in ({"type": "start_trip", "option_id": "x" * 301}, {"type": "end", "reason": "bored"}):
+        with pytest.raises(ValueError):
+            ChatIn.model_validate({"conversation_id": "c1", "action": bad})
+
+
+def test_an_expired_conversation_is_404_and_its_thread_is_deleted(settings):
+    with client(settings, FakeModel(said(language="he"))) as c:
+        store = c.app.state.store
+        clock = [0.0]
+        store._clock = lambda: clock[0]
+        conversation = events(post(c, message="היי"))[0][1]["conversation_id"]
+        config = {"configurable": {"thread_id": conversation}}
+        assert c.app.state.graph.checkpointer.get_tuple(config)
+        clock[0] += settings.conversation_ttl_minutes * 60
+        assert_problem(post(c, conversation_id=conversation, message="היי"), 404, "NOT_FOUND")
+        assert not c.app.state.graph.checkpointer.get_tuple(config)
+
+
+def test_the_chat_description_lists_trip_started(settings):
+    with client(settings, FakeModel()) as c:
+        description = c.app.openapi()["paths"]["/v1/chat"]["post"]["description"]
+    assert "trip_started" in description

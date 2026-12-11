@@ -31,6 +31,9 @@ PLACE_WORDS = {
     "azrieli": ("azrieli", "עזריאלי"),
     "dizengoff": ("dizengoff", "דיזנגוף"),
     "rothschild": ("rothschild", "רוטשילד"),
+    "checkpoint": ("צ'ק פוינט", "check point"),
+    "bareket": ("ברקת", "bareket"),
+    "shoham": ("שוהם", "shoham"),
 }
 
 

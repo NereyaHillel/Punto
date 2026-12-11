@@ -10,7 +10,7 @@ A web app for bus riders in Israel. Other apps say when the bus is scheduled; Pu
 ```
 services/
   transit/      Python (uv). All bus data and rules, REST + MCP server, owns Postgres
-  assistant/    Python (uv). LangGraph chat agent, owns no data
+  assistant/    Python (uv). LangGraph chat agent: one run per conversation (docs/chat-graph.md), owns no data
   web/          Next.js + shadcn/ui + react-leaflet. The only API the browser calls
 contracts/openapi/   OpenAPI files per service, generated, checked in CI
 deploy/              systemd units (step 14)

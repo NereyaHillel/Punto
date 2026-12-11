@@ -18,7 +18,6 @@ def test_ids_are_unguessable_and_differ():
     a, b = s.create(), s.create()
     assert a.id != b.id and len(a.id) >= 32
     assert s.get(a.id) is a
-    assert (a.lang, a.asked, a.trip.sort, a.trip.time_type) == ("he", None, "fastest", "depart_at")
 
 
 def test_unknown_is_none():
@@ -75,3 +74,55 @@ def test_a_shown_journey_gives_check_journey_its_legs():
             "alight_index": 9,
         },
     ]
+
+
+def test_expiry_and_cap_call_on_drop():
+    dropped = []
+    s, clock = store(cap=2, on_drop=dropped.append)
+    a, b = s.create(), s.create()
+    c = s.create()  # over the cap: a goes
+    assert dropped == [a.id]
+    clock.t += 3600
+    assert s.get(b.id) is None
+    assert set(dropped) == {a.id, b.id, c.id}
+
+
+def test_drop_removes_one_and_tells_on_drop():
+    dropped = []
+    s, _ = store(on_drop=dropped.append)
+    a = s.create()
+    s.drop(a.id)
+    s.drop("unknown")  # nothing
+    assert s.get(a.id) is None and dropped == [a.id]
+
+
+def test_chat_data_starts_empty():
+    from assistant.state import ChatData
+
+    d = ChatData()
+    assert (d.lang, d.asked, d.trip.sort, d.trip.time_type) == ("he", None, "fastest", "depart_at")
+
+
+def test_chat_data_round_trips_through_the_checkpointer():
+    from samples import JOURNEY
+
+    from assistant.graph import checkpointer
+    from assistant.places import Result
+    from assistant.state import ChatData, Place, PlaceQuestion, Trip
+
+    data = ChatData(
+        lang="en",
+        asked="origin",
+        trip=Trip(origin_text="ברקת", destination=Place("שוהם", 31.99, 34.94, 1234), time="now"),
+        confirmation="c1",
+        refused_gps=(48.8, 2.3),
+        shown=[JOURNEY],
+        chosen={"origin": Place("ברקת", 32.0, 34.9)},
+        place_question={
+            "destination": PlaceQuestion(
+                "שוהם", "איזה?", [Result("town", "שוהם", None, None, 31.99, 34.94, None)]
+            )
+        },
+    )
+    serde = checkpointer().serde
+    assert serde.loads_typed(serde.dumps_typed(data)) == data

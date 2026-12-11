@@ -5,7 +5,7 @@ from fakes import LATEST, Chat, FakeTransit, names, place, said, texts
 from samples import journey as a_journey
 from samples import leg, plan_v2
 
-from assistant.graph import ByBus, ConfirmPlaces, Replan, SetSort
+from assistant.graph import ByBus, ConfirmPlaces, Replan, SetSort, StartTrip
 from assistant.transit_tools import TransitRefused
 from assistant.words import say
 
@@ -158,10 +158,10 @@ async def test_set_sort(settings):
     assert len(chat.model.calls) == 1
 
 
-async def test_set_sort_before_anything_asks(settings):
+async def test_set_sort_before_anything_does_nothing(settings):
     chat = Chat(settings, FakeTransit(plan=TWO))
-    events = await chat.say(action=SetSort(type="set_sort", sort="least_walking"))
-    assert texts(events) == [say("ask_destination", "he")]  # no message yet: Hebrew
+    # A button the first wait doesn't take (the chat-graph design): nothing happens.
+    assert await chat.say(action=SetSort(type="set_sort", sort="least_walking")) == []
     assert chat.transit.calls == []
 
 
@@ -289,9 +289,10 @@ TOO_FAR = TransitRefused("VALIDATION", "time must be between 2026-12-08T13:00 an
 
 
 async def test_refused_time_asks_again(settings):
-    chat = await confirmed(settings, plan=TOO_FAR)
-    chat.conversation.trip.time = "2027-01-30T08:00"
-    events = await chat.say(action=SetSort(type="set_sort", sort="fastest"))
+    transit = FakeTransit({"Azrieli": [place("Azrieli")]}, TOO_FAR)
+    chat = Chat(settings, transit, said(destination="Azrieli", time="2027-01-30T08:00"))
+    await chat.say()
+    events = await chat.say(action=CONFIRM)
     assert texts(events) == [say("cant_plan", "en"), say("ask_time", "en")]
     assert chat.conversation.trip.time is None
     assert chat.conversation.asked == "time"
@@ -327,18 +328,17 @@ async def test_an_old_confirm_button_does_not_plan_the_old_places(settings):
     old = (await chat.say())[1][1]["confirmation"]
     new = (await chat.say("actually the beach"))[1][1]["confirmation"]
     assert old != new
-    events = await chat.say(action=CONFIRM.model_copy(update={"confirmation": old}))
+    # An old card's button is not approval (gate 1): nothing changes.
+    assert await chat.say(action=CONFIRM.model_copy(update={"confirmation": old})) == []
     assert chat.transit.named("plan_journey") == []
-    assert events[-1][0] == "confirm_places"  # the current map again
-    assert [c["name"] for c in events[-1][1]["destination"]] == ["Beach"]
     await chat.say(action=CONFIRM)
     assert len(chat.transit.named("plan_journey")) == 1
 
 
-async def test_double_tap_on_confirm_plans_the_same_places(settings):
+async def test_double_tap_on_confirm_plans_once(settings):
     chat = await confirmed(settings)
-    events = await chat.say(action=CONFIRM)
-    assert names(events) == ["options", "text"]
+    assert await chat.say(action=CONFIRM) == []  # the gate has been passed already
+    assert len(chat.transit.named("plan_journey")) == 1
 
 
 async def test_a_new_trip_uses_where_the_rider_is_now(settings):
@@ -361,7 +361,7 @@ async def test_a_named_origin_is_kept_for_the_next_trip(settings):
     await chat.say()
     await chat.say(action=CONFIRM)
     events = await chat.say("now the beach")
-    assert events[-1][1]["origin"] == [CONFIRM.origin.model_dump()]
+    assert events[-1][1]["origin"] == [CONFIRM.origin.model_dump(exclude_none=True)]
 
 
 async def test_by_bus_with_only_a_later_bus_still_says_the_walk(settings):
@@ -377,8 +377,18 @@ async def test_by_bus_with_only_a_later_bus_still_says_the_walk(settings):
 REPLAN = Replan(type="replan")
 
 
+async def start(chat: Chat) -> None:
+    """Tap "התחלה" on the first card shown: the chat is then riding."""
+    first = chat.conversation.shown[0].id
+    chat.transit.check = {"catchable": True}
+    assert "trip_started" in names(
+        await chat.say(action=StartTrip(type="start_trip", option_id=first))
+    )
+
+
 async def test_replan_from_gps(settings):
     chat = await confirmed(settings, time="2026-12-08T16:00")
+    await start(chat)
     chat.location = (32.08, 34.78)  # the rider missed the bus somewhere else
     events = await chat.say(action=REPLAN)
     assert names(events) == ["text", "options", "text"]
@@ -395,6 +405,7 @@ async def test_replan_without_gps_keeps_origin(settings):
     chat = await confirmed(settings)
     chat.location = None
     await chat.say(action=SetSort(type="set_sort", sort="least_walking"))
+    await start(chat)
     events = await chat.say(action=REPLAN)
     assert "confirm_places" not in names(events)
     sent = last_plan(chat)
@@ -406,6 +417,8 @@ async def test_replan_without_gps_keeps_origin(settings):
 
 async def test_replan_never_suggests_walking(settings):
     chat = await confirmed(settings, plan=SHORT, time="now")
+    await chat.say(action=ByBus(type="by_bus"))  # past the walking suggestion
+    await start(chat)
     chat.conversation.trip.walk_offered = False
     events = await chat.say(action=REPLAN)
     assert "options" in names(events) and "walk_suggestion" not in names(events)

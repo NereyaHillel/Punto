@@ -15,12 +15,24 @@ import { useChat } from "@/lib/use-chat";
 
 /** The whole conversation: the opening screen, then what was said. */
 export function Chat() {
-  const { state, send, dispatch } = useChat();
+  // The trip screen, over the chat (which stays as it was, only hidden).
+  const [trip, setTrip] = useState<{ journey: Journey; startedAt: string } | null>(null);
+  // Set after each render: opens the trip screen once the assistant approves a start.
+  const openTrip = useRef<(optionId: string) => void>(() => {});
+  const { state, send, dispatch, end: endConversation } = useChat((optionId) => openTrip.current(optionId));
+  useEffect(() => {
+    openTrip.current = (optionId) => {
+      const journey = state.items
+        .flatMap((item) => (item.kind === "options" ? item.data.options : []))
+        .findLast((j) => j.id === optionId);
+      if (!journey) return;
+      window.history.pushState({ punto: "trip" }, "");
+      setTrip({ journey, startedAt: new Date().toISOString() });
+    };
+  });
   const end = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const wasBusy = useRef(false);
-  // The trip screen, over the chat (which stays as it was, only hidden).
-  const [trip, setTrip] = useState<{ journey: Journey; startedAt: string } | null>(null);
 
   useEffect(() => {
     const closed = () => setTrip(null); // the browser's Back
@@ -28,17 +40,19 @@ export function Chat() {
     return () => window.removeEventListener("popstate", closed);
   }, []);
 
-  const start = (journey: Journey) => {
-    window.history.pushState({ punto: "trip" }, "");
-    setTrip({ journey, startedAt: new Date().toISOString() });
-  };
+  // "התחלה" asks the assistant first (gate 2: it checks the bus is still catchable); the
+  // trip screen opens only when it answers trip_started.
+  const start = (journey: Journey) => send({ action: { type: "start_trip", option_id: journey.id } });
   const back = () => {
     setTrip(null);
     if (window.history.state?.punto === "trip") window.history.back();
   };
+  // "Plan again from here": the trip screen closes only once the new plan has arrived;
+  // if it fails (the conversation expired, say), the trip screen stays and says so.
+  const [replanFailed, setReplanFailed] = useState(false);
   const replan = () => {
-    back();
-    send({ action: { type: "replan" } });
+    setReplanFailed(false);
+    send({ action: { type: "replan" } }, undefined, (ok) => (ok ? back() : setReplanFailed(true)));
   };
 
   // The card the rider has open in the newest options: their next question is about it.
@@ -59,9 +73,17 @@ export function Chat() {
 
   return (
     <>
-      {trip && <TripScreen journey={trip.journey} startedAt={trip.startedAt} onBack={back} onReplan={replan} />}
+      {trip && <TripScreen
+          journey={trip.journey}
+          startedAt={trip.startedAt}
+          onBack={back}
+          onReplan={replan}
+          notice={replanFailed ? strings.trip.replanFailed : undefined}
+          onArrived={() => endConversation("arrived")}
+        />}
       <div hidden={trip !== null}>
     <ChatShell
+      onFreshStart={state.items.length > 0 ? () => endConversation("fresh_start") : undefined}
       composer={
         <Composer
           placeholder={strings.composer.placeholder}
@@ -72,7 +94,7 @@ export function Chat() {
       }
     >
       {state.items.length === 0 ? (
-        <Opening disabled={state.busy} onExample={(message) => send({ message })} />
+        <Opening />
       ) : (
         state.items.map((item) => {
           if (item.kind === "me" || item.kind === "bot" || item.kind === "error")

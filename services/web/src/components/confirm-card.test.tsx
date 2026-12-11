@@ -5,23 +5,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chat } from "@/components/chat";
 import { ConfirmCard } from "@/components/confirm-card";
 import type { Item } from "@/lib/chat-state";
-import type { ConfirmData, Place } from "@/lib/types";
+import type { ConfirmData, Place, StopItem } from "@/lib/types";
 
 // The real map needs a browser: this stand-in shows what it was given and can be
-// told that a pin moved or a dot was tapped.
+// told that a pin moved or a bus stop was tapped.
+const NEAR_DESTINATION: StopItem = { code: 21002, name_he: "קניון עזריאלי", name_en: null, city_he: "תל אביב יפו", lat: 32.0746, lon: 34.7921 };
+const NEAR_ORIGIN: StopItem = { code: 21001, name_he: "מרכז", name_en: null, city_he: "תל אביב יפו", lat: 32.0701, lon: 34.7901 };
 vi.mock("@/components/place-map-loader", () => ({
   PlaceMap: (props: {
     origin: Place;
     destination: Place;
-    destinationCandidates: Place[];
     onMove: (end: "origin" | "destination", lat: number, lon: number) => void;
-    onPick: (end: "origin" | "destination", place: Place) => void;
+    onStop: (stop: StopItem) => void;
   }) => (
     <div data-testid="map" data-origin={props.origin.name} data-destination={props.destination.name}>
       <button onClick={() => props.onMove("destination", 32.1, 34.9)}>move-destination</button>
-      <button onClick={() => props.onPick("destination", props.destinationCandidates[1])}>
-        pick-second
-      </button>
+      <button onClick={() => props.onStop(NEAR_DESTINATION)}>tap-stop-destination</button>
+      <button onClick={() => props.onStop(NEAR_ORIGIN)}>tap-stop-origin</button>
     </div>
   ),
 }));
@@ -30,10 +30,7 @@ const here: Place = { name: "המיקום שלי", lat: 32.07, lon: 34.79 };
 const data: ConfirmData = {
   confirmation: "m1",
   origin: [here],
-  destination: [
-    { name: "קניון עזריאלי, תל אביב", lat: 32.074, lon: 34.792 },
-    { name: "עזריאלי הוד השרון", lat: 32.15, lon: 34.9 },
-  ],
+  destination: [{ name: "קניון עזריאלי, תל אביב", lat: 32.074, lon: 34.792 }],
 };
 const item = (status: "open" | "confirmed" | "old" = "open"): Extract<Item, { kind: "confirm" }> => ({
   id: 1,
@@ -46,19 +43,35 @@ beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
 afterEach(cleanup);
 
 describe("ConfirmCard", () => {
-  it("lists the chosen places, and the other candidates", () => {
+  it("shows one name per end and no alternatives", () => {
     render(<ConfirmCard item={item()} onConfirm={vi.fn()} onChange={vi.fn()} />);
     expect(screen.getByText("המיקום שלי")).toBeTruthy();
     expect(screen.getByText("קניון עזריאלי, תל אביב")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "עזריאלי הוד השרון" })).toBeTruthy();
+    expect(screen.queryByLabelText("מקומות אחרים")).toBeNull();
   });
 
-  it("choosing another candidate changes the place and the pin", () => {
-    render(<ConfirmCard item={item()} onConfirm={vi.fn()} onChange={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "עזריאלי הוד השרון" }));
-    expect(screen.getByTestId("map").dataset.destination).toBe("עזריאלי הוד השרון");
-    fireEvent.click(screen.getByText("pick-second")); // tapping the dot does the same
-    expect(screen.getByTestId("map").dataset.destination).toBe("עזריאלי הוד השרון");
+  it("tapping a stop sets the nearer end with its code, and Confirm sends it", () => {
+    const onConfirm = vi.fn();
+    render(<ConfirmCard item={item()} onConfirm={onConfirm} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByText("tap-stop-destination"));
+    expect(screen.getByTestId("map").dataset.destination).toBe("קניון עזריאלי");
+    expect(screen.getByTestId("map").dataset.origin).toBe("המיקום שלי");
+    fireEvent.click(screen.getByText("tap-stop-origin"));
+    expect(screen.getByTestId("map").dataset.origin).toBe("מרכז");
+    fireEvent.click(screen.getByRole("button", { name: "אישור" }));
+    expect(onConfirm).toHaveBeenCalledWith({
+      origin: { name: "מרכז", lat: 32.0701, lon: 34.7901, stop_code: 21001 },
+      destination: { name: "קניון עזריאלי", lat: 32.0746, lon: 34.7921, stop_code: 21002 },
+    });
+  });
+
+  it("dragging a pin clears the stop code", () => {
+    const onConfirm = vi.fn();
+    render(<ConfirmCard item={item()} onConfirm={onConfirm} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByText("tap-stop-destination"));
+    fireEvent.click(screen.getByText("move-destination"));
+    fireEvent.click(screen.getByRole("button", { name: "אישור" }));
+    expect(onConfirm.mock.calls[0][0].destination).toEqual({ name: "על המפה", lat: 32.1, lon: 34.9 });
   });
 
   it("a moved pin is named after the map", () => {

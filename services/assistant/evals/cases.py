@@ -3,6 +3,7 @@ whatever words the model chooses."""
 
 import re
 
+from assistant.places import km
 from assistant.words import say
 
 HEBREW = re.compile("[א-ת]")
@@ -169,3 +170,41 @@ async def why_orange_on_a_change(s):
     await s.say("למה זה כתום?")
     assert s.explanation in ("passed", "retried"), (s.explanation, s.texts)
     assert HEBREW.search(s.texts[0]), s.texts
+
+
+# --- choosing the place (place-choice design) -----------------------------------------
+
+MOSHAV_BAREKET = (32.0189, 34.9438)
+SHOHAM = (31.997, 34.946)
+CHECK_POINT_TLV = (32.0696, 34.796)
+
+
+def near(place: dict, point: tuple[float, float], within_km: float) -> bool:
+    return km((place["lat"], place["lon"]), point) <= within_km
+
+
+@case
+async def bareket_to_shoham(s):
+    await s.say("מברקת לשוהם עכשיו")
+    assert s.confirmation, s.texts
+    origin, destination = s.confirmation["origin"][0], s.confirmation["destination"][0]
+    assert near(origin, MOSHAV_BAREKET, 3), origin  # not a Bareket street in another town
+    assert near(destination, SHOHAM, 4), destination
+
+
+@case
+async def check_point_office(s):
+    await s.say("מצ'ק פוינט תל אביב לעזריאלי עכשיו")
+    assert s.confirmation, s.texts
+    origin = s.confirmation["origin"][0]
+    assert near(origin, CHECK_POINT_TLV, 1.5), origin
+
+
+@case
+async def bareket_alone_is_never_a_far_street(s):
+    await s.say("לברקת עכשיו")
+    if s.confirmation:  # a confident pick must be the moshav
+        assert near(s.confirmation["destination"][0], MOSHAV_BAREKET, 3), s.confirmation
+    else:  # or one short question, without numbers
+        [question] = s.texts
+        assert not re.search(r"\d", question), question

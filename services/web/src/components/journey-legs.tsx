@@ -5,6 +5,11 @@ import type { Journey, JourneyCheck, Reliability, Source } from "@/lib/types";
 /** The time as the service wrote it ("…T15:04:00+02:00" → "15:04"), whatever the browser's zone. */
 export const clock = (iso: string) => /T(\d\d:\d\d)/.exec(iso)?.[1] ?? "";
 
+/** Where a dot's middle is (mt-1 + half of size-3): the line starts and ends there. */
+const DOT_MID = 10;
+/** A walk: the same line as round grey dots. */
+const WALK = "punto-walk-dots absolute w-[5px]";
+
 const mark = { live: "green", old_gps: "orange", timetable: "red" } as const satisfies Record<Source, string>;
 
 type Props = {
@@ -30,12 +35,15 @@ export function JourneyLegs({ journey, check, reliability }: Props) {
         const live = check?.legs[i];
         const source = live?.source ?? leg.source;
         const change = check?.connections[i] ?? journey.connections[i];
+        const before = i > 0 ? (check?.connections[i - 1] ?? journey.connections[i - 1]) : undefined;
+        const walkedHere = (before?.walk_m ?? 0) > 0; // the line reaches this dot walking
         return (
           <li key={leg.trip.id + i} className="flex flex-col">
             <div className="flex gap-2.5">
-              <div className="flex w-3.5 flex-col items-center" aria-hidden="true">
-                <span className="mt-1 size-3 rounded-full bg-road" />
-                <span className="w-[3px] flex-1 bg-road" />
+              <div className="relative flex w-3.5 justify-center" aria-hidden="true">
+                {walkedHere && <span data-line="walk" className={WALK} style={{ top: 0, height: DOT_MID }} />}
+                <span data-line="bus" className="absolute w-[3px] bg-road" style={{ top: i === 0 || walkedHere ? DOT_MID : 0, bottom: 0 }} />
+                <span className="relative mt-1 size-3 rounded-full bg-road" />
               </div>
               <div className="flex flex-1 flex-col gap-1 pb-3">
                 <div className="flex items-baseline justify-between gap-2">
@@ -53,8 +61,18 @@ export function JourneyLegs({ journey, check, reliability }: Props) {
             </div>
             {change && i < legs.length - 1 && (
               <div className="flex gap-2.5">
-                <div className="flex w-3.5 justify-center" aria-hidden="true">
-                  <span className="border-r-[3px] border-dotted border-passed" />
+                <div className="relative flex w-3.5 justify-center" aria-hidden="true">
+                  {/* The ride ends at the get-off dot; then on to the next bus's dot: dotted where
+                      the rider walks, solid when it leaves from the same stop. */}
+                  {change.walk_m > 0 ? (
+                    <>
+                      <span data-line="bus" className="absolute w-[3px] bg-road" style={{ top: 0, height: DOT_MID }} />
+                      <span data-line="walk" className={WALK} style={{ top: DOT_MID, bottom: 0 }} />
+                    </>
+                  ) : (
+                    <span data-line="bus" className="absolute w-[3px] bg-road" style={{ top: 0, bottom: 0 }} />
+                  )}
+                  <span data-dot="get-off" className="relative mt-1 size-3 rounded-full border-[3px] border-road bg-white" />
                 </div>
                 <p className="m-0 flex-1 pb-3 text-[13px] leading-relaxed text-ink-soft">
                   <span>{strings.options.getOff(leg.alight.name_he, clock(leg.alight.time))}</span>
@@ -75,8 +93,9 @@ export function JourneyLegs({ journey, check, reliability }: Props) {
         );
       })}
       <li className="flex gap-2.5 text-[13px] text-ink-soft">
-        <span className="flex w-3.5 justify-center" aria-hidden="true">
-          <span className="size-3 rounded-sm bg-ink" />
+        <span className="relative flex w-3.5 justify-center" aria-hidden="true">
+          <span data-line="bus" className="absolute w-[3px] bg-road" style={{ top: 0, height: DOT_MID }} />
+          <span className="relative mt-1 size-3 rounded-sm bg-ink" />
         </span>
         <span>{strings.options.arriveAt(last.alight.name_he, clock(journey.arrive_at))}</span>
       </li>

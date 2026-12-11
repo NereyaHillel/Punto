@@ -29,10 +29,11 @@ export type State = {
 export type Update =
   | { type: "sent"; text?: string }
   | { type: "event"; event: ServerEvent }
-  | { type: "failed" }
+  | { type: "failed"; text?: string } // text: why, if not the connection
   | { type: "confirmed"; id: number; chosen: Chosen }
   | { type: "opened"; id: number; journey: string }
-  | { type: "walked"; id: number };
+  | { type: "walked"; id: number }
+  | { type: "reset" }; // a fresh start: back to the opening screen
 
 export const initial: State = { conversationId: null, items: [], busy: false, nextId: 1 };
 
@@ -57,9 +58,9 @@ export function reduce(state: State, update: Update): State {
           ),
         },
         (id) => ({
-        id,
+          id,
           kind: "error",
-          text: strings.connection,
+          text: update.text ?? strings.connection,
         }),
       );
     case "confirmed":
@@ -71,6 +72,8 @@ export function reduce(state: State, update: Update): State {
             : item,
         ),
       };
+    case "reset":
+      return initial;
     case "walked":
       return {
         ...state,
@@ -105,6 +108,8 @@ export function reduce(state: State, update: Update): State {
             status: "open",
           }));
         }
+        case "trip_started": // nothing in the conversation: the trip screen opens (useChat's onStarted)
+          return state;
         case "walk_suggestion":
           return add(state, (id) => ({ id, kind: "walk", walk_min: event.data.walk_min, used: false }));
         case "options":

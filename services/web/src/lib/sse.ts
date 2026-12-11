@@ -6,6 +6,7 @@ export type ServerEvent =
   | { event: "confirm_places"; data: ConfirmData }
   | { event: "options"; data: OptionsData }
   | { event: "walk_suggestion"; data: { walk_min: number } }
+  | { event: "trip_started"; data: { option_id: string } }
   | { event: "error"; data: { code: string; text: string } }
   | { event: "done"; data: Record<string, never> };
 
@@ -15,6 +16,7 @@ const KNOWN = new Set([
   "confirm_places",
   "options",
   "walk_suggestion",
+  "trip_started",
   "error",
   "done",
 ]);

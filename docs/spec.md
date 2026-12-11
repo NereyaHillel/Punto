@@ -30,7 +30,8 @@ sequenceDiagram
   U->>W: "Azrieli, by 9"
   W->>A: POST /v1/chat (message + GPS)
   A->>T: MCP find_place
-  A-->>W: event confirm_places (pins on the map)
+  Note over A: the model picks each place from the results, or asks once
+  A-->>W: event confirm_places (pins on the map, bus stops to tap)
   U->>W: taps Confirm
   W->>A: POST /v1/chat (action: confirm)
   A->>T: MCP plan_journey
@@ -44,7 +45,10 @@ sequenceDiagram
   W->>A: POST /v1/chat
   A->>T: MCP check_journey, stop_reliability
   A-->>W: 2-3 sentences from the tool results only
-  U->>W: Start
+  U->>W: taps Start (התחלה)
+  W->>A: POST /v1/chat (action: start_trip)
+  A->>T: MCP check_journey (still catchable?)
+  A-->>W: event trip_started → the trip screen opens
   W->>T: GET /v1/trips/{id}/shape?from=&to= (once per bus)
   loop every 30 s
     W->>T: POST /v1/journey-trackings (the whole trip)
@@ -88,12 +92,12 @@ flowchart LR
 | Service | Responsibility | Interface | Owns |
 |---|---|---|---|
 | **web** (Next.js) | The Hebrew, right-to-left page: chat first, the confirm map and option cards inside it, a trip screen with map and stop list. The **only API the browser calls** (`/api/v1/*` route handlers forward to the services). shadcn/ui: Input + ScrollArea for the chat, Card + Accordion for options, Skeleton while loading, Toggle Group for sorting; react-leaflet with OpenStreetMap tiles | `/api/v1/chat`, `/api/v1/stops`, `/api/v1/reliability`, `/api/v1/arrivals`, `/api/v1/tracking/{id}`, `/api/v1/shapes/{id}` | nothing |
-| **assistant** | The chat agent: understands the request, asks when unclear, calls transit's tools, explains. Streams text plus **UI events** (`confirm_places`, `options`) that `web` renders as the map card and the option cards | `POST /v1/chat` (server-sent events) | conversation state in memory (1 h) |
+| **assistant** | The chat agent: understands the request, picks the place the rider means from transit's search results (or asks one short question), asks when unclear, calls transit's tools, explains. Streams text plus **UI events** (`confirm_places`, `options`) that `web` renders as the map card and the option cards. One LangGraph run per conversation, paused while it waits for the rider ([chat graph](chat-graph.md)) | `POST /v1/chat` (server-sent events) | conversation state in memory (LangGraph's checkpointer, 1 h; deleted when the rider arrives or starts afresh) |
 | **transit** | All bus data: schedule, planning, reliability, live positions, ETA and colour. The **only service that talks to Stride**. Runs the **Stride MCP server** for the assistant and outside AI clients | REST (below) + `/mcp` | Postgres |
 
-**transit REST:** `/v1/stops?q=` (name in Hebrew or English, or sign code; optional `near=lat,lon`), `/v1/stops?bbox=` (stops in a map view), `/v1/places?q=` (stops + named places and addresses), `POST /v2/trip-plans` (trips with changes), `POST /v1/journey-checks` (a shown route now), `POST /v1/journey-trackings` (the trip screen: the current bus, each bus cut to the rider's stops, `missed`), `/v1/reliability?line=&stop=`, `/v1/stops/{id}/arrivals`, `/v1/trips/{id}/tracking?service_date=` (stops with expected times, and the bus where it should be now: `live` from recent GPS, else `estimated`), `/v1/trips/{id}/shape` (the road line to draw; straight lines between stops where the road can't be matched).
+**transit REST:** `/v1/stops?q=` (name in Hebrew or English, or sign code; optional `near=lat,lon`), `/v1/stops?bbox=` (stops in a map view), `/v1/places?q=` (matching towns first, then stops, then named places and addresses), `POST /v2/trip-plans` (trips with changes; each end may carry a `stop_code`: that stop only, no walk), `POST /v1/journey-checks` (a shown route now), `POST /v1/journey-trackings` (the trip screen: the current bus, each bus cut to the rider's stops, `missed`), `/v1/reliability?line=&stop=`, `/v1/stops/{id}/arrivals`, `/v1/trips/{id}/tracking?service_date=` (stops with expected times, and the bus where it should be now: `live` from recent GPS, else `estimated`), `/v1/trips/{id}/shape` (the road line to draw; straight lines between stops where the road can't be matched).
 
-**Chat (`POST /v1/chat` on `assistant`):** a typed `message` or a button `action` (`confirm_places` with the event's `confirmation` id and the final points, `set_sort`, `by_bus` ("by bus anyway" under a walking suggestion); a button needs an existing conversation, and an old map's button shows the current one), plus the browser's `location`. Answered as server-sent events: `conversation` (its id), `text`, `confirm_places`, `options` (transit's `plan_journey` answer plus `sort`, `time`, `time_type`, `walk_line`), `walk_suggestion` (a short walk is suggested once per trip, without cards), `error`, `done`. A Hebrew message is answered in Hebrew, an English one in English; the sentences are fixed text filled from tool results. The model (Claude on Amazon Bedrock) only reads the rider's message and has no tools. `/v1/places` and `find_place` take `lang` (`he` | `en`).
+**Chat (`POST /v1/chat` on `assistant`):** a typed `message` or a button `action` (`confirm_places` with the event's `confirmation` id and the final points, each with an optional `stop_code` when the rider tapped a bus stop, `set_sort`, `by_bus` ("by bus anyway" under a walking suggestion), `start_trip` (`option_id`: "התחלה", approved only after a live `check_journey`), `replan` (while riding), `end` (`reason`: `arrived` | `fresh_start`, which ends the conversation); a button needs an existing conversation, is taken only at the step that expects it, and otherwise changes nothing), plus the browser's `location`. Answered as server-sent events: `conversation` (its id), `text`, `confirm_places`, `options` (transit's `plan_journey` answer plus `sort`, `time`, `time_type`, `walk_line`), `walk_suggestion` (a short walk is suggested once per trip, without cards), `trip_started` (`option_id`: the trip screen opens), `error`, `done`. A Hebrew message is answered in Hebrew, an English one in English; the sentences are fixed text filled from tool results. The model (Claude on Amazon Bedrock) has no tools: it reads the rider's message, and chooses which search result each place is ([place-choice design](superpowers/specs/2026-12-11-place-choice-design.md)); a choice outside the results, or a question with a number, falls back to transit's first result. `/v1/places` and `find_place` take `lang` (`he` | `en`).
 
 **Questions about a shown bus** (when that bus has passed or isn't in the next arrivals, the chat uses fixed sentences and no model) (*"why orange?"*): the request's optional `selected` names the open card's option id. Code calls `check_journey` (the route's trust and its reason, each change's slack and risk, each bus's minutes; when it is unavailable, the plan's verdict, said as such) and `stop_reliability` for the bus asked about (`next_buses` when that bus has passed), the model writes 2-3 sentences from those facts, and code checks them (no number outside the facts, the rider's language, length): one retry, then fixed sentences. Each turn is traced in a self-hosted Langfuse when its keys are set ([langfuse.md](langfuse.md)).
 
@@ -103,7 +107,7 @@ flowchart LR
 
 | Tool | Returns |
 |---|---|
-| `find_place(text, near?)` | Matching stops and addresses |
+| `find_place(text, near?)` | Matching towns, stops and addresses |
 | `stop_reliability(line_ref, stop_code, at?)` | On-time % per hour, typical and bad-day delay |
 | `next_buses(stop_code, line_ref)` | Minutes + colour + GPS age |
 | `bus_position(trip_id, service_date)` | Where the bus is now, live or estimated, and its next 3 stops |
@@ -118,7 +122,7 @@ Each tool answers what its REST endpoint answers, from the same code. Errors car
 
 **Errors:** every service returns errors as RFC 9457 `application/problem+json` with a stable `code`: `VALIDATION`, `NOT_FOUND`, `UNAVAILABLE`.
 
-**Agent (LangGraph):** `understand` → if destination or time is missing or unclear: `ask` → `find_place` → `confirm on map` (waits for the button) → `plan_journey` → a short walk is suggested once, else `show options` → loop: refine (*"less walking"*, *"by bus"* → `plan_journey` again) or explain (`check_journey` + `stop_reliability` → `explain` → `check numbers`). Buttons send fixed actions, not free text. Any number in a reply must come from a tool result; otherwise it's retried once, then replaced by a template sentence. Off-topic messages get *"I can help with bus trips"*. Every agent run and LLM call is traced in **Langfuse** (prompt, answer, tools called, latency, cost).
+**Agent (LangGraph, [chat graph](chat-graph.md)):** one run per conversation, from the first message until the rider arrives or asks for a fresh start. It pauses (`interrupt()`) wherever it waits for the rider, and each chat request resumes it there. There are two approval gates, which need the rider's yes for exactly what is shown: the places on the map, and "התחלה" on a trip, which is checked live first (`check_journey`); a bus already gone gives fresh options instead. After "התחלה" it waits while riding, for "missed the bus" (`replan`). The model only reads and writes; code picks every next step. The path: `understand` → if destination or time is missing or unclear: `ask` → `find_place` → the model picks each place, or asks once → `confirm on map` (waits for the button) → `plan_journey` → a short walk is suggested once, else `show options` → loop: refine (*"less walking"*, *"by bus"* → `plan_journey` again) or explain (`check_journey` + `stop_reliability` → `explain` → `check numbers`). Buttons send fixed actions, not free text. Any number in a reply must come from a tool result; otherwise it's retried once, then replaced by a template sentence. Off-topic messages get *"I can help with bus trips"*. Every agent run and LLM call is traced in **Langfuse** (prompt, answer, tools called, latency, cost).
 
 **Planner (in transit):** trips with up to 3 buses and walks between stops, and how much to trust each route: [transfers design](superpowers/specs/2026-12-09-transfers-design.md), `POST /v2/trip-plans`. *(The one-bus v1 described below was removed in step 12b; its live-delay rules still apply to each option's first bus.)* stops within 500 m of origin and destination → departures in a time window (*arrive by* searches backwards) → trips that reach a destination stop → sort (`fastest` default, `least_walking`) → top 5. Walking = straight line × 1.3 at 5 km/h. One option per line; `POST /v1/trip-plans` takes origin, destination, `time` (*leave at* or *arrive by*, within the next 7 days), `sort` and an optional `walk_radius_m` (100–1500, *"more walking"*), and always returns `walk_direct`; no options come with an `empty_reason` (`no_stops_near_origin` / `_destination`, `walk_faster`, `no_service` + `next_departure`, `no_route`). **Live delays:** when a trip is about now, transit asks Stride about the chosen lines and a few whose time looks missed (at most 3 s in total) and chooses again: a bus that has left the boarding stop (by GPS, or by its delay) is replaced, the others show expected times, and a late bus still on its way is offered. Each option has `delay_min` and `gps_age_min` (both null = timetable only) and each stop a `scheduled_time`. Live buses are matched to scheduled trips by **line_ref + scheduled start time** (live and schedule trip IDs don't match).
 
@@ -137,7 +141,7 @@ Each tool answers what its REST endpoint answers, from the same code. Errors car
 | Edge case | Behaviour |
 |---|---|
 | GPS denied, or the app is on plain HTTP (the deployed EC2) | The assistant asks *"Where are you starting from?"* |
-| Several places match | The map shows them; the rider taps one |
+| Several places match | The agent picks the likeliest; when two are about equally likely it asks one short question, once. The question stays open through an off-topic message or a question about a bus, and through a reply that only gives a time; a new destination drops it. The map shows the bus stops around the pins: a tapped stop is where the trip boards or gets off |
 | No route / no service (night, Shabbat) | The assistant suggests a later time or more walking, or says *"No service"* + next departure |
 | Reliability not stored yet | The card shows a loading skeleton while transit fetches from Stride |
 | Bus already passed the stop | Show the next bus |
@@ -145,7 +149,7 @@ Each tool answers what its REST endpoint answers, from the same code. Errors car
 
 ## 6. Data model
 
-All tables belong to `transit`. `assistant` keeps conversation state in memory only.
+All tables belong to `transit`. `assistant` keeps conversation state in memory only: the chat graph's checkpointed state, one thread per conversation, deleted after 1 h idle, when the rider arrives, or on a fresh start.
 
 | Data | Tables (key fields) |
 |---|---|
@@ -185,7 +189,7 @@ flowchart LR
 | Reliability | Saved Stride sample with a known answer (6 of 10 within 5 min → 60%); < 20 buses → "not enough data"; a point > 200 m ignored; stored result reused, older than 1 day recomputed |
 | Live matching | A saved live ride is matched to the right scheduled trip by line + start time |
 | transit APIs + MCP | `TestClient` per endpoint and each MCP tool, happy path + errors; Stride and Nominatim mocked with saved responses; timeout / 500 → `UNAVAILABLE` |
-| Agent | Fake LLM: missing time → asks; `confirm_places` comes before `plan_journey`; a short walk is suggested once, then "לא רוצה ללכת" or the button shows buses; *"less walking"* → re-plans with `least_walking`; a reply with an invented number is replaced |
+| Agent | Fake LLM, one graph run per conversation resumed turn by turn: only the current map card's Confirm plans (gate 1); "התחלה" starts only after a live check, a gone bus gives fresh options, transit down starts on the planned times (gate 2); a double "התחלה" starts once; "missed the bus" while riding plans from GPS; arriving or a fresh start ends the conversation (404 after); a failed turn resumes from the last wait; a button at the wrong step changes nothing; missing time → asks; the model's pick is the place on the card, a question is asked once and the answer picks from the saved results, a bad answer or a down model takes the first result, a tapped stop's `stop_code` reaches `plan_journey`; `confirm_places` comes before `plan_journey`; a short walk is suggested once, then "לא רוצה ללכת" or the button shows buses; *"less walking"* → re-plans with `least_walking`; a reply with an invented number is replaced |
 | UI | `web` route handlers tested with the services mocked. Playwright (services mocked, `services/web/e2e/`): chat → map confirm → option cards, the top one expanded → *Start* → stop list → map → back; a failed refresh keeps the screen; "missed the bus" plans again |
 
 ## 10. Future: non-functional requirements (to do)

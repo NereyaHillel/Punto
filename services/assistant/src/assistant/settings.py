@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     langfuse_secret_key: SecretStr | None = None
     langfuse_base_url: str = "http://localhost:3001"  # 3000 is Punto's web app
 
-    candidates_shown: int = 5  # places offered on the map for each end
+    place_question_max_chars: int = 120  # longer questions about a place are not sent
     more_walking_radius_m: int = 1000  # transit allows 100-1500
     walk_line_max_minutes: int = 60  # "or walk: N min" above the cards up to this
 

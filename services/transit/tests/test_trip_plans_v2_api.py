@@ -73,3 +73,41 @@ def test_reason_names_its_stop(journeys_client):
 
 def test_v1_trip_plans_is_gone(journeys_client):
     assert_problem(journeys_client.post("/v1/trip-plans", json=BODY), 404, "NOT_FOUND")
+
+
+def test_a_stop_code_boards_only_there(journeys_client):
+    r = plan(journeys_client, origin={"lat": 32.0, "lon": 34.8, "stop_code": 40003})
+    assert r.status_code == 200, r.text
+    options = r.json()["options"]
+    assert options
+    for o in options:
+        assert o["legs"][0]["board"]["code"] == 40003
+        # the walk from the point to that stop is still the real one (~200 m x 1.3)
+        assert 250 <= o["access_walk"]["walk_m"] <= 270
+
+
+def test_a_stop_code_destination_gets_off_only_there(journeys_client):
+    r = plan(journeys_client, destination={"lat": 32.1, "lon": 34.8, "stop_code": 40002})
+    assert r.status_code == 200, r.text
+    options = r.json()["options"]
+    assert options
+    for o in options:
+        assert o["legs"][-1]["alight"]["code"] == 40002
+        assert 120 <= o["egress_walk"]["walk_m"] <= 140  # ~100 m x 1.3
+
+
+def test_unknown_stop_code_is_422(journeys_client):
+    r = plan(journeys_client, origin={"lat": 32.0, "lon": 34.8, "stop_code": 99999})
+    assert_problem(r, 422, "VALIDATION")
+    assert "origin" in r.json()["detail"]
+
+
+def test_a_stop_code_with_several_platforms_uses_any(journeys_client):
+    # 40020 has platforms P-a and P-b; the point is at P-a, line 72 leaves from P-b.
+    r = plan(journeys_client, origin={"lat": 32.04, "lon": 34.8, "stop_code": 40020})
+    assert r.status_code == 200, r.text
+    boards = {o["legs"][0]["board"]["code"] for o in r.json()["options"]}
+    assert boards == {40020}
+    line72 = next(o for o in r.json()["options"] if lines(o)[0] == "72")
+    # boards at P-b, ~60 m from the point: never shown as no walk
+    assert line72["access_walk"]["walk_m"] > 0

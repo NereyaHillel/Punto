@@ -173,6 +173,21 @@ describe("journey cards", () => {
     await waitFor(() => expect(open.getAllByText("בזמן ב-78% מהנסיעות")).toHaveLength(2));
   });
 
+  it("one blue line through every dot: solid for buses, dotted where the rider walks", () => {
+    view(item([journey([L173, L444, L500], { connections: [change(), change({ walk_m: 0, walk_min: 0 })] })]));
+    const rails = [...card(0).querySelectorAll<HTMLElement>("[data-line]")];
+    // 173 | down to where it stops, then the walk | the walk's last bit, 444 | same-stop change | 500 | to the end
+    expect(rails.map((el) => el.getAttribute("data-line"))).toEqual(["bus", "bus", "walk", "walk", "bus", "bus", "bus", "bus"]);
+    expect(rails[0].style.top).not.toBe("0px"); // starts at the first dot
+    expect([rails[1].style.top, rails[1].style.height]).toEqual(["0px", "10px"]); // the ride reaches the get-off dot
+    expect([rails[2].style.top, rails[2].style.bottom]).toEqual(["10px", "0px"]); // the walk leaves from it
+    expect([rails[3].style.top, rails[3].style.height]).toEqual(["0px", "10px"]); // and reaches the 444's dot
+    for (const rail of rails) expect(rail.className).toMatch(rail.dataset.line === "walk" ? /punto-walk-dots/ : /bg-road/);
+    // a dot where the rider gets off each bus before a change
+    expect(card(0).querySelectorAll('[data-dot="get-off"]')).toHaveLength(2);
+    expect(card(0).querySelector("[class*=dashed]")).toBeNull();
+  });
+
   it("the walking line shows when walk_line is set", () => {
     const { unmount } = view(item([TWO]));
     expect(screen.getByText("או ללכת ברגל: 32 דק'")).toBeTruthy();

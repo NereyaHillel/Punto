@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { clock } from "@/components/journey-legs";
 import { TripMap } from "@/components/trip-map-loader";
@@ -51,15 +51,29 @@ function NextStop({ tracking }: { tracking: JourneyTracking }) {
   );
 }
 
-type Props = { journey: Journey; startedAt: string; onBack: () => void; onReplan: () => void };
+type Props = {
+  journey: Journey;
+  startedAt: string;
+  onBack: () => void;
+  onReplan: () => void;
+  onArrived?: () => void; // once, when the rider is first seen to have arrived
+  notice?: string; // something the trip screen must say (a failed re-plan)
+};
 
 /** Following the trip: the whole route on one line and on a map, refreshed every 30 s. */
-export function TripScreen({ journey, startedAt, onBack, onReplan }: Props) {
+export function TripScreen({ journey, startedAt, onBack, onReplan, onArrived, notice }: Props) {
   const { tracking, shapes, stale } = useTrip(journey, startedAt);
   const wide = useWide();
   const [view, setView] = useState<"stops" | "map">("stops");
   const last = journey.legs[journey.legs.length - 1];
   const arrived = tracking?.current_leg === null;
+  const told = useRef(false);
+  useEffect(() => {
+    if (arrived && !told.current) {
+      told.current = true;
+      onArrived?.();
+    }
+  }, [arrived, onArrived]);
   const trust = tracking ? tracking.check.trust : journey.trust;
   const reason = tracking ? reasonText(tracking.check.trust_reason, tracking.check.trust) : null;
   const missed = tracking?.missed ?? null;
@@ -119,6 +133,11 @@ export function TripScreen({ journey, startedAt, onBack, onReplan }: Props) {
           </span>
         </div>
         {reason && !arrived && <p className="m-0 text-[13px] text-partial">{reason}</p>}
+        {notice && (
+          <p role="alert" className="m-0 text-[13px] font-semibold text-schedule">
+            {notice}
+          </p>
+        )}
         {!wide && (
           <div role="group" aria-label={t.view} className="grid grid-cols-2 rounded-xl bg-ground p-[3px]">
             {(["stops", "map"] as const).map((v) => (

@@ -19,6 +19,7 @@ type TimeType = Literal["depart_at", "arrive_by"]
 class Point:
     lat: float
     lon: float
+    stop_code: int | None = None  # the rider chose this stop: board or get off only here
 
 
 @dataclass(frozen=True)

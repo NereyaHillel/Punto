@@ -89,3 +89,48 @@ def test_lang_reaches_the_address_search(search_client, nominatim):
 
 def test_unknown_lang(search_client, nominatim):
     assert_problem(search_client.get("/v1/places?q=Azrieli&lang=fr"), 422, "VALIDATION")
+
+
+def expected_town(db_url: str, name: str) -> tuple:
+    """A town's point is the average of its stops' rows; `stops` counts its sign codes."""
+    import psycopg
+
+    from transit.migrate import plain_url
+
+    with psycopg.connect(plain_url(db_url)) as conn:
+        return conn.execute(
+            "SELECT avg(lat), avg(lon), count(DISTINCT code) FROM gtfs.stops WHERE city_he = %s",
+            (name,),
+        ).fetchone()
+
+
+def test_a_town_comes_first(search_client, timetable_db, nominatim):
+    nominatim.respond(200, json=FIXTURE)
+    items = places(search_client, "חיפה")["items"]
+    assert items[0]["kind"] == "town"
+    assert items[0]["name_he"] == "חיפה"
+    lat, lon, stops = expected_town(timetable_db, "חיפה")
+    assert items[0]["lat"] == pytest.approx(lat)
+    assert items[0]["lon"] == pytest.approx(lon)
+    assert items[0]["stops"] == stops
+    assert [i["kind"] for i in items[1:]] == [i["kind"] for i in items[1:] if i["kind"] != "town"]
+
+
+def test_towns_are_at_most_place_towns(search_client, nominatim):
+    nominatim.respond(200, json=[])
+    state = search_client.app.state
+    state.settings = state.settings.model_copy(update={"place_towns": 0})
+    assert all(i["kind"] != "town" for i in places(search_client, "חיפה")["items"])
+
+
+def test_a_stop_code_gives_no_town(search_client, nominatim):
+    assert all(i["kind"] != "town" for i in places(search_client, "21004")["items"])
+
+
+def test_no_matching_town_changes_nothing(search_client, nominatim):
+    nominatim.respond(200, json=FIXTURE)
+    assert [i["kind"] for i in places(search_client, "Azrieli")["items"]] == [
+        "stop",
+        "place",
+        "place",
+    ]

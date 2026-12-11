@@ -27,8 +27,10 @@
                   "mapping": {
                     "by_bus": "#/components/schemas/ByBus",
                     "confirm_places": "#/components/schemas/ConfirmPlaces",
+                    "end": "#/components/schemas/End",
                     "replan": "#/components/schemas/Replan",
-                    "set_sort": "#/components/schemas/SetSort"
+                    "set_sort": "#/components/schemas/SetSort",
+                    "start_trip": "#/components/schemas/StartTrip"
                   },
                   "propertyName": "type"
                 },
@@ -44,6 +46,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/Replan"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StartTrip"
+                  },
+                  {
+                    "$ref": "#/components/schemas/End"
                   }
                 ]
               },
@@ -136,6 +144,31 @@
         "title": "ConfirmPlaces",
         "type": "object"
       },
+      "End": {
+        "additionalProperties": false,
+        "description": "The conversation ends: the rider arrived, or asked for a fresh start.",
+        "properties": {
+          "reason": {
+            "enum": [
+              "arrived",
+              "fresh_start"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "type": {
+            "const": "end",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "reason"
+        ],
+        "title": "End",
+        "type": "object"
+      },
       "LocationIn": {
         "additionalProperties": false,
         "properties": {
@@ -178,6 +211,19 @@
             "maxLength": 300,
             "title": "Name",
             "type": "string"
+          },
+          "stop_code": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A stop the rider tapped: only it",
+            "title": "Stop Code"
           }
         },
         "required": [
@@ -315,6 +361,29 @@
         ],
         "title": "SetSort",
         "type": "object"
+      },
+      "StartTrip": {
+        "additionalProperties": false,
+        "description": "\"התחלה\" on an option card: gate 2, approved only after a live check.",
+        "properties": {
+          "option_id": {
+            "description": "The option's `id`",
+            "maxLength": 300,
+            "title": "Option Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "start_trip",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "option_id"
+        ],
+        "title": "StartTrip",
+        "type": "object"
       }
     }
   },
@@ -348,7 +417,7 @@
     },
     "/v1/chat": {
       "post": {
-        "description": "One turn of a conversation, as server-sent events: `conversation` first, then any\nof `text`, `confirm_places`, `options`, `error`, and `done` last.",
+        "description": "One turn of a conversation, as server-sent events: `conversation` first, then any\nof `text`, `confirm_places`, `options`, `walk_suggestion`, `trip_started`, `error`, and\n`done` last. After the action `end` (or arriving) the conversation is gone (404).",
         "operationId": "chat_v1_chat_post",
         "requestBody": {
           "content": {

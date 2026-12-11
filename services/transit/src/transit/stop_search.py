@@ -30,6 +30,15 @@ class StopResult:
 
 
 @dataclass(frozen=True)
+class TownResult:
+    name_he: str
+    name_en: str | None
+    lat: float  # the average of the town's stops
+    lon: float
+    stops: int  # its sign codes
+
+
+@dataclass(frozen=True)
 class BBox:
     west: float
     south: float
@@ -125,6 +134,18 @@ _IN_BBOX = f"""
     SELECT * FROM grouped ORDER BY code
 """
 
+_TOWNS = """
+    SELECT city_he AS name_he, (array_agg(city_en ORDER BY id))[1] AS name_en,
+           avg(lat) AS lat, avg(lon) AS lon, count(DISTINCT code) AS stops,
+           max(greatest(word_similarity(:q, city_he),
+                        coalesce(word_similarity(:q, city_en), 0))) AS score
+    FROM gtfs.stops
+    WHERE city_he IS NOT NULL AND (:q <% city_he OR :q <% city_en)
+    GROUP BY city_he
+    ORDER BY score DESC, stops DESC, name_he
+    LIMIT :limit
+"""
+
 # For the search's transaction only: our similarity threshold for `<%`, and no full
 # table scans. Common words ("Central Station") match hundreds of stops, and the
 # planner, underestimating word_similarity's cost, would compute it for all 30k stops
@@ -177,3 +198,17 @@ async def stops_in_bbox(
         )
         results = _results(rows)
     return results[:limit], len(results) > limit
+
+
+async def search_towns(
+    engine: AsyncEngine, q: str, *, limit: int, min_similarity: float
+) -> list[TownResult]:
+    """Towns whose name (Hebrew or English, as the timetable spells it) matches `q`, best
+    first. A stop code names no town."""
+    q = q.strip()
+    if is_stop_code(q) or limit <= 0:
+        return []
+    async with engine.connect() as conn:
+        await conn.execute(text(SEARCH_SESSION), {"t": str(min_similarity)})
+        rows = await conn.execute(text(_TOWNS), {"q": q, "limit": limit})
+        return [TownResult(r.name_he, r.name_en, r.lat, r.lon, r.stops) for r in rows]

@@ -21,11 +21,14 @@ export type TripMapProps = {
 const ROAD = "#1b4fd1";
 const PASSED = "#9aa5b5";
 const LATER = "#6f8fdc";
-const style = {
+/** Buses are solid lines (ridden grey, current blue, later light blue); only walks are dotted. */
+export const lineStyle = {
   done: { color: PASSED, weight: 6 },
   riding: { color: ROAD, weight: 6 },
-  waiting: { color: LATER, weight: 5, dashArray: "10 7" },
+  waiting: { color: LATER, weight: 5 },
 } as const;
+/** A walk: round grey dots. */
+export const WALK = { color: PASSED, weight: 5, dashArray: "1 9", lineCap: "round" } as const;
 
 const busIcon = (estimated: boolean) =>
   L.divIcon({
@@ -47,8 +50,8 @@ function Fit({ points }: { points: Point[] }) {
   return null;
 }
 
-/** The trip on a map: each bus's line (ridden grey, current blue, later dashed), the walks
- * between them dotted, the rider's stops, the bus and the destination. */
+/** The trip on a map: each bus's line (ridden grey, current blue, later light blue), the walks
+ * between them as grey dots, the rider's stops, the bus and the destination. */
 export default function TripMap({ legs, shapes, walks, destination, bus }: TripMapProps) {
   const stops = legs.flatMap((leg) => leg.stops.map((s) => ({ s, state: leg.state })));
   const all: Point[] = [...stops.map(({ s }) => [s.lat, s.lon] as Point), destination];
@@ -61,10 +64,10 @@ export default function TripMap({ legs, shapes, walks, destination, bus }: TripM
       <Fit points={all} />
       {legs.map((leg, i) => {
         const line = shapes[i] ?? leg.stops.map((s) => [s.lat, s.lon] as Point);
-        return <Polyline key={leg.trip.id + i} positions={line} pathOptions={style[leg.state]} />;
+        return <Polyline key={leg.trip.id + i} positions={line} pathOptions={lineStyle[leg.state]} />;
       })}
       {walks.map((walk, i) => (
-        <Polyline key={`walk-${i}`} positions={walk} pathOptions={{ color: "#4a5568", weight: 3, dashArray: "2 6" }} />
+        <Polyline key={`walk-${i}`} positions={walk} pathOptions={WALK} />
       ))}
       {stops.map(({ s, state }, i) => (
         <CircleMarker

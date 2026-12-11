@@ -918,11 +918,15 @@
               "discriminator": {
                 "mapping": {
                   "place": "#/components/schemas/NamedPlaceOut",
-                  "stop": "#/components/schemas/StopPlaceOut"
+                  "stop": "#/components/schemas/StopPlaceOut",
+                  "town": "#/components/schemas/TownPlaceOut"
                 },
                 "propertyName": "kind"
               },
               "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TownPlaceOut"
+                },
                 {
                   "$ref": "#/components/schemas/StopPlaceOut"
                 },
@@ -956,6 +960,20 @@
           "lon": {
             "title": "Lon",
             "type": "number"
+          },
+          "stop_code": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This stop only: board or get off here, no walk",
+            "title": "Stop Code"
           }
         },
         "required": [
@@ -1640,6 +1658,54 @@
           "arrive_by"
         ],
         "type": "string"
+      },
+      "TownPlaceOut": {
+        "properties": {
+          "kind": {
+            "const": "town",
+            "default": "town",
+            "title": "Kind",
+            "type": "string"
+          },
+          "lat": {
+            "description": "The average of the town's stops",
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "name_he": {
+            "title": "Name He",
+            "type": "string"
+          },
+          "stops": {
+            "description": "How many stops (sign codes) the town has",
+            "title": "Stops",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name_he",
+          "name_en",
+          "lat",
+          "lon",
+          "stops"
+        ],
+        "title": "TownPlaceOut",
+        "type": "object"
       },
       "TrackBusOut": {
         "properties": {
