@@ -209,11 +209,24 @@ jobs:
           path: services/web/playwright-report/
           retention-days: 7
 
+  deploy:
+    name: Deploy files · shellcheck, cfn-lint, systemd, workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      # The container dry run of setup.sh (deploy/test-setup.sh) takes minutes: run by hand.
+      - name: Check the deploy files
+        run: |
+          if [ -f deploy/check.sh ]; then bash deploy/check.sh; else echo "no deploy/ yet"; fi
+
   # The one check to require in branch protection: always runs, and fails
   # if any job above failed or was cancelled (skipped jobs are fine).
   passed:
     name: PR passed
-    needs: [detect, python-lint, python-test, web, audit, openapi, e2e]
+    needs: [detect, python-lint, python-test, web, audit, openapi, e2e, deploy]
     if: always()
     runs-on: ubuntu-latest
     steps:

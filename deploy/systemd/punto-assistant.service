@@ -1,0 +1,15 @@
+# Punto assistant: the chat on 127.0.0.1:8002 (calls transit's MCP and Bedrock via the instance role).
+[Unit]
+Description=Punto assistant
+After=network-online.target punto-transit.service
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/punto/services/assistant
+ExecStart=/home/ubuntu/.local/bin/uv run --no-sync assistant
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

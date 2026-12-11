@@ -1,26 +1,19 @@
-# Deploy to the EC2 (spec §7, §8).
+# Deploy to the EC2 on every merge to main (spec §7, §8; deploy/README.md).
 #
-# Manual-only until workflow step 14. Then add, under `on:`:
-#   push:
-#     branches: [main]
+# The server comes from deploy/aws.yml and is set up by deploy/setup.sh. Until the
+# secrets below exist, the job skips with a notice instead of failing.
 #
 # GitHub Secrets (repository → Settings → Secrets and variables → Actions):
-#   EC2_HOST         Elastic IP or DNS name
-#   EC2_USER         SSH user that owns $APP_DIR
-#   EC2_SSH_KEY      private key for that user (deploy key, no passphrase)
-#   EC2_KNOWN_HOSTS  output of `ssh-keyscan -t ed25519 <host>`, so the host key is pinned
-#
-# On the EC2 (set up once in step 14):
-#   - the repo cloned at $APP_DIR, with services/transit/.env filled in from
-#     services/transit/.env.example (never in git)
-#   - PostgreSQL installed (apt) and running, with the role and database in DATABASE_URL
-#   - systemd units punto-transit, punto-assistant, punto-web
-#   - EC2_USER may run `sudo systemctl restart punto-*` without a password
-#   - uv, Node
+#   EC2_HOST         the stack's PublicIp output
+#   EC2_USER         ubuntu
+#   EC2_SSH_KEY      the punto-key private key (deploy/README.md shows how to fetch it)
+#   EC2_KNOWN_HOSTS  output of `ssh-keyscan -t ed25519 <EC2_HOST>`, so the host key is pinned
 
 name: Deploy
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -42,7 +35,20 @@ jobs:
     timeout-minutes: 20
     environment: production
     steps:
+      - name: Is the server set up?
+        id: gate
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          if [ -n "$EC2_HOST" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No EC2_HOST secret yet: nothing to deploy to (deploy/README.md)."
+          fi
+
       - name: Set up SSH
+        if: steps.gate.outputs.configured == 'true'
         env:
           SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
@@ -52,7 +58,8 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
 
-      - name: Pull, install, build, restart, health check     
+      - name: Pull, install, build, restart, health check
+        if: steps.gate.outputs.configured == 'true'
         env:
           HOST: ${{ secrets.EC2_HOST }}
           USER: ${{ secrets.EC2_USER }}
@@ -60,6 +67,8 @@ jobs:
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$USER@$HOST" \
             bash -s -- "$APP_DIR" "$GITHUB_SHA" <<'REMOTE'
           set -euo pipefail
+          # A non-interactive SSH shell skips ~/.bashrc's PATH: uv lives in ~/.local/bin.
+          export PATH="$HOME/.local/bin:$PATH"
           APP_DIR="$1"; SHA="$2"
           cd "$APP_DIR"
 
@@ -85,9 +94,10 @@ jobs:
 
           echo "::group::Health"
           failed=0
-          for svc in "transit 8001" "assistant 8002" "web 3000"; do
+          # Up to 2 minutes each: transit loads its journey timetable for ~70 s after a restart.
+          for svc in "transit 8001" "assistant 8002" "web 80"; do
             set -- $svc
-            if curl -fsS --retry 10 --retry-delay 3 --retry-all-errors \
+            if curl -fsS --retry 40 --retry-delay 3 --retry-all-errors \
                  --max-time 5 "http://127.0.0.1:$2/health" > /dev/null; then
               echo "$1 healthy"
             else
@@ -101,5 +111,5 @@ jobs:
           REMOTE
 
       - name: Remove SSH key
-        if: always()
+        if: always() && steps.gate.outputs.configured == 'true'
         run: rm -f ~/.ssh/id_ed25519

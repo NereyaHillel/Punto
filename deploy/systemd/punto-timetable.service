@@ -1,0 +1,13 @@
+# Loads the Ministry of Transport timetable (punto-timetable.timer runs it nightly).
+# transit notices the new feed by itself; no restart is needed.
+[Unit]
+Description=Punto timetable load
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/opt/punto/services/transit
+ExecStart=/home/ubuntu/.local/bin/uv run --no-sync python -m transit.load_timetable
+TimeoutStartSec=30min

@@ -1,0 +1,84 @@
+# Deploying Punto
+
+One AWS machine in `eu-north-1` runs everything: web on port 80, the assistant, transit, PostgreSQL and Langfuse ([deploy design](../docs/superpowers/specs/2026-12-12-deploy-design.md)).
+
+| File | What it does |
+|---|---|
+| `aws.yml` | CloudFormation: the machine (`t3.xlarge`, 100 GiB), its fixed IP, the firewall (80 and 22 open), the Bedrock role and the SSH key. Every resource is tagged `Project=Punto` |
+| `setup.sh` | Runs on first boot and can be run again by hand. It installs everything, creates the database and `.env` files, installs the services and the 05:30 timetable timer, and starts Langfuse |
+| `systemd/` | `punto-transit`, `punto-assistant`, `punto-web`, and `punto-timetable` (+ `.timer`) |
+| `check.sh` | The checks CI runs: shellcheck, cfn-lint, systemd, the workflows |
+| `test-setup.sh` | Runs `setup.sh` twice in a fresh Ubuntu container (by hand; several minutes) |
+
+The site is plain HTTP for now, so browsers give it no location. HTTPS comes later through CloudFront.
+
+## 1. Create the server (once)
+
+```bash
+aws cloudformation deploy --region eu-north-1 --stack-name punto \
+  --template-file deploy/aws.yml --capabilities CAPABILITY_NAMED_IAM \
+  --parameter-overrides Branch=main --disable-rollback --tags Project=Punto
+aws cloudformation describe-stacks --region eu-north-1 --stack-name punto \
+  --query "Stacks[0].Outputs" --output table
+```
+
+- **First boot takes 15–25 minutes:** packages, the build, Langfuse and the first timetable load. The stack reaches `CREATE_COMPLETE` only when `setup.sh` signals success.
+- **If it fails,** the stack shows the failed stage, and `--disable-rollback` keeps the machine up so you can read its log: `sudo tail -100 /var/log/punto-setup.log`.
+- **Stuck at `CREATE_IN_PROGRESS` for the full 30 minutes, then a timeout:** first boot failed before `setup.sh` could report (apt or installing `cfn-signal`). Read the same log through Session Manager.
+- **The first timetable load runs in the background** (about 3 minutes after the stack is ready). Until it lands, trips can't be planned. `journalctl -u punto-timetable` shows it.
+- **Before this PR is merged,** use `Branch=feat/deploy`, because `setup.sh` exists only there.
+
+## 2. GitHub Secrets (repository → Settings → Secrets and variables → Actions)
+
+```bash
+KEY_ID=$(aws cloudformation describe-stacks --region eu-north-1 --stack-name punto \
+  --query "Stacks[0].Outputs[?OutputKey=='KeyPairId'].OutputValue" --output text)
+aws ssm get-parameter --region eu-north-1 --with-decryption \
+  --name "/ec2/keypair/$KEY_ID" --query Parameter.Value --output text > punto-key.pem
+chmod 600 punto-key.pem
+ssh-keyscan -t ed25519 <PublicIp>
+```
+
+| Secret | Value |
+|---|---|
+| `EC2_HOST` | the stack's `PublicIp` |
+| `EC2_USER` | `ubuntu` |
+| `EC2_SSH_KEY` | the whole content of `punto-key.pem` |
+| `EC2_KNOWN_HOSTS` | the `ssh-keyscan` output line |
+
+Then delete `punto-key.pem`, or keep it somewhere safe outside the repo. Until `EC2_HOST` is set, the deploy job skips with a notice.
+
+## 3. On the machine (once)
+
+SSH in (`ssh -i punto-key.pem ubuntu@<PublicIp>`), or use the AWS console's Session Manager.
+
+1. **Nominatim contact:** in `/opt/punto/services/transit/.env`, set `NOMINATIM_USER_AGENT` to `Punto/0.1 (<your email>)` (Nominatim's usage policy). Then `sudo systemctl restart punto-transit`.
+2. **Langfuse:**
+   - From your own computer, open a tunnel: `ssh -i punto-key.pem -L 3001:127.0.0.1:3001 ubuntu@<PublicIp>`, then open http://localhost:3001.
+   - Create your account, an organisation and a project, then the project's API keys.
+   - Put the keys in `/opt/punto/services/assistant/.env` (`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`), then `sudo systemctl restart punto-assistant`.
+   - Turn off sign-up: add `AUTH_DISABLE_SIGNUP=true` to `/opt/langfuse/.env`, then `cd /opt/langfuse && sudo docker compose up -d`.
+   - Under Project Settings → Models, add `eu.anthropic.claude-sonnet-5-5` with Bedrock's prices.
+
+## 4. Check it
+
+- `http://<PublicIp>/` opens the chat, and a trip can be planned (it asks where you start from: no GPS on plain HTTP).
+- `systemctl status punto-transit punto-assistant punto-web`
+- `systemctl list-timers punto-timetable.timer` shows the next run at 05:30 Israel time.
+- Logs: `journalctl -u punto-transit -n 100`
+
+## Every merge to main
+
+`.github/workflows/deploy.yml` connects over SSH. It pulls, runs `uv sync`, migrates the database, builds web, restarts the three services, and checks each `/health` (waiting up to 2 minutes for transit's warm-up). Any failure fails the job.
+
+## Re-running setup by hand
+
+`sudo bash /opt/punto/deploy/setup.sh`. It never overwrites the database password, the `.env` files or Langfuse's secrets.
+
+## Deleting everything
+
+```bash
+aws cloudformation delete-stack --region eu-north-1 --stack-name punto
+```
+
+This deletes the machine and its disk (the database and Langfuse's data with it), the IP, the role and the key.
