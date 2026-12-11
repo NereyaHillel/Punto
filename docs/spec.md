@@ -160,16 +160,19 @@ All tables belong to `transit`. `assistant` keeps conversation state in memory o
 
 ```mermaid
 flowchart LR
-  B[Browser] -- HTTP --> W
+  B[Browser] -- "HTTP :80" --> W
   GH[GitHub Actions] -- SSH deploy --> EC2
-  subgraph EC2 [EC2 + Elastic IP]
+  subgraph EC2 [EC2 + Elastic IP, from deploy/aws.yml]
     W[web: Next.js] --> S[assistant, transit] --> PG[(Postgres)]
+    T[timer 05:30: timetable load] --> PG
+    S --> LF[Langfuse, Docker]
   end
+  S -- instance role --> BR[Bedrock]
 ```
 
 | AWS | Used for |
 |---|---|
-| EC2 (`t3.xlarge`, 100 GiB) + Elastic IP | `web` (Node), `assistant` and `transit` (uv), one systemd unit each; PostgreSQL installed on the instance (apt); self-hosted Langfuse with Docker Compose from its repository, on ports 3001 and 5433 ([langfuse.md](langfuse.md)). Only `web`'s port is open |
+| EC2 (`t3.xlarge`, 100 GiB) + Elastic IP, created by the CloudFormation template `deploy/aws.yml` ([deploy/README.md](../deploy/README.md)) | `web` on port 80 (Node), `assistant` and `transit` (uv), one systemd unit each, plus a timer that loads the timetable at 05:30 Israel time; PostgreSQL installed on the instance (apt); self-hosted Langfuse with Docker Compose from its repository (a pinned release), on 127.0.0.1 ports 3001 and 5433 ([langfuse.md](langfuse.md)). `deploy/setup.sh` sets it all up on first boot and can be re-run. Open ports: 80 (web) and 22 (SSH, key-only); everything else listens on 127.0.0.1. Plain HTTP for now; HTTPS later through CloudFront |
 
 **Secrets** (Langfuse keys, DB password, SSH key; the model needs no key: Bedrock uses AWS credentials, an instance role on the EC2) live in GitHub Secrets and in a `.env` file on the EC2, never in git.
 

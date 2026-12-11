@@ -1,0 +1,15 @@
+# Punto transit: bus data, rules, REST and MCP on 127.0.0.1:8001 (deploy/setup.sh installs it).
+[Unit]
+Description=Punto transit
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/punto/services/transit
+ExecStart=/home/ubuntu/.local/bin/uv run --no-sync transit
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

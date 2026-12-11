@@ -1,0 +1,10 @@
+# Every night at 05:30 Israel time; a missed run (machine off) runs at the next boot.
+[Unit]
+Description=Nightly Punto timetable load
+
+[Timer]
+OnCalendar=*-*-* 05:30:00 Asia/Jerusalem
+Persistent=true
+
+[Install]
+WantedBy=timers.target

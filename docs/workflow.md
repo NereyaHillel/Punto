@@ -191,6 +191,8 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 
 **Goal:** merge to `main` deploys.
 
+Two PRs: **PR 1, the deploy** (`feat/deploy`: [design](superpowers/specs/2026-12-12-deploy-design.md), `deploy/`), and **PR 2, the self-hosted tiles with MapLibre** (the "Our own map tiles" item below).
+
 - EC2 + Elastic IP; systemd units for `web`, `assistant`, `transit`; PostgreSQL installed with apt; only `web`'s port open.
 - The `punto` database must use a UTF-8 locale (`C.UTF-8` or `*.UTF-8`, needed for Hebrew search) and be owned by the app role (it creates the `pg_trgm` extension). Set `NOMINATIM_USER_AGENT` with a contact address.
 - `.env` on the EC2 from `.env.example`; secrets in GitHub Secrets.

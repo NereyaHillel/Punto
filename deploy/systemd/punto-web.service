@@ -1,0 +1,18 @@
+# Punto web: the only public service, on port 80.
+[Unit]
+Description=Punto web
+After=network-online.target punto-assistant.service
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/punto/services/web
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/npx next start -p 80 -H 0.0.0.0
+# Port 80 without running as root.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

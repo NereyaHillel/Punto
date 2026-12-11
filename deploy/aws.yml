@@ -1,0 +1,155 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Punto (deploy-design): one Ubuntu machine running web, assistant, transit, PostgreSQL and
+  Langfuse, set up on first boot by deploy/setup.sh. Every resource is tagged Project=Punto.
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t3.xlarge
+    Description: Spec section 7 sizes it at t3.xlarge (16 GiB; Langfuse needs about 4-6 GiB).
+  Branch:
+    Type: String
+    Default: main
+    Description: The branch first boot clones (feat/deploy before this PR is merged).
+  UbuntuAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+
+Resources:
+  PuntoSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: punto-sg
+      GroupDescription: >-
+        Punto: web on 80; SSH on 22, key-only (GitHub Actions deploys from changing addresses)
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: web}
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIpv6: "::/0", Description: web}
+        - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: 0.0.0.0/0, Description: "ssh, key-only"}
+        - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIpv6: "::/0", Description: "ssh, key-only"}
+      Tags:
+        - {Key: Name, Value: punto-sg}
+        - {Key: Project, Value: Punto}
+
+  PuntoRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: punto-ec2-role
+      Description: Punto's machine - call the Claude model on Bedrock, and AWS Session Manager.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: punto-bedrock
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource:
+                  - arn:aws:bedrock:*:*:inference-profile/eu.anthropic.*
+                  - arn:aws:bedrock:*::foundation-model/anthropic.*
+        - PolicyName: punto-signal
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: cloudformation:SignalResource # setup.sh tells the stack how first boot went
+                Resource: !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*"
+      Tags:
+        - {Key: Project, Value: Punto}
+
+  PuntoInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: punto-ec2-profile
+      Roles: [!Ref PuntoRole]
+
+  PuntoKeyPair:
+    Type: AWS::EC2::KeyPair
+    Properties:
+      KeyName: punto-key
+      KeyType: ed25519
+      Tags:
+        - {Key: Project, Value: Punto}
+
+  PuntoInstance:
+    Type: AWS::EC2::Instance
+    CreationPolicy:
+      ResourceSignal:
+        Count: 1
+        Timeout: PT30M # setup.sh signals success or the failed stage
+    Properties:
+      ImageId: !Ref UbuntuAmi
+      InstanceType: !Ref InstanceType
+      KeyName: !Ref PuntoKeyPair
+      IamInstanceProfile: !Ref PuntoInstanceProfile
+      SecurityGroupIds: [!GetAtt PuntoSecurityGroup.GroupId]
+      MetadataOptions:
+        HttpTokens: required
+      CreditSpecification:
+        CPUCredits: standard # never bill extra CPU (t3 defaults to unlimited)
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: 100
+            VolumeType: gp3
+            DeleteOnTermination: true
+            Encrypted: true
+      Tags:
+        - {Key: Name, Value: punto}
+        - {Key: Project, Value: Punto}
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euo pipefail
+          exec >> /var/log/punto-setup.log 2>&1
+          signal_fail() {
+            /usr/local/bin/cfn-signal -e 1 --stack ${AWS::StackName} --resource PuntoInstance \
+              --region ${AWS::Region} --reason "first boot failed before setup.sh" || true
+          }
+          trap signal_fail ERR
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get install -y -q git python3-pip
+          pip3 install --break-system-packages --quiet \
+            https://s3.amazonaws.com/cloudformation-examples/aws-cfn-bootstrap-py3-latest.tar.gz
+          [ -d /opt/punto/.git ] || git clone --branch "${Branch}" \
+            https://github.com/NereyaHillel/Punto.git /opt/punto
+          trap - ERR # setup.sh signals for itself from here on
+          CFN_STACK=${AWS::StackName} CFN_RESOURCE=PuntoInstance CFN_REGION=${AWS::Region} \
+            bash /opt/punto/deploy/setup.sh
+
+  PuntoEip:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - {Key: Name, Value: punto-eip}
+        - {Key: Project, Value: Punto}
+
+  PuntoEipAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt PuntoEip.AllocationId
+      InstanceId: !Ref PuntoInstance
+
+Outputs:
+  PublicIp:
+    Description: The site is http://<this address>/
+    Value: !Ref PuntoEip
+  InstanceId:
+    Value: !Ref PuntoInstance
+  KeyPairId:
+    Description: The SSH private key is in SSM Parameter Store at /ec2/keypair/<this id>
+    Value: !GetAtt PuntoKeyPair.KeyPairId
+  SshCommand:
+    Value: !Sub "ssh -i punto-key.pem ubuntu@${PuntoEip}"
