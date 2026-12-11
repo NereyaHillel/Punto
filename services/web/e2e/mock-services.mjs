@@ -35,6 +35,10 @@ createServer(async (req, res) => {
     const sent = await body(req);
     const turns = fixture("assistant-turns");
     if (!sent.action) return sse(res, turns.confirm);
+    // Gate 2: the assistant approves the start (the bus is catchable in the fixtures).
+    if (sent.action.type === "start_trip")
+      return sse(res, [["conversation", { conversation_id: "c1" }], ["trip_started", { option_id: sent.action.option_id }], ["done", {}]]);
+    if (sent.action.type === "end") return sse(res, [["conversation", { conversation_id: "c1" }], ["done", {}]]);
     return sse(res, sent.action.type === "replan" ? turns.replan : turns.options);
   }
   if (req.method === "POST" && path === "/v1/journey-checks") return json(res, 200, fixture("journey-check"));

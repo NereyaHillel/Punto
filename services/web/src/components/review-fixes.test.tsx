@@ -122,7 +122,7 @@ describe("chat", () => {
     await screen.findByText("א");
     await waitFor(() => expect((screen.getByRole("textbox") as HTMLInputElement).disabled).toBe(false));
     say("עוד");
-    await screen.findByText("אין חיבור כרגע. נסו שוב.");
+    await screen.findByText("השיחה הקודמת הסתיימה. כתבו לאן נוסעים."); // 404: it expired, not a connection problem
     await waitFor(() => expect((screen.getByRole("textbox") as HTMLInputElement).disabled).toBe(false));
     say("שוב");
     await screen.findByText("ב");

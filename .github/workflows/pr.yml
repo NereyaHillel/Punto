@@ -142,7 +142,12 @@ jobs:
           for name in $SERVICES; do
             uv export --project "services/$name" --locked --no-dev --no-emit-project --no-hashes \
               --format requirements-txt -o "$RUNNER_TEMP/$name.txt"
-            uvx pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/$name.txt"
+            # TEMPORARY (2026-12-11): orjson 3.13.0, pulled in by LangGraph and LangSmith, has
+            # 4 advisories with no fixed release yet. Remove these --ignore-vuln flags once
+            # `uv lock --upgrade-package orjson` gets a fixed version.
+            uvx pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/$name.txt" \
+              --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+              --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
           done
       - uses: actions/setup-node@v5
         if: needs.detect.outputs.web == 'true'

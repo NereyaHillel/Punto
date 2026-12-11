@@ -133,8 +133,10 @@ class ShownJourney:
 
 
 @dataclass
-class Conversation:
-    id: str
+class ChatData:
+    """What a conversation knows: kept in the chat graph's state (graph.py), saved by
+    LangGraph's checkpointer after every step."""
+
     lang: str = "he"
     asked: str | None = None  # "origin" | "destination" | "time"
     trip: Trip = field(default_factory=Trip)
@@ -143,20 +145,44 @@ class Conversation:
     shown: list[ShownOption] = field(default_factory=list)  # the options on screen
     chosen: dict[str, Place] = field(default_factory=dict)  # picked for the card, unconfirmed
     place_question: dict[str, PlaceQuestion] = field(default_factory=dict)  # per end asked
+
+    def __post_init__(self) -> None:
+        # Saved state comes back with lists for tuples; GPS points are compared as tuples.
+        if self.refused_gps is not None:
+            self.refused_gps = tuple(self.refused_gps)
+
+
+@dataclass
+class Conversation:
+    """The store's handle on one conversation: its graph thread is `id`."""
+
+    id: str
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one turn at a time
+    last_wait: dict | None = None  # the graph state at its last pause (None: not started)
+    broken: bool = False  # the last turn failed: restart from `last_wait`
 
 
 class ConversationStore:
-    def __init__(self, *, ttl_s: float, cap: int, clock: Callable[[], float] = time.monotonic):
+    """Live conversations, least recently used first. `on_drop(id)` is told of every one
+    that expires, goes over the cap or is dropped, so its graph thread can be deleted."""
+
+    def __init__(
+        self,
+        *,
+        ttl_s: float,
+        cap: int,
+        clock: Callable[[], float] = time.monotonic,
+        on_drop: Callable[[str], None] | None = None,
+    ):
         self._ttl, self._cap, self._clock = ttl_s, cap, clock
-        # Least recently used first: (last used, conversation).
+        self._on_drop = on_drop or (lambda _id: None)
         self._items: OrderedDict[str, tuple[float, Conversation]] = OrderedDict()
 
     def create(self) -> Conversation:
         conversation = Conversation(uuid.uuid4().hex)
         self._items[conversation.id] = (self._clock(), conversation)
         while len(self._items) > self._cap:
-            self._items.popitem(last=False)
+            self._on_drop(self._items.popitem(last=False)[0])
         return conversation
 
     def get(self, conversation_id: str) -> Conversation | None:
@@ -169,7 +195,12 @@ class ConversationStore:
         self._items.move_to_end(conversation_id)
         return found[1]
 
+    def drop(self, conversation_id: str) -> None:
+        """The conversation ended (its graph reached END)."""
+        if self._items.pop(conversation_id, None) is not None:
+            self._on_drop(conversation_id)
+
     def _drop_expired(self) -> None:
         now = self._clock()
         while self._items and now - next(iter(self._items.values()))[0] >= self._ttl:
-            self._items.popitem(last=False)
+            self._on_drop(self._items.popitem(last=False)[0])

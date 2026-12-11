@@ -9,6 +9,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from assistant import api
+from assistant.graph import build_graph, checkpointer
 from assistant.problems import install_problem_handlers, install_problem_schema
 from assistant.settings import Settings, get_settings
 from assistant.state import ConversationStore
@@ -41,8 +42,12 @@ def create_app(
     app.state.transit = transit or McpTransit(
         settings.transit_mcp_url, timeout_s=settings.transit_timeout_s
     )
+    saver = checkpointer()  # every conversation's graph state, in memory
+    app.state.graph = build_graph(saver)
     app.state.store = ConversationStore(
-        ttl_s=settings.conversation_ttl_minutes * 60, cap=settings.conversation_max
+        ttl_s=settings.conversation_ttl_minutes * 60,
+        cap=settings.conversation_max,
+        on_drop=saver.delete_thread,  # a conversation that ends or expires is gone
     )
     app.state.now = lambda: datetime.now(TZ)
     app.state.tracer = tracer or tracer_from_settings(settings)

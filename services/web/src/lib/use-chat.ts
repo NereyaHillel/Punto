@@ -4,6 +4,7 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 
 import { chat, ChatHttpError, type Sendable } from "@/lib/api";
 import { initial, reduce } from "@/lib/chat-state";
+import { strings } from "@/lib/strings";
 
 type Position = { lat: number; lon: number };
 
@@ -31,8 +32,13 @@ function askPosition(): Promise<Position | null> {
   });
 }
 
-export function useChat() {
+/** `onStarted(optionId)`: the assistant approved "התחלה" (gate 2), the trip screen opens. */
+export function useChat(onStarted?: (optionId: string) => void) {
   const [state, dispatch] = useReducer(reduce, initial);
+  const started = useRef(onStarted);
+  useEffect(() => {
+    started.current = onStarted;
+  });
   const busy = useRef(false); // set at once: two taps in one tick must make one request
   const conversation = useRef<string | null>(null);
   const position = useRef<Promise<Position | null> | null>(null);
@@ -40,9 +46,16 @@ export function useChat() {
 
   useEffect(() => () => request.current?.abort(), []);
 
-  /** Starts a turn; false when one is already out (nothing was sent). */
-  const send = useCallback((input: Sendable, selected?: string): boolean => {
+  /** Starts a turn; false when one is already out (nothing was sent). `onDone(ok)` is
+   * told how it ended. */
+  const send = useCallback((input: Sendable, selected?: string, onDone?: (ok: boolean) => void): boolean => {
     if (busy.current) return false;
+    if ("action" in input && conversation.current === null) {
+      // A button from a conversation that has ended or expired: nothing to send it to.
+      dispatch({ type: "failed", text: strings.expired });
+      onDone?.(false);
+      return false;
+    }
     busy.current = true;
     const controller = new AbortController();
     request.current = controller;
@@ -61,19 +74,43 @@ export function useChat() {
         for await (const event of chat(body, controller.signal)) {
           if (event.event === "conversation") conversation.current = event.data.conversation_id;
           if (event.event === "done") finished = true;
+          if (event.event === "trip_started") started.current?.(event.data.option_id);
           dispatch({ type: "event", event });
         }
         if (!finished) dispatch({ type: "failed" });
       } catch (error) {
         // The assistant forgot this conversation (expired or restarted): the next message starts a new one.
-        if (error instanceof ChatHttpError && error.status === 404) conversation.current = null;
-        if (!controller.signal.aborted) dispatch({ type: "failed" });
+        const gone = error instanceof ChatHttpError && error.status === 404;
+        if (gone) conversation.current = null;
+        if (!controller.signal.aborted) dispatch({ type: "failed", text: gone ? strings.expired : undefined });
       } finally {
         busy.current = false;
+        onDone?.(finished);
       }
     })();
     return true;
   }, []);
 
-  return { state, send, dispatch };
+  /** Ends the conversation (the rider arrived, or asked for a fresh start): the
+   * assistant forgets it, and the next message starts a new one. */
+  const end = useCallback((reason: "arrived" | "fresh_start") => {
+    const id = conversation.current;
+    conversation.current = null;
+    if (reason === "fresh_start") {
+      request.current?.abort();
+      busy.current = false;
+      dispatch({ type: "reset" });
+    }
+    if (id === null) return;
+    void (async () => {
+      try {
+        // Nothing to show: the stream is read only so the request completes.
+        for await (const event of chat({ conversation_id: id, action: { type: "end", reason } }, new AbortController().signal)) void event;
+      } catch {
+        // Gone already (expired): nothing to end.
+      }
+    })();
+  }, []);
+
+  return { state, send, dispatch, end };
 }

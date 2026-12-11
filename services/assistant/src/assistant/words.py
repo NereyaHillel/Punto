@@ -70,6 +70,18 @@ SENTENCES: dict[str, dict[str, str]] = {
         "en": "Are these the places? Confirm on the map.",
         "he": "אלו המקומות? אשרו על המפה.",
     },
+    "start_old": {
+        "en": "That option isn't shown any more. Pick one from the latest list.",
+        "he": "האפשרות הזאת כבר לא מוצגת. בחרו מהרשימה האחרונה.",
+    },
+    "start_as_planned": {
+        "en": "Live bus data isn't available right now, so the trip starts on the planned times.",
+        "he": "אין כרגע נתונים חיים על האוטובוסים, אז הנסיעה מתחילה לפי הזמנים המתוכננים.",
+    },
+    "start_gone": {
+        "en": "That bus has left or the change won't work any more. Here are fresh options.",
+        "he": "האוטובוס הזה כבר יצא או שההחלפה כבר לא תעבוד. הנה אפשרויות מעודכנות.",
+    },
     "not_found": {
         "en": 'I couldn\'t find "{place}". Where did you mean?',
         "he": 'לא מצאתי את "{place}". לאן התכוונתם?',

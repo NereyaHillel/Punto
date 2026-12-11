@@ -239,6 +239,11 @@ describe("the trip screen from the chat", () => {
     missed: null, arrive_at: "2026-12-09T13:07:00+02:00", as_of: "2026-12-09T12:35:00+02:00",
   };
 
+  const started = () =>
+    sse(frames(["conversation", { conversation_id: "c1" }], ["trip_started", { option_id: journeyOption.id }], ["done", {}]));
+  const sentChats = (fetch: ReturnType<typeof vi.fn>) =>
+    fetch.mock.calls.filter((c) => String(c[0]) === "/api/v1/chat").map((c) => JSON.parse(String(c[1]!.body)));
+
   async function shown(...more: Response[]) {
     const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
       const url = String(input);
@@ -257,15 +262,19 @@ describe("the trip screen from the chat", () => {
     return fetch;
   }
 
-  it("start opens the trip screen from the open card", async () => {
-    await shown();
+  it("start asks the assistant, and opens the trip screen only on trip_started", async () => {
+    const fetch = await shown(started());
     fireEvent.click(screen.getByRole("button", { name: "התחלה" }));
     expect(await screen.findByRole("button", { name: "לצ'אט" })).toBeTruthy();
+    expect(sentChats(fetch).at(-1)).toMatchObject({
+      conversation_id: "c1",
+      action: { type: "start_trip", option_id: journeyOption.id },
+    });
     expect(screen.queryByRole("textbox", { name: "הודעה" })).toBeNull(); // the chat is out of view
   });
 
   it("back returns to the chat as it was", async () => {
-    await shown();
+    await shown(started(), started());
     fireEvent.click(screen.getByRole("button", { name: "התחלה" }));
     await screen.findByRole("button", { name: "לצ'אט" });
     await act(async () => {
@@ -279,11 +288,74 @@ describe("the trip screen from the chat", () => {
   });
 
   it("replan goes to the chat and sends the action", async () => {
-    const fetch = await shown(sse(reply("מתכננים מחדש מהמקום שלכם.")));
+    const fetch = await shown(started(), sse(reply("מתכננים מחדש מהמקום שלכם.")));
     fireEvent.click(screen.getByRole("button", { name: "התחלה" }));
     fireEvent.click(await screen.findByRole("button", { name: "פספסתי את האוטובוס" }));
     await screen.findByText("מתכננים מחדש מהמקום שלכם.");
-    const sent = fetch.mock.calls.filter((c) => String(c[0]) === "/api/v1/chat").map((c) => JSON.parse(String(c[1]!.body)));
-    expect(sent.at(-1)).toMatchObject({ conversation_id: "c1", action: { type: "replan" } });
+    expect(sentChats(fetch).at(-1)).toMatchObject({ conversation_id: "c1", action: { type: "replan" } });
+  });
+
+  it("fresh options instead of trip_started: no trip screen, the new cards show", async () => {
+    const gone = sse(frames(["conversation", { conversation_id: "c1" }], ["text", { text: "האוטובוס הזה כבר יצא" }],
+      ["options", { options: [journeyOption], walk_direct: { walk_m: 2600, walk_min: 32 }, walk_suggested: false,
+        walk_line: 32, empty_reason: null, next_departure: null, sort: "fastest", time: null, time_type: "depart_at" }],
+      ["done", {}]));
+    await shown(gone);
+    fireEvent.click(screen.getByRole("button", { name: "התחלה" }));
+    await screen.findByText("האוטובוס הזה כבר יצא");
+    expect(screen.queryByRole("button", { name: "לצ'אט" })).toBeNull();
+  });
+
+  it("a failed start request: no trip screen, the connection error shows", async () => {
+    await shown(new Response("down", { status: 503 }));
+    fireEvent.click(screen.getByRole("button", { name: "התחלה" }));
+    await screen.findByText("אין חיבור כרגע. נסו שוב.");
+    expect(screen.queryByRole("button", { name: "לצ'אט" })).toBeNull();
+  });
+
+  it("replan after the conversation expired (404): the trip screen stays, says so, and old buttons send nothing", async () => {
+    const fetch = await shown(started(), new Response("gone", { status: 404 }));
+    fireEvent.click(screen.getByRole("button", { name: "התחלה" }));
+    fireEvent.click(await screen.findByRole("button", { name: "פספסתי את האוטובוס" }));
+    expect(await screen.findByText("לא הצלחנו לתכנן מחדש. כתבו בצ'אט לאן נוסעים.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "לצ'אט" })).toBeTruthy(); // still on the trip screen
+    fireEvent.click(screen.getByRole("button", { name: "לצ'אט" }));
+    await screen.findByText("השיחה הקודמת הסתיימה. כתבו לאן נוסעים.");
+    const sent = sentChats(fetch).length;
+    fireEvent.click(screen.getByRole("button", { name: "התחלה" })); // a leftover card's button
+    expect(sentChats(fetch)).toHaveLength(sent);
+    expect(screen.getAllByText("השיחה הקודמת הסתיימה. כתבו לאן נוסעים.")).toHaveLength(2);
+  });
+
+  it("arriving sends end arrived once, and the next message starts a new conversation", async () => {
+    tracking.current_leg = null as unknown as number;
+    try {
+      const fetch = await shown(started(), sse(frames(["conversation", { conversation_id: "c1" }], ["done", {}])));
+      fireEvent.click(screen.getByRole("button", { name: "התחלה" }));
+      await waitFor(() => expect(sentChats(fetch).some((b) => b.action?.type === "end")).toBe(true));
+      await new Promise((r) => setTimeout(r, 50));
+      const ends = sentChats(fetch).filter((b) => b.action?.type === "end");
+      expect(ends).toEqual([{ conversation_id: "c1", action: { type: "end", reason: "arrived" } }]);
+      fireEvent.click(screen.getByRole("button", { name: "לצ'אט" }));
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "הודעה" })).toBeTruthy());
+      type("שוב");
+      fireEvent.submit(input().closest("form")!);
+      await waitFor(() => expect(sentChats(fetch).at(-1)).toMatchObject({ conversation_id: null, message: "שוב" }));
+    } finally {
+      tracking.current_leg = 0;
+    }
+  });
+
+  it("שיחה חדשה ends the conversation and clears the chat to the opening screen", async () => {
+    const fetch = await shown(sse(frames(["conversation", { conversation_id: "c1" }], ["done", {}])));
+    fireEvent.click(screen.getByRole("button", { name: "שיחה חדשה" }));
+    expect(screen.getByRole("heading", { name: "לאן נוסעים?" })).toBeTruthy();
+    expect(screen.queryByText("מצאתי אפשרות אחת")).toBeNull();
+    await waitFor(() =>
+      expect(sentChats(fetch).at(-1)).toEqual({ conversation_id: "c1", action: { type: "end", reason: "fresh_start" } }),
+    );
+    type("שוב");
+    fireEvent.submit(input().closest("form")!);
+    await waitFor(() => expect(sentChats(fetch).at(-1)).toMatchObject({ conversation_id: null, message: "שוב" }));
   });
 });

@@ -195,4 +195,6 @@ export type Action =
     }
   | { type: "set_sort"; sort: Sort }
   | { type: "by_bus" }
+  | { type: "start_trip"; option_id: string }
+  | { type: "end"; reason: "arrived" | "fresh_start" }
   | { type: "replan" };

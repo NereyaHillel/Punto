@@ -3,8 +3,9 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from assistant.graph import ConfirmPlaces, run_turn
-from assistant.state import ConversationStore
+from assistant.graph import ConfirmPlaces, TurnInput, build_graph, checkpointer, run_turn, services
+from assistant.state import ChatData, ConversationStore
+from assistant.tracing import Trace
 from assistant.transit_tools import TransitRefused
 from assistant.understand import Understanding
 
@@ -105,30 +106,58 @@ class FakeTransit:
 
 
 class Chat:
-    """One conversation with fakes: `await chat.say(...)` returns the turn's events."""
+    """One conversation with fakes, on the real graph and checkpointer:
+    `await chat.say(...)` returns the turn's events."""
 
     def __init__(self, settings, transit, *answers, location=HERE) -> None:
         self.settings, self.transit = settings, transit
         self.model = FakeModel(*answers)
         self.location = location
-        self.conversation = ConversationStore(ttl_s=3600, cap=5).create()
+        self.saver = checkpointer()
+        self.graph = build_graph(self.saver)
+        self.store = ConversationStore(ttl_s=3600, cap=5, on_drop=self.saver.delete_thread)
+        self.entry = self.store.create()
+        self.entry.last_wait = {"chat": ChatData(), "waiting_at": "rider"}
+        self.entry.broken = True  # the first turn starts the run from these values
+        self.ended = False
+
+    @property
+    def conversation(self) -> ChatData:
+        """What the conversation knows at its last pause. A test may change it: the next
+        turn then restarts the run from it."""
+        self.entry.broken = True
+        return self.entry.last_wait["chat"]
+
+    def _config(self) -> dict:
+        return {"configurable": {"thread_id": self.entry.id}}
+
+    async def state(self) -> dict:
+        return (await self.graph.aget_state(self._config())).values
+
+    async def waiting_at(self) -> str | None:
+        return (await self.state()).get("waiting_at")
+
+    async def thread_exists(self) -> bool:
+        return bool(await self.state())
+
+    def _end(self, conversation_id: str) -> None:
+        self.store.drop(conversation_id)
+        self.ended = True
 
     async def say(self, message="…", action=None, selected=None):
         if isinstance(action, ConfirmPlaces) and action.confirmation == LATEST:
-            shown = self.conversation.confirmation or "none"
+            shown = self.entry.last_wait["chat"].confirmation or "none"
             action = action.model_copy(update={"confirmation": shown})
-        events = []
-        async for event in run_turn(
-            self.conversation,
+        given = TurnInput(
             message=None if action else message,
             action=action,
             location=self.location,
             selected=selected,
-            model=self.model,
-            transit=self.transit,
-            settings=self.settings,
             now=NOW,
-        ):
+        )
+        turn_services = services(self.model, self.transit, self.settings, Trace())
+        events = []
+        async for event in run_turn(self.graph, self.entry, given, turn_services, on_end=self._end):
             events.append(event)
         return events
 

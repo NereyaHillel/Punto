@@ -14,6 +14,8 @@ export const strings = {
     send: "שליחה",
   },
   connection: "אין חיבור כרגע. נסו שוב.",
+  freshStart: "שיחה חדשה",
+  expired: "השיחה הקודמת הסתיימה. כתבו לאן נוסעים.",
   confirm: {
     mapLabel: "מפה: המוצא והיעד",
     origin: "מוצא",
@@ -88,6 +90,7 @@ export const strings = {
     fresh: (time: string) => `מתעדכן כל 30 שניות · עודכן ${time}`,
     stale: (time: string) => `אין עדכון מאז ${time}`,
     missedBus: "פספסתי את האוטובוס",
+    replanFailed: "לא הצלחנו לתכנן מחדש. כתבו בצ'אט לאן נוסעים.",
     replan: "לתכנן מחדש מכאן",
     busGone: "האוטובוס כבר עבר",
     changeBroken: "ההחלפה כבר לא תצליח",

@@ -10,7 +10,18 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from assistant.graph import ByBus, ConfirmPlaces, Replan, SetSort, run_turn
+from assistant.graph import (
+    ByBus,
+    ConfirmPlaces,
+    End,
+    Replan,
+    SetSort,
+    StartTrip,
+    TurnInput,
+    language,
+    run_turn,
+    services,
+)
 from assistant.problems import NOT_FOUND_RESPONSE, PROBLEM_RESPONSES, Problem
 from assistant.state import Conversation
 from assistant.transit_tools import TransitUnavailable
@@ -38,7 +49,10 @@ class ChatIn(BaseModel):
     conversation_id: str | None = Field(None, max_length=64, description="null starts one")
     message: str | None = Field(None, description="What the rider typed")
     action: (
-        Annotated[ConfirmPlaces | SetSort | ByBus | Replan, Field(discriminator="type")] | None
+        Annotated[
+            ConfirmPlaces | SetSort | ByBus | Replan | StartTrip | End, Field(discriminator="type")
+        ]
+        | None
     ) = Field(None, description="A button instead of a message")
     location: LocationIn | None = Field(None, description="The browser's GPS, if allowed")
     selected: SelectedIn | None = Field(
@@ -74,18 +88,17 @@ async def _turn(state, body: ChatIn, conversation: Conversation) -> AsyncIterato
         trace = state.tracer.start(conversation.id, given)
         said: list[str] = []
         location = (body.location.lat, body.location.lon) if body.location else None
+        given = TurnInput(
+            message=body.message,
+            action=body.action,
+            location=location,
+            selected=body.selected.option_id if body.selected else None,
+            now=state.now(),
+        )
+        turn = services(state.model, state.transit, state.settings, trace)
         try:
             async for event, data in run_turn(
-                conversation,
-                message=body.message,
-                action=body.action,
-                location=location,
-                selected=body.selected.option_id if body.selected else None,
-                model=state.model,
-                transit=state.transit,
-                settings=state.settings,
-                now=state.now(),
-                trace=trace,
+                state.graph, conversation, given, turn, on_end=state.store.drop
             ):
                 if event == "text":
                     said.append(data["text"])
@@ -94,11 +107,14 @@ async def _turn(state, body: ChatIn, conversation: Conversation) -> AsyncIterato
             # The stream has begun, so every failure is an event, never a broken reply.
             if isinstance(exc, TransitUnavailable):
                 # The message was understood by now: its language is known.
-                text = say("transit_down", conversation.lang)
+                text = say("transit_down", await language(state.graph, conversation))
             else:
                 if not isinstance(exc, ModelUnavailable):
                     log.exception("Chat turn failed")  # our bug
-                text = say("model_down", _guess_language(body.message, conversation.lang))
+                text = say(
+                    "model_down",
+                    _guess_language(body.message, await language(state.graph, conversation)),
+                )
             said.append(text)
             trace.note(error=type(exc).__name__)
             yield _frame("error", {"code": "UNAVAILABLE", "text": text})
@@ -127,7 +143,8 @@ class _Stream(StreamingResponse):
 )
 async def chat(body: ChatIn, request: Request) -> StreamingResponse:
     """One turn of a conversation, as server-sent events: `conversation` first, then any
-    of `text`, `confirm_places`, `options`, `error`, and `done` last."""
+    of `text`, `confirm_places`, `options`, `walk_suggestion`, `trip_started`, `error`, and
+    `done` last. After the action `end` (or arriving) the conversation is gone (404)."""
     state = request.app.state
     limit = state.settings.message_max_chars
     if body.message and len(body.message) > limit:

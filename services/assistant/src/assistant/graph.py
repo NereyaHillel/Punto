@@ -1,23 +1,39 @@
-"""The chat's path (spec §4), as a LangGraph graph that code drives: understand a typed
-message (or apply a button), then do the one next thing the trip still needs. Planning is
-only reachable once the rider has confirmed both places.
+"""The chat (spec §4, chat-graph design, docs/chat-graph.md) as one LangGraph run per
+conversation, from the first message until the rider arrives or starts afresh.
 
-Events are emitted as (name, data); every sentence comes from words.py."""
+It pauses (`interrupt()`) at four waits and resumes there with the rider's next message or
+button. Two of the waits are approval gates: the places (`wait_places`) and the trip
+(`wait_choice`). Code picks every path; the model only reads messages, picks a place and
+writes explanations.
+
+Events are emitted as (name, data); every fixed sentence comes from words.py."""
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel, ConfigDict, Field
+from langgraph.runtime import Runtime
+from langgraph.types import Command, interrupt
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from assistant import check
 from assistant.facts import facts_for, facts_for_journey
 from assistant.places import Result, ToChoose, checked, merged, model_input, results_of
 from assistant.settings import Settings
-from assistant.state import Conversation, Place, PlaceQuestion, ShownJourney, ShownOption
+from assistant.state import (
+    ChatData,
+    Conversation,
+    Place,
+    PlaceQuestion,
+    ShownJourney,
+    ShownOption,
+)
 from assistant.tracing import Trace, TracedTransit
 from assistant.transit_tools import Transit, TransitRefused, TransitUnavailable
 from assistant.understand import Model, ModelUnavailable, Understanding
@@ -62,11 +78,32 @@ class Replan(BaseModel):
     type: Literal["replan"]
 
 
-type Action = ConfirmPlaces | SetSort | ByBus | Replan
+class StartTrip(BaseModel):
+    """ "התחלה" on an option card: gate 2, approved only after a live check."""
+
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["start_trip"]
+    option_id: str = Field(max_length=300, description="The option's `id`")
+
+
+class End(BaseModel):
+    """The conversation ends: the rider arrived, or asked for a fresh start."""
+
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["end"]
+    reason: Literal["arrived", "fresh_start"]
+
+
+type Action = ConfirmPlaces | SetSort | ByBus | Replan | StartTrip | End
+_ACTION = TypeAdapter(
+    Annotated[
+        ConfirmPlaces | SetSort | ByBus | Replan | StartTrip | End, Field(discriminator="type")
+    ]
+)
 
 
 class Turn(TypedDict, total=False):
-    conversation: Conversation
+    conversation: ChatData
     message: str | None
     action: Action | None
     location: tuple[float, float] | None
@@ -82,20 +119,59 @@ class Turn(TypedDict, total=False):
     by_bus: bool  # this turn the rider asked for the bus
     replan: str  # this turn the rider asked to plan again: "here" (GPS) or "same_origin"
     answering: dict[str, str]  # an answer to our question about a place: end -> its text
+    choosing: dict[str, ToChoose]  # find_places -> choose_places: the ends to choose
+    asked_again: bool  # transit refused the plan: we asked for the part it refused
+    option: str  # the option the rider tapped "התחלה" on
+    gone: bool  # gate 2's check found it no longer catchable
+
+
+# Turn keys that pass from one node to the next within a turn (reset at every wait).
+_FLAGS = (
+    "explaining",
+    "line",
+    "done",
+    "by_bus",
+    "replan",
+    "answering",
+    "choosing",
+    "asked_again",
+    "option",
+    "gone",
+)
+
+
+# Our own types the checkpointer may save and read back (everything else is refused).
+SAVED_TYPES = [
+    ("assistant.state", name)
+    for name in (
+        "ChatData",
+        "Trip",
+        "Place",
+        "PlaceQuestion",
+        "ShownJourney",
+        "ShownLeg",
+        "ShownOption",
+    )
+] + [("assistant.places", "Result"), ("assistant.places", "ToChoose")]
+
+
+def checkpointer() -> InMemorySaver:
+    """Where every conversation's graph state lives (memory only, spec §6)."""
+    return InMemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=SAVED_TYPES))
 
 
 def _emit(name: str, data: dict[str, Any]) -> None:
     get_stream_writer()((name, data))
 
 
-def _tell(conversation: Conversation, key: str, **values) -> None:
+def _tell(conversation: ChatData, key: str, **values) -> None:
     _emit("text", {"text": say(key, conversation.lang, **values)})
 
 
 # --- understand / buttons -------------------------------------------------------------
 
 
-def _merge(conversation: Conversation, said: Understanding, settings: Settings) -> None:
+def _merge(conversation: ChatData, said: Understanding, settings: Settings) -> None:
     trip = conversation.trip
     new_destination = said.destination and said.destination != trip.destination_text
     if said.intent == "plan_trip" and new_destination and trip.destination_text:
@@ -164,7 +240,7 @@ async def understand(turn: Turn) -> Turn:
     return found
 
 
-def _answers(conversation: Conversation, said: Understanding, message: str) -> dict[str, str]:
+def _answers(conversation: ChatData, said: Understanding, message: str) -> dict[str, str]:
     """When we asked which place the rider meant: the answer's text for each asked end it
     names. A reply that names no place answers the first asked end, unless it says
     something else (a time, a change): then the question stays open. A new destination
@@ -189,32 +265,6 @@ def _answers(conversation: Conversation, said: Understanding, message: str) -> d
     return {first: message}
 
 
-async def apply_action(turn: Turn) -> Turn:
-    conversation, action = turn["conversation"], turn["action"]
-    trip = conversation.trip
-    conversation.asked = None
-    if isinstance(action, SetSort):
-        trip.sort = action.sort
-        return {}
-    if isinstance(action, ByBus):
-        trip.prefers_bus = True
-        return {"by_bus": True}
-    if isinstance(action, Replan):
-        if gps := _gps(turn):  # else the confirmed origin stays
-            name = say("my_location", conversation.lang)
-            trip.origin, trip.origin_text = Place(name, *gps), None
-        trip.time, trip.time_type, trip.latest_leave = "now", "depart_at", None
-        trip.walk_offered = True  # they are on the way: no walking suggestion
-        return {"replan": "here" if gps else "same_origin"}
-    if action.confirmation != conversation.confirmation:
-        return {}  # an old map's button: show where the trip stands now instead
-    trip.origin = Place(**action.origin.model_dump())
-    trip.destination = Place(**action.destination.model_dump())
-    conversation.chosen.clear()
-    trip.destination_text = trip.destination_text or action.destination.name
-    return {}
-
-
 # --- what next ------------------------------------------------------------------------
 
 
@@ -225,10 +275,7 @@ def _gps(turn: Turn) -> tuple[float, float] | None:
 
 
 def next_step(turn: Turn) -> str:
-    if turn.get("done"):
-        return END
-    if turn.get("explaining"):
-        return "explain"
+    """What the trip needs next after a message: "ask", "confirm" or "plan"."""
     trip = turn["conversation"].trip
     has_origin = trip.origin or trip.origin_text or _gps(turn)
     if not (trip.destination or trip.destination_text) or not trip.time or not has_origin:
@@ -319,7 +366,9 @@ def _place(result: Result) -> Place:
     return Place(result.name, result.lat, result.lon, result.stop_code)
 
 
-async def confirm(turn: Turn) -> Turn:
+async def find_places(turn: Turn) -> Turn:
+    """Search each end the rider named and hasn't confirmed; one result is taken as it
+    is, two or more go to the model (`choose_places`). Nothing found: ask again."""
     conversation = turn["conversation"]
     trip = conversation.trip
     answering = turn.get("answering", {})
@@ -339,19 +388,25 @@ async def confirm(turn: Turn) -> Turn:
             setattr(trip, f"{end}_text", None)
             conversation.asked = end
             _tell(conversation, "not_found", place=text)
-            return {}
+            return {"done": True}
         if len(results) == 1:
             conversation.chosen[end] = _place(results[0])
         else:
             choosing[end] = ToChoose(text, results)
-    if choosing:
-        await _choose(turn, choosing, answering)
+    return {"choosing": choosing}
+
+
+async def choose_places(turn: Turn) -> Turn:
+    """The model picks each end (or asks once); then the map card, gate 1."""
+    conversation = turn["conversation"]
+    if choosing := turn.get("choosing"):
+        await _choose(turn, choosing, turn.get("answering", {}))
     if conversation.place_question:
         asked = [end for end in ("origin", "destination") if end in conversation.place_question]
         conversation.asked = asked[0]
         questions = [conversation.place_question[end].question for end in asked]
         _emit("text", {"text": " ".join(questions)})
-        return {}
+        return {"done": True}
     ends: dict[str, list[dict]] = {}
     for end in ("origin", "destination"):
         if known := _known(turn, end):
@@ -376,7 +431,7 @@ def _lines(journey: dict, lang: str) -> str:
     return lines_text([g["line"]["short_name"] for g in journey["legs"]], lang)
 
 
-def _summarise(conversation: Conversation, result: dict) -> None:
+def _summarise(conversation: ChatData, result: dict) -> None:
     """One sentence about transit's answer, with its values only."""
     options, next_departure, lang = result["options"], result["next_departure"], conversation.lang
     if options:
@@ -447,7 +502,7 @@ async def plan(turn: Turn) -> Turn:
         )
     except TransitRefused as refused:
         _ask_again(turn, refused)
-        return {}
+        return {"asked_again": True}
     walk_min = result["walk_direct"]["walk_min"]
     if result["walk_suggested"] and not trip.prefers_bus and not trip.walk_offered:
         trip.walk_offered = True
@@ -622,53 +677,333 @@ async def explain(turn: Turn) -> Turn:
 
 
 # --- the graph ------------------------------------------------------------------------
+# One run per conversation. Each wait calls interrupt() before anything else; the rider's
+# next message or button resumes it there. Every other node does one step and says where
+# to go next (Command(goto=...)): code picks every path.
+
+Wait = Literal["rider", "places", "choice", "riding"]
+_WAIT_NODE: dict[str, str] = {
+    "rider": "wait_rider",
+    "places": "wait_places",
+    "choice": "wait_choice",
+    "riding": "wait_riding",
+}
 
 
-def _build():
-    graph = StateGraph(Turn)
-    for node in (understand, apply_action, ask, confirm, plan, explain):
-        graph.add_node(node.__name__, node)
-    graph.add_conditional_edges(
-        START,
-        lambda turn: "apply_action" if turn.get("action") else "understand",
-        ["understand", "apply_action"],
-    )
-    for first in ("understand", "apply_action"):
-        graph.add_conditional_edges(first, next_step, ["ask", "confirm", "plan", "explain", END])
-    for last in ("ask", "confirm", "plan", "explain"):
-        graph.add_edge(last, END)
-    return graph.compile()
+@dataclass(frozen=True)
+class Services:
+    """What the nodes call, for one turn (LangGraph's runtime context, never state)."""
+
+    model: Model
+    transit: Transit  # already traced
+    settings: Settings
+    trace: Trace
 
 
-_GRAPH = _build()
+def services(model: Model, transit: Transit, settings: Settings, trace: Trace) -> Services:
+    """A turn's services, with every transit call traced."""
+    return Services(model, TracedTransit(transit, trace), settings, trace)
+
+
+@dataclass(frozen=True)
+class TurnInput:
+    message: str | None
+    action: Action | None
+    location: tuple[float, float] | None
+    selected: str | None  # id of the option card the rider has open
+    now: datetime
+
+    def resume_value(self) -> dict:
+        """As the graph receives it: plain data, so it can be saved with the thread."""
+        return {
+            "message": self.message,
+            "action": self.action.model_dump() if self.action else None,
+            "location": list(self.location) if self.location else None,
+            "selected": self.selected,
+            "now": self.now,
+        }
+
+
+class ChatState(TypedDict, total=False):
+    chat: ChatData
+    input: dict  # this turn's TurnInput.resume_value()
+    waiting_at: Wait  # the wait the conversation is at (or comes back to)
+    riding: str | None  # the started option's id
+    flags: dict  # Turn keys passed between this turn's nodes (_FLAGS)
+
+
+def _turn(state: ChatState, runtime: Runtime[Services]) -> Turn:
+    """The node bodies' view of a turn: today's state, this turn's input and services."""
+    given = state.get("input") or {}
+    services = runtime.context
+    where = given.get("location")
+    action = given.get("action")
+    return {
+        **state.get("flags", {}),
+        "conversation": state["chat"],
+        "message": given.get("message"),
+        "action": _ACTION.validate_python(action) if action else None,
+        "location": tuple(where) if where else None,
+        "selected": given.get("selected"),
+        "now": given.get("now"),
+        "model": services.model,
+        "transit": services.transit,
+        "settings": services.settings,
+        "trace": services.trace,
+    }
+
+
+def _go(state: ChatState, turn: Turn, goto: str, **update) -> Command:
+    flags = {key: turn[key] for key in _FLAGS if key in turn}
+    return Command(goto=goto, update={"chat": state["chat"], "flags": flags, **update})
+
+
+def _pause(state: ChatState, turn: Turn, wait: Wait, **update) -> Command:
+    """Go to a wait, remembering it as where the conversation stands."""
+    return _go(state, turn, _WAIT_NODE[wait], waiting_at=wait, **update)
+
+
+def _back(state: ChatState, turn: Turn) -> Command:
+    """Back to the wait the turn came from (after an answer or an off-topic message)."""
+    return _pause(state, turn, state.get("waiting_at", "rider"))
+
+
+# --- the waits: interrupt() first, nothing before it ----------------------------------
+
+
+def _wait(name: Wait, take: Callable[[ChatState, Turn, Action], Command | None]):
+    async def wait(state: ChatState, runtime: Runtime[Services]) -> Command:
+        given = interrupt(name)
+        state = {**state, "input": given, "flags": {}}
+        turn = _turn(state, runtime)
+        action = turn["action"]
+        if action is None:
+            return _go(state, turn, "understand", input=given)
+        conversation = turn["conversation"]
+        if isinstance(action, End) and (action.reason == "fresh_start" or name == "riding"):
+            return Command(goto=END, update={"input": given})
+        if (taken := take(state, turn, action)) is not None:
+            conversation.asked = None
+            return taken.__class__(goto=taken.goto, update={"input": given, **taken.update})
+        return _pause(state, turn, name, input=given)  # not for this wait: nothing changes
+
+    wait.__name__ = _WAIT_NODE[name]
+    return wait
+
+
+def _takes_nothing(state: ChatState, turn: Turn, action: Action) -> Command | None:
+    return None
+
+
+def _take_places(state: ChatState, turn: Turn, action: Action) -> Command | None:
+    """Gate 1: only this map card's Confirm, with the places as the rider left them."""
+    conversation = turn["conversation"]
+    if not isinstance(action, ConfirmPlaces) or action.confirmation != conversation.confirmation:
+        return None
+    trip = conversation.trip
+    trip.origin = Place(**action.origin.model_dump())
+    trip.destination = Place(**action.destination.model_dump())
+    trip.destination_text = trip.destination_text or action.destination.name
+    conversation.chosen.clear()
+    return _go(state, turn, "plan")
+
+
+def _start(state: ChatState, turn: Turn, action: StartTrip) -> Command | None:
+    """ "התחלה" on a shown option: gate 2's live check, then riding."""
+    if not any(j.id == action.option_id for j in turn["conversation"].shown):
+        _tell(turn["conversation"], "start_old")
+        return None
+    return _go(state, {**turn, "option": action.option_id}, "check_start")
+
+
+def _take_choice(state: ChatState, turn: Turn, action: Action) -> Command | None:
+    """Gate 2's waiting point: a sort, the bus anyway, or "התחלה" on a shown option."""
+    trip = turn["conversation"].trip
+    if isinstance(action, StartTrip):
+        return _start(state, turn, action)
+    if isinstance(action, SetSort):
+        trip.sort = action.sort
+        return _go(state, turn, "plan")
+    if isinstance(action, ByBus):
+        trip.prefers_bus = True
+        return _go(state, {**turn, "by_bus": True}, "plan")
+    return None
+
+
+def _take_riding(state: ChatState, turn: Turn, action: Action) -> Command | None:
+    """While riding: plan again from where the rider is now, or "התחלה" again (after
+    going back to the chat, which tells us nothing): checked live once more."""
+    if isinstance(action, StartTrip):
+        return _start(state, turn, action)
+    if not isinstance(action, Replan):
+        return None
+    conversation = turn["conversation"]
+    trip = conversation.trip
+    replan = "same_origin"
+    if gps := _gps(turn):  # else the confirmed origin stays
+        name = say("my_location", conversation.lang)
+        trip.origin, trip.origin_text, replan = Place(name, *gps), None, "here"
+    trip.time, trip.time_type, trip.latest_leave = "now", "depart_at", None
+    trip.walk_offered = True  # they are on the way: no walking suggestion
+    return _go(state, {**turn, "replan": replan}, "plan")
+
+
+wait_rider = _wait("rider", _takes_nothing)
+wait_places = _wait("places", _take_places)
+wait_choice = _wait("choice", _take_choice)
+wait_riding = _wait("riding", _take_riding)
+
+
+# --- the work -------------------------------------------------------------------------
+
+
+def _then(turn: Turn) -> str:
+    """After a message is understood: the one next thing the trip needs."""
+    return {"ask": "ask", "confirm": "find_places", "plan": "plan"}[next_step(turn)]
+
+
+async def understand_node(state: ChatState, runtime: Runtime[Services]) -> Command:
+    turn = _turn(state, runtime)
+    turn.update(await understand(turn))
+    if turn.get("done"):  # off-topic: back where it was
+        return _back(state, turn)
+    if turn.get("explaining"):
+        return _go(state, turn, "explain")
+    return _go(state, turn, _then(turn))
+
+
+async def ask_node(state: ChatState, runtime: Runtime[Services]) -> Command:
+    turn = _turn(state, runtime)
+    await ask(turn)
+    return _pause(state, turn, "rider")
+
+
+async def find_places_node(state: ChatState, runtime: Runtime[Services]) -> Command:
+    turn = _turn(state, runtime)
+    turn.update(await find_places(turn))
+    if turn.get("done"):  # nothing found: asked again
+        return _pause(state, turn, "rider", riding=None)
+    return _go(state, turn, "choose_places", riding=None)
+
+
+async def choose_places_node(state: ChatState, runtime: Runtime[Services]) -> Command:
+    turn = _turn(state, runtime)
+    turn.update(await choose_places(turn))
+    if turn.get("done"):  # a question about a place
+        return _pause(state, turn, "rider")
+    return _pause(state, turn, "places")
+
+
+async def plan_node(state: ChatState, runtime: Runtime[Services]) -> Command:
+    turn = _turn(state, runtime)
+    turn.update(await plan(turn))
+    if turn.get("asked_again"):
+        return _pause(state, turn, "rider", riding=None)
+    return _pause(state, turn, "choice", riding=None)
+
+
+async def explain_node(state: ChatState, runtime: Runtime[Services]) -> Command:
+    turn = _turn(state, runtime)
+    await explain(turn)
+    return _back(state, turn)
+
+
+async def check_start(turn: Turn) -> Turn:
+    """Gate 2's check: is the chosen trip still catchable, live? Transit down: start on
+    the plan, and say so. Gone (or no longer in the timetable): say so."""
+    conversation = turn["conversation"]
+    journey = next(j for j in conversation.shown if j.id == turn["option"])
+    try:
+        check = await turn["transit"].check_journey(journey.leg_refs())
+    except TransitUnavailable:
+        _tell(conversation, "start_as_planned")
+        return {}
+    except TransitRefused:
+        check = {"catchable": False}
+    if not check.get("catchable"):
+        _tell(conversation, "start_gone")
+        return {"gone": True}
+    return {}
+
+
+async def check_start_node(state: ChatState, runtime: Runtime[Services]) -> Command:
+    turn = _turn(state, runtime)
+    turn.update(await check_start(turn))
+    return _go(state, turn, "plan" if turn.get("gone") else "start")
+
+
+async def start_node(state: ChatState, runtime: Runtime[Services]) -> Command:
+    turn = _turn(state, runtime)
+    _emit("trip_started", {"option_id": turn["option"]})
+    return _pause(state, turn, "riding", riding=turn["option"])
+
+
+def _resume_at(state: ChatState) -> str:
+    """A run always starts at a wait: a new conversation at wait_rider, a restarted one
+    (after a failed turn) at the wait it had reached."""
+    return _WAIT_NODE[state.get("waiting_at", "rider")]
+
+
+def build_graph(saver) -> Any:
+    graph = StateGraph(ChatState, context_schema=Services)
+    nodes = {
+        "wait_rider": wait_rider,
+        "wait_places": wait_places,
+        "wait_choice": wait_choice,
+        "wait_riding": wait_riding,
+        "understand": understand_node,
+        "ask": ask_node,
+        "find_places": find_places_node,
+        "choose_places": choose_places_node,
+        "plan": plan_node,
+        "explain": explain_node,
+        "check_start": check_start_node,
+        "start": start_node,
+    }
+    for name, node in nodes.items():
+        graph.add_node(name, node)
+    graph.add_conditional_edges(START, _resume_at, list(_WAIT_NODE.values()))
+    return graph.compile(checkpointer=saver)
+
+
+def _config(conversation: Conversation) -> dict:
+    return {"configurable": {"thread_id": conversation.id}}
 
 
 async def run_turn(
+    graph,
     conversation: Conversation,
+    given: TurnInput,
+    services: Services,
     *,
-    message: str | None,
-    action: Action | None,
-    location: tuple[float, float] | None,
-    selected: str | None = None,
-    model: Model,
-    transit: Transit,
-    settings: Settings,
-    now: datetime,
-    trace: Trace | None = None,
+    on_end: Callable[[str], None],
 ) -> AsyncIterator[tuple[str, dict]]:
-    """One rider turn; yields (event, data) as they happen."""
-    trace = trace or Trace()
-    start: Turn = {
-        "conversation": conversation,
-        "message": message,
-        "action": action,
-        "location": location,
-        "selected": selected,
-        "model": model,
-        "transit": TracedTransit(transit, trace),
-        "trace": trace,
-        "settings": settings,
-        "now": now,
-    }
-    async for event in _GRAPH.astream(start, stream_mode="custom"):
+    """One rider turn: resume the conversation's run at its wait; yields (event, data).
+
+    A new conversation, or one whose last turn failed, first runs from START to its wait
+    (emitting nothing), from the state it had there."""
+    config = _config(conversation)
+    if conversation.last_wait is None or conversation.broken:
+        graph.checkpointer.delete_thread(conversation.id)
+        start = conversation.last_wait or {"chat": ChatData(), "waiting_at": "rider"}
+        async for _ in graph.astream(start, config, stream_mode="custom", context=services):
+            pass  # pragma: no cover - a wait emits nothing before its interrupt
+        conversation.broken = False
+    conversation.broken = True  # until the turn reaches a wait
+    async for event in graph.astream(
+        Command(resume=given.resume_value()), config, stream_mode="custom", context=services
+    ):
         yield event
+    snapshot = await graph.aget_state(config)
+    if snapshot.next:  # paused at a wait
+        conversation.last_wait, conversation.broken = dict(snapshot.values), False
+    else:  # the run reached END: the conversation is over
+        on_end(conversation.id)
+
+
+async def language(graph, conversation: Conversation) -> str:
+    """The conversation's language as far as its run got, even mid-turn (a failed turn
+    may have learned it before failing)."""
+    values = (await graph.aget_state(_config(conversation))).values
+    chat = values.get("chat") or (conversation.last_wait or {}).get("chat")
+    return chat.lang if chat else "he"
