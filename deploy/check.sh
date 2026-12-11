@@ -16,9 +16,11 @@ echo "== systemd units"
 units=(deploy/systemd/*.service deploy/systemd/*.timer)
 [ -e "${units[0]}" ] || { echo "no units in deploy/systemd" >&2; exit 1; }
 if command -v systemd-analyze > /dev/null; then
-  # ExecStart binaries exist only on the server: ignore "is not executable" for them.
+  # Only problems in our own units count: verify also reports the host's units (a CI
+  # runner's xfs_scrub, walinuxagent…), and our ExecStart binaries exist only on the server.
   out=$(systemd-analyze verify --man=no "${units[@]}" 2>&1 || true)
-  bad=$(printf '%s\n' "$out" | grep -v -e "is not executable" -e "No such file or directory" -e "^$" || true)
+  bad=$(printf '%s\n' "$out" | grep "punto-" \
+    | grep -v -e "is not executable" -e "No such file or directory" || true)
   if [ -n "$bad" ]; then printf '%s\n' "$bad" >&2; exit 1; fi
 else
   echo "(systemd-analyze not available: skipped)"
