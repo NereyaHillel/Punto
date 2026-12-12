@@ -14,6 +14,7 @@ export const strings = {
     send: "שליחה",
   },
   connection: "אין חיבור כרגע. נסו שוב.",
+  mapUnavailable: "המפה לא זמינה בדפדפן הזה",
   freshStart: "שיחה חדשה",
   expired: "השיחה הקודמת הסתיימה. כתבו לאן נוסעים.",
   confirm: {

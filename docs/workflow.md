@@ -198,9 +198,9 @@ Two PRs: **PR 1, the deploy** (`feat/deploy`: [design](superpowers/specs/2026-12
 - `.env` on the EC2 from `.env.example`; secrets in GitHub Secrets.
 - Turn on `deploy.yml` for pushes to `main`.
 - Langfuse on the same `t3.xlarge`: Docker, its repository cloned, ports moved to 3001 / 5433 ([langfuse.md](langfuse.md)); keys in the assistant's `.env`; the model price added in Langfuse.
-- **Our own map tiles** instead of `tile.openstreetmap.org` (its usage policy allows only light use):
-  - Israel cut from the Protomaps daily build with `pmtiles extract` (a bounding box) into one `.pmtiles` file, served from the EC2 by the web server in front of the app (it must answer HTTP `Range` requests). Move it to S3 + CloudFront later if traffic grows (CORS must allow `Range`).
-  - Refreshed monthly by a scheduled GitHub Actions job.
+- **Our own map tiles** instead of `tile.openstreetmap.org` (its usage policy allows only light use), PR 2 (`feat/map-tiles`, [design](superpowers/specs/2026-12-12-map-tiles-design.md)):
+  - Israel cut from the Protomaps daily build with `pmtiles extract` (a bounding box) into one `.pmtiles` file (188 MB), served from the EC2 by web's `/api/v1/map-files/` route with HTTP `Range` requests. Move it to S3 + CloudFront later if traffic grows (CORS must allow `Range`).
+  - Refreshed monthly by a systemd timer on the server (`punto-map.timer`, `deploy/map-refresh.sh`), not GitHub Actions: the server is often off.
   - Drawn with **MapLibre GL JS** (decided 2026-12-11; `protomaps-leaflet` is in maintenance mode). Both maps move off react-leaflet: the confirm map (pins to drag, bus stops to tap, framed once) and the trip map (bus lines, walks as grey dots, stops, the bus, the destination), with their tests. Protomaps' basemap style with Hebrew labels; MapLibre's right-to-left text plugin so Hebrew reads correctly; check it in a browser before switching.
   - Credit: "© OpenStreetMap" linked to openstreetmap.org/copyright, small, in a corner. It may fade after 5 s or on the first pan or zoom, leaving an (i) button that shows it again (OSMF attribution guidelines). No "Leaflet" prefix.
   - Spec §4: replace "OpenStreetMap tiles" with the self-hosted tiles.

@@ -3,7 +3,7 @@ import type { StopItem } from "@/lib/types";
 export type Box = [number, number, number, number]; // west, south, east, north
 
 /** Below this zoom a view holds too many stops to draw. */
-export const STOPS_MIN_ZOOM = 15;
+export const STOPS_MIN_ZOOM = 14; // MapLibre zoom (one lower than Leaflet's at the same scale)
 /** Wait this long after the map stops moving before loading. */
 export const STOPS_DELAY_MS = 400;
 

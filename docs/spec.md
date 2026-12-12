@@ -78,7 +78,7 @@ Stride's live positions arrive about 12 minutes late, so the thresholds are wide
 ```mermaid
 flowchart LR
   B[Browser] --> W[web: Next.js + shadcn/ui]
-  B -- map images --> OSM[(OpenStreetMap tiles)]
+  W -- map files --> MF[(Punto's own map: Protomaps tiles for Israel)]
   W -- chat, streamed --> A[assistant: LangGraph]
   W -- map stops, cards, tracking --> T[transit]
   A -- MCP tools --> T
@@ -91,7 +91,7 @@ flowchart LR
 
 | Service | Responsibility | Interface | Owns |
 |---|---|---|---|
-| **web** (Next.js) | The Hebrew, right-to-left page: chat first, the confirm map and option cards inside it, a trip screen with map and stop list. The **only API the browser calls** (`/api/v1/*` route handlers forward to the services). shadcn/ui: Input + ScrollArea for the chat, Card + Accordion for options, Skeleton while loading, Toggle Group for sorting; react-leaflet with OpenStreetMap tiles | `/api/v1/chat`, `/api/v1/stops`, `/api/v1/reliability`, `/api/v1/arrivals`, `/api/v1/tracking/{id}`, `/api/v1/shapes/{id}` | nothing |
+| **web** (Next.js) | The Hebrew, right-to-left page: chat first, the confirm map and option cards inside it, a trip screen with map and stop list. The **only API the browser calls** (`/api/v1/*` route handlers forward to the services). shadcn/ui: Input + ScrollArea for the chat, Card + Accordion for options, Skeleton while loading, Toggle Group for sorting; maps drawn with MapLibre GL JS from Punto's own map (Protomaps' light style, Hebrew names; [map-tiles design](superpowers/specs/2026-12-12-map-tiles-design.md)), nothing loaded from other hosts | `/api/v1/chat`, `/api/v1/map-files/{path}` (the map's tiles, fonts and icons, with byte ranges), `/api/v1/stops`, `/api/v1/reliability`, `/api/v1/arrivals`, `/api/v1/tracking/{id}`, `/api/v1/shapes/{id}` | nothing |
 | **assistant** | The chat agent: understands the request, picks the place the rider means from transit's search results (or asks one short question), asks when unclear, calls transit's tools, explains. Streams text plus **UI events** (`confirm_places`, `options`) that `web` renders as the map card and the option cards. One LangGraph run per conversation, paused while it waits for the rider ([chat graph](chat-graph.md)) | `POST /v1/chat` (server-sent events) | conversation state in memory (LangGraph's checkpointer, 1 h; deleted when the rider arrives or starts afresh) |
 | **transit** | All bus data: schedule, planning, reliability, live positions, ETA and colour. The **only service that talks to Stride**. Runs the **Stride MCP server** for the assistant and outside AI clients | REST (below) + `/mcp` | Postgres |
 
@@ -172,7 +172,7 @@ flowchart LR
 
 | AWS | Used for |
 |---|---|
-| EC2 (`t3.xlarge`, 50 GiB) + Elastic IP, created by the CloudFormation template `deploy/aws.yml` ([deploy/README.md](../deploy/README.md)) | `web` on port 80 (Node), `assistant` and `transit` (uv), one systemd unit each, plus a timer that loads the timetable at 05:30 Israel time; PostgreSQL installed on the instance (apt); self-hosted Langfuse with Docker Compose from its repository (a pinned release), its web on port 3001 open to everyone by the owner's choice (sign-up off after the first account), its other ports on 127.0.0.1 ([langfuse.md](langfuse.md)). `deploy/setup.sh` sets it all up on first boot and can be re-run. Open ports: 80 (web), 3001 (Langfuse) and 22 (SSH, key-only); everything else listens on 127.0.0.1. Plain HTTP for now; HTTPS later through CloudFront |
+| EC2 (`t3.xlarge`, 50 GiB) + Elastic IP, created by the CloudFormation template `deploy/aws.yml` ([deploy/README.md](../deploy/README.md)) | `web` on port 80 (Node), `assistant` and `transit` (uv), one systemd unit each, plus a timer that loads the timetable at 05:30 Israel time and one that refreshes the map (Israel from Protomaps' daily build, about 190 MB, in `/var/lib/punto/map`) on the 1st of each month; PostgreSQL installed on the instance (apt); self-hosted Langfuse with Docker Compose from its repository (a pinned release), its web on port 3001 open to everyone by the owner's choice (sign-up off after the first account), its other ports on 127.0.0.1 ([langfuse.md](langfuse.md)). `deploy/setup.sh` sets it all up on first boot and can be re-run. Open ports: 80 (web), 3001 (Langfuse) and 22 (SSH, key-only); everything else listens on 127.0.0.1. Plain HTTP for now; HTTPS later through CloudFront |
 
 **Secrets** (Langfuse keys, DB password, SSH key; the model needs no key: Bedrock uses AWS credentials, an instance role on the EC2) live in GitHub Secrets and in a `.env` file on the EC2, never in git.
 

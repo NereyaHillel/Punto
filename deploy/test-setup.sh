@@ -20,7 +20,8 @@ chmod +x /usr/local/bin/cfn-signal
 export CFN_STACK=punto CFN_RESOURCE=PuntoInstance CFN_REGION=eu-north-1
 
 bash /src/deploy/setup.sh > /tmp/run1.log 2>&1 || { tail -40 /tmp/run1.log; fail "run 1 failed"; }
-grep -q "== 13" /tmp/run1.log || fail "run 1 did not reach stage 13"
+grep -q "== 14" /tmp/run1.log || fail "run 1 did not reach stage 14"
+grep -q "== 11 map tools" /tmp/run1.log || fail "run 1 had no map tools stage"
 grep -q -- "-e 0" /tmp/cfn-signal.log || fail "run 1 did not signal success"
 for f in /opt/punto/services/transit/.env /opt/punto/services/assistant/.env /opt/langfuse/.env; do
   cp "$f" "/tmp/$(echo "$f" | tr / _)"
@@ -36,6 +37,13 @@ assert_mode 600 /opt/langfuse/.env
 assert_contains /etc/systemd/system/punto-web.service "CAP_NET_BIND_SERVICE"
 assert_contains /etc/systemd/system/punto-transit.service "WantedBy=multi-user.target"
 assert_contains /etc/systemd/system/punto-timetable.timer "05:30:00 Asia/Jerusalem"
+assert_contains /etc/systemd/system/punto-map.timer "*-*-01 04:00:00 Asia/Jerusalem"
+assert_contains /etc/systemd/system/punto-map.timer "OnBootSec=10min" # a server that never ran it
+assert_contains /etc/systemd/system/punto-map.service "MAP_DIR=/var/lib/punto/map"
+assert_contains /etc/systemd/system/punto-web.service "MAP_DIR=/var/lib/punto/map"
+/usr/local/bin/pmtiles version 2>&1 | grep -q "1.31.2" || fail "the pmtiles CLI 1.31.2 is not installed"
+[ "$(stat -c %U /var/lib/punto/map)" = ubuntu ] || fail "/var/lib/punto/map is not owned by ubuntu"
+assert_contains /etc/sudoers.d/punto "systemctl daemon-reload"
 assert_contains /etc/sudoers.d/punto "systemctl restart punto-"
 assert_contains /etc/ssh/sshd_config.d/punto.conf "PasswordAuthentication no"
 assert_contains /opt/langfuse/docker-compose.override.yml "      - 3001:3000"

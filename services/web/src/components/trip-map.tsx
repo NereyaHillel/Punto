@@ -1,14 +1,13 @@
 "use client";
 
-import L from "leaflet";
-import { useEffect } from "react";
-import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, useMap } from "react-leaflet";
+import { type GeoJSONSource, type Map, Marker } from "maplibre-gl";
+import { useEffect, useRef } from "react";
 
 import type { TrackBus, TrackedLeg } from "@/lib/types";
+import { strings } from "@/lib/strings";
+import { useMapLibre } from "@/lib/use-maplibre";
 
-import "leaflet/dist/leaflet.css";
-
-type Point = [number, number];
+type Point = [number, number]; // [lat, lon], as the trip screen gives them
 
 export type TripMapProps = {
   legs: TrackedLeg[];
@@ -23,67 +22,149 @@ const PASSED = "#9aa5b5";
 const LATER = "#6f8fdc";
 /** Buses are solid lines (ridden grey, current blue, later light blue); only walks are dotted. */
 export const lineStyle = {
-  done: { color: PASSED, weight: 6 },
-  riding: { color: ROAD, weight: 6 },
-  waiting: { color: LATER, weight: 5 },
+  done: { color: PASSED, width: 6 },
+  riding: { color: ROAD, width: 6 },
+  waiting: { color: LATER, width: 5 },
 } as const;
-/** A walk: round grey dots. */
-export const WALK = { color: PASSED, weight: 5, dashArray: "1 9", lineCap: "round" } as const;
+/** A walk: round grey dots (a zero-length dash with a round cap is a dot). */
+export const WALK = { color: PASSED, width: 5, dash: [0, 2], cap: "round" } as const;
 
-const busIcon = (estimated: boolean) =>
-  L.divIcon({
-    className: "",
-    html: `<span class="punto-bus${estimated ? " punto-bus-estimated" : ""}"></span>`,
-    iconSize: [30, 30],
-    iconAnchor: [15, 15],
-  });
-const destinationIcon = L.divIcon({ className: "", html: '<span class="punto-pin punto-pin-origin"></span>', iconSize: [22, 22], iconAnchor: [11, 11] });
+const lonLat = ([lat, lon]: Point): [number, number] => [lon, lat];
+const collection = (features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features });
 
-function Fit({ points }: { points: Point[] }) {
-  const map = useMap();
-  const key = points.length;
-  useEffect(() => {
-    if (points.length) map.fitBounds(L.latLngBounds(points), { padding: [28, 28], maxZoom: 16, animate: false });
-    // fit once the trip's points are known, not on every refresh
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, key]);
-  return null;
+function linesOf(legs: TrackedLeg[], shapes: TripMapProps["shapes"]) {
+  return collection(
+    legs.map((leg, i) => ({
+      type: "Feature",
+      properties: { state: leg.state },
+      geometry: { type: "LineString", coordinates: (shapes[i] ?? leg.stops.map((s) => [s.lat, s.lon] as Point)).map(lonLat) },
+    })),
+  );
 }
+
+function walksOf(walks: TripMapProps["walks"]) {
+  return collection(walks.map((w) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: w.map(lonLat) } })));
+}
+
+function stopsOf(legs: TrackedLeg[]) {
+  return collection(
+    legs.flatMap((leg) =>
+      leg.stops.map((s) => {
+        const between = s.role === "between";
+        const ring = s.passed || leg.state === "done" ? PASSED : leg.state === "waiting" ? LATER : ROAD;
+        return {
+          type: "Feature" as const,
+          properties: {
+            role: s.role,
+            radius: between ? 5 : 8,
+            fill: between ? (s.passed ? PASSED : ROAD) : "#fff",
+            ring,
+            ringWidth: between ? 0 : 4,
+          },
+          geometry: { type: "Point" as const, coordinates: [s.lon, s.lat] },
+        };
+      }),
+    ),
+  );
+}
+
+const markerElement = (html: string) => {
+  const element = document.createElement("div");
+  element.innerHTML = html;
+  return element;
+};
 
 /** The trip on a map: each bus's line (ridden grey, current blue, later light blue), the walks
  * between them as grey dots, the rider's stops, the bus and the destination. */
 export default function TripMap({ legs, shapes, walks, destination, bus }: TripMapProps) {
-  const stops = legs.flatMap((leg) => leg.stops.map((s) => ({ s, state: leg.state })));
-  const all: Point[] = [...stops.map(({ s }) => [s.lat, s.lon] as Point), destination];
-  return (
-    <MapContainer center={destination} zoom={13} className="size-full min-h-80">
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-      />
-      <Fit points={all} />
-      {legs.map((leg, i) => {
-        const line = shapes[i] ?? leg.stops.map((s) => [s.lat, s.lon] as Point);
-        return <Polyline key={leg.trip.id + i} positions={line} pathOptions={lineStyle[leg.state]} />;
-      })}
-      {walks.map((walk, i) => (
-        <Polyline key={`walk-${i}`} positions={walk} pathOptions={WALK} />
-      ))}
-      {stops.map(({ s, state }, i) => (
-        <CircleMarker
-          key={`${s.code}-${i}`}
-          center={[s.lat, s.lon]}
-          radius={s.role === "between" ? 5 : 8}
-          pathOptions={{
-            color: s.passed || state === "done" ? PASSED : state === "waiting" ? LATER : ROAD,
-            fillColor: s.role === "between" ? (s.passed ? PASSED : ROAD) : "#fff",
-            fillOpacity: 1,
-            weight: s.role === "between" ? 0 : 4,
-          }}
-        />
-      ))}
-      {bus && <Marker position={[bus.lat, bus.lon]} icon={busIcon(bus.source === "estimated")} />}
-      <Marker position={destination} icon={destinationIcon} />
-    </MapContainer>
-  );
+  const box = useRef<HTMLDivElement>(null);
+  const { map, failed } = useMapLibre(box, { center: lonLat(destination), zoom: 12 });
+  const framed = useRef(false);
+  const markers = useRef<{ bus: Marker | null; destination: Marker | null }>({ bus: null, destination: null });
+
+  // The layers, once the map is ready.
+  useEffect(() => {
+    if (!map) return;
+    map.addSource("trip-lines", { type: "geojson", data: collection([]) });
+    map.addSource("trip-walks", { type: "geojson", data: collection([]) });
+    map.addSource("trip-stops", { type: "geojson", data: collection([]) });
+    map.addLayer({
+      id: "trip-lines",
+      type: "line",
+      source: "trip-lines",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": ["match", ["get", "state"], "done", lineStyle.done.color, "riding", lineStyle.riding.color, lineStyle.waiting.color],
+        "line-width": ["match", ["get", "state"], "waiting", lineStyle.waiting.width, lineStyle.riding.width],
+      },
+    });
+    map.addLayer({
+      id: "trip-walks",
+      type: "line",
+      source: "trip-walks",
+      layout: { "line-cap": WALK.cap },
+      paint: { "line-color": WALK.color, "line-width": WALK.width, "line-dasharray": [...WALK.dash] },
+    });
+    map.addLayer({
+      id: "trip-stops",
+      type: "circle",
+      source: "trip-stops",
+      paint: {
+        "circle-radius": ["get", "radius"],
+        "circle-color": ["get", "fill"],
+        "circle-stroke-color": ["get", "ring"],
+        "circle-stroke-width": ["get", "ringWidth"],
+      },
+    });
+  }, [map]);
+
+  // The data, on every refresh: the same map, new data.
+  useEffect(() => {
+    if (!map) return;
+    const set = (id: string, value: GeoJSON.FeatureCollection) => (map.getSource(id) as GeoJSONSource | undefined)?.setData(value);
+    set("trip-lines", linesOf(legs, shapes));
+    set("trip-walks", walksOf(walks));
+    set("trip-stops", stopsOf(legs));
+    updateMarkers(map, markers.current, bus, destination);
+    const points = [...legs.flatMap((l) => l.stops.map((s) => [s.lon, s.lat])), lonLat(destination)];
+    if (!framed.current && points.length > 1) {
+      framed.current = true; // once the trip's points are known, not on every refresh
+      const lons = points.map((p) => p[0]);
+      const lats = points.map((p) => p[1]);
+      map.fitBounds(
+        [
+          [Math.min(...lons), Math.min(...lats)],
+          [Math.max(...lons), Math.max(...lats)],
+        ],
+        { padding: 28, maxZoom: 15, animate: false },
+      );
+    }
+  }, [map, legs, shapes, walks, destination, bus]);
+
+  if (failed)
+    return (
+      <div className="size-full min-h-80 flex items-center justify-center bg-ground text-sm text-ink-soft">{strings.mapUnavailable}</div>
+    );
+  return <div ref={box} className="size-full min-h-80" />;
+}
+
+function updateMarkers(
+  map: Map,
+  current: { bus: Marker | null; destination: Marker | null },
+  bus: TrackBus | null,
+  destination: Point,
+) {
+  if (!current.destination) {
+    current.destination = new Marker({ element: markerElement('<span class="punto-pin punto-pin-origin"></span>') })
+      .setLngLat(lonLat(destination))
+      .addTo(map);
+  } else current.destination.setLngLat(lonLat(destination));
+  current.bus?.remove();
+  current.bus = bus
+    ? new Marker({
+        element: markerElement(`<span class="punto-bus${bus.source === "estimated" ? " punto-bus-estimated" : ""}"></span>`),
+      })
+        .setLngLat([bus.lon, bus.lat])
+        .addTo(map)
+    : null;
 }

@@ -1,0 +1,13 @@
+# On the 1st of every month at 04:00 Israel time, and 10 minutes after every boot: the machine
+# is often off, and a server that never had a map gets one. Cheap: the refresh skips when
+# Protomaps has nothing newer.
+[Unit]
+Description=Monthly Punto map refresh
+
+[Timer]
+OnCalendar=*-*-01 04:00:00 Asia/Jerusalem
+OnBootSec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

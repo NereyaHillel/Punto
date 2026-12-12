@@ -2,16 +2,9 @@ import { expect, type Page, test } from "@playwright/test";
 
 // The fixtures' moment: 12:40 on 2026-12-09, as transit's answers say.
 const NOW = new Date("2026-12-09T12:40:00+02:00");
-const BLANK_TILE = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
-  "base64",
-);
 
 async function setUp(page: Page) {
   await page.clock.install({ time: NOW });
-  await page.route("https://tile.openstreetmap.org/**", (route) =>
-    route.fulfill({ contentType: "image/png", body: BLANK_TILE }),
-  );
   await page.request.post("http://127.0.0.1:4010/__fail", { data: { fail: false } });
 }
 
@@ -37,9 +30,8 @@ test("chat to trip screen", async ({ page }) => {
   await expect(page.locator('[data-bus="here"]')).toBeVisible();
 
   await page.getByRole("button", { name: "מפה" }).click();
-  await expect(page.locator(".leaflet-container")).toBeVisible();
-  // The route is drawn (the fixture's line runs straight north, so it is 0 px wide: not "visible").
-  await expect(page.locator(".leaflet-overlay-pane path").first()).toBeAttached();
+  // MapLibre draws the route into its canvas, from our own map files.
+  await expect(page.locator("canvas.maplibregl-canvas").filter({ visible: true })).toBeVisible();
   await expect(page.getByText("התחנה הבאה")).toBeVisible();
   await expect(page.getByText("עוד 2 תחנות עד ההחלפה")).toBeVisible();
 
@@ -66,4 +58,45 @@ test("missed the bus: plan again from here", async ({ page }) => {
   await page.getByRole("button", { name: "התחלה" }).click();
   await page.getByRole("button", { name: "פספסתי את האוטובוס" }).click();
   await expect(page.getByText("מתכננים מחדש מהמקום שלכם.")).toBeVisible();
+});
+
+const APP = "http://127.0.0.1:3100";
+
+test("maps come only from our own server", async ({ page }) => {
+  const elsewhere: string[] = [];
+  const tiles: number[] = [];
+  page.on("request", (r) => {
+    if (!r.url().startsWith(APP) && !r.url().startsWith("data:") && !r.url().startsWith("blob:")) elsewhere.push(r.url());
+  });
+  page.on("response", (r) => {
+    if (r.url().includes("/api/v1/map-files/israel.pmtiles")) tiles.push(r.status());
+  });
+  await setUp(page);
+  await page.goto("/");
+  const box = page.getByRole("textbox", { name: "הודעה" });
+  await box.fill("לשוהם עכשיו");
+  await box.press("Enter");
+  // The map really draws: its two pins are placed (they wait for the map to load).
+  await expect(page.locator(".maplibregl-marker .punto-pin")).toHaveCount(2);
+  await page.getByRole("button", { name: "אישור" }).click();
+  await page.getByRole("button", { name: "התחלה" }).click();
+  await page.getByRole("button", { name: "מפה" }).click();
+  await expect(page.locator("canvas.maplibregl-canvas").filter({ visible: true })).toBeVisible();
+  await expect(page.locator(".maplibregl-marker .punto-pin-origin").filter({ visible: true })).toHaveCount(1); // the destination
+  await expect.poll(() => tiles.includes(206)).toBe(true); // byte ranges of our own tile file
+  expect(elsewhere).toEqual([]);
+});
+
+test("no map file: the trip screen still works", async ({ page }) => {
+  await page.route("**/api/v1/map-files/**", (route) =>
+    route.fulfill({ status: 404, contentType: "application/problem+json", body: '{"code":"NOT_FOUND"}' }),
+  );
+  await setUp(page);
+  await toTheCards(page);
+  await page.getByRole("button", { name: "התחלה" }).click();
+  await expect(page.getByText("אתם עליו")).toBeVisible();
+  await page.getByRole("button", { name: "מפה" }).click();
+  await expect(page.locator("canvas.maplibregl-canvas").filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("התחנה הבאה")).toBeVisible();
+  await expect(page.locator(".maplibregl-marker .punto-pin-origin").filter({ visible: true })).toHaveCount(1); // still drawn
 });

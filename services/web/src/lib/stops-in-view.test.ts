@@ -10,15 +10,15 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("stops in the map view", () => {
-  it("loads stops only at zoom 15 or more, for the view, after a pause", async () => {
+  it("loads stops only at zoom 14 or more, for the view, after a pause", async () => {
     const load = vi.fn(async () => [STOP]);
     const shown = vi.fn();
     const view = stopsInView(load, shown);
-    view(BOX, 14);
+    view(BOX, 13);
     await vi.advanceTimersByTimeAsync(1000);
     expect(load).not.toHaveBeenCalled();
     expect(shown).toHaveBeenLastCalledWith([]); // zoomed out: none
-    view(BOX, 15);
+    view(BOX, 14);
     await vi.advanceTimersByTimeAsync(399);
     expect(load).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);

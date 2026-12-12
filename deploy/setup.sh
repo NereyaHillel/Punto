@@ -10,6 +10,9 @@
 set -Eeuo pipefail
 
 PUNTO_DIR=${PUNTO_DIR:-/opt/punto}
+MAP_DIR=/var/lib/punto/map
+PMTILES_VERSION=1.31.2 # the same pin as deploy/map-refresh.sh
+PMTILES_SHA256=3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
 LANGFUSE_DIR=${LANGFUSE_DIR:-/opt/langfuse}
 LANGFUSE_TAG=v4.98.0 # Langfuse's latest release when this was written; change on purpose
 APP_USER=ubuntu
@@ -118,13 +121,15 @@ stage 7 systemd units
 install -m 644 "$PUNTO_DIR"/deploy/systemd/punto-* /etc/systemd/system/
 if [ "$DRY" != 1 ]; then
   systemctl daemon-reload
-  systemctl enable punto-transit punto-assistant punto-web punto-timetable.timer
+  systemctl enable punto-transit punto-assistant punto-web punto-timetable.timer punto-map.timer
 fi
 
 stage 8 sudo for deploys
 cat > /etc/sudoers.d/punto.tmp <<EOF
 # deploy.yml restarts the services and reads their logs over SSH.
-$APP_USER ALL=(root) NOPASSWD: /usr/bin/systemctl restart punto-*, /usr/bin/journalctl -u punto-*
+$APP_USER ALL=(root) NOPASSWD: /usr/bin/systemctl restart punto-*, /usr/bin/journalctl -u punto-*, \\
+  /usr/bin/install -m 644 deploy/systemd/punto-* /etc/systemd/system/, \\
+  /usr/bin/systemctl daemon-reload, /usr/bin/systemctl enable --now punto-*
 EOF
 chmod 440 /etc/sudoers.d/punto.tmp
 visudo -cqf /etc/sudoers.d/punto.tmp
@@ -186,13 +191,23 @@ if [ "$DRY" != 1 ]; then
   (cd "$LANGFUSE_DIR" && docker compose up -d --quiet-pull)
 fi
 
-stage 11 start the services
+stage 11 map tools
+if ! /usr/local/bin/pmtiles version 2> /dev/null | grep -q "$PMTILES_VERSION"; then
+  tgz=$(mktemp)
+  curl -fsSL -o "$tgz" "https://github.com/protomaps/go-pmtiles/releases/download/v$PMTILES_VERSION/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz"
+  echo "$PMTILES_SHA256  $tgz" | sha256sum -c --quiet
+  tar -xzf "$tgz" -C /usr/local/bin pmtiles
+  rm -f "$tgz"
+fi
+install -d -o "$APP_USER" -g "$APP_USER" "$MAP_DIR"
+
+stage 12 start the services
 if [ "$DRY" != 1 ]; then
   systemctl restart punto-transit punto-assistant punto-web
-  systemctl start punto-timetable.timer
+  systemctl start punto-timetable.timer punto-map.timer
 fi
 
-stage 12 first timetable load
+stage 13 first timetable and map loads
 if [ "$DRY" != 1 ]; then
   # In the background, and never fatal: if the Ministry's feed is down, the site still comes
   # up and the 05:30 timer tries again. transit picks the feed up when it lands.
@@ -200,8 +215,13 @@ if [ "$DRY" != 1 ]; then
   if [ "${loaded:-0}" = 0 ]; then
     systemctl start --no-block punto-timetable.service || echo "timetable load not started" >&2
   fi
+  # The map too (about 200 MB), in the background and never fatal: until it lands, the maps
+  # show a plain background with the pins and lines on it.
+  if [ ! -f "$MAP_DIR/israel.pmtiles" ]; then
+    systemctl start --no-block punto-map.service || echo "map refresh not started" >&2
+  fi
 fi
 
-stage 13 finished
+stage 14 finished
 signal 0 "setup complete"
 echo "Punto is set up."

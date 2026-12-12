@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // End to end with transit and the assistant mocked (e2e/mock-services.mjs): no real service,
-// no network. Map tiles are answered by the tests themselves.
+// no network. The maps draw a tiny committed map (e2e/fixtures/map, from deploy/map-refresh.sh).
 const MOCK = "http://127.0.0.1:4010";
 const WEB_PORT = 3100;
 
@@ -32,7 +32,7 @@ export default defineConfig({
       url: `http://127.0.0.1:${WEB_PORT}/health`,
       timeout: 240_000,
       reuseExistingServer: !process.env.CI,
-      env: { TRANSIT_URL: MOCK, ASSISTANT_URL: MOCK },
+      env: { TRANSIT_URL: MOCK, ASSISTANT_URL: MOCK, MAP_DIR: `${process.cwd()}/e2e/fixtures/map` },
     },
   ],
 });

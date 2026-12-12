@@ -88,6 +88,13 @@ jobs:
           (cd services/web && npm ci && npm run build)
           echo "::endgroup::"
 
+          echo "::group::Services and timers"
+          # Unit changes reach the machine with every deploy (map-tiles design).
+          sudo install -m 644 deploy/systemd/punto-* /etc/systemd/system/
+          sudo systemctl daemon-reload
+          sudo systemctl enable --now punto-timetable.timer punto-map.timer
+          echo "::endgroup::"
+
           echo "::group::Restart"
           sudo systemctl restart punto-transit punto-assistant punto-web
           echo "::endgroup::"
