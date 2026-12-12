@@ -46,6 +46,10 @@ def main() -> int:
     readme = (ROOT / "deploy" / "README.md").read_text("utf-8")
     if "CREATE_IN_PROGRESS" not in readme:
         problems.append("README: say what a stack stuck at CREATE_IN_PROGRESS means")
+    if "install -m 644 deploy/systemd/punto-" not in script or "daemon-reload" not in script:
+        problems.append("deploy.yml must install the systemd units and run daemon-reload")
+    if "punto-map.timer" not in script:
+        problems.append("deploy.yml must enable punto-map.timer")
     pr = load("pr.yml")
     if "bash deploy/check.sh" not in str(pr):
         problems.append("pr.yml must run bash deploy/check.sh")

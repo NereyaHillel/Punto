@@ -10,6 +10,7 @@ const DEFAULTS = {
   assistant: ["ASSISTANT_URL", "http://127.0.0.1:8002"],
 } as const;
 const TITLES: Record<number, string> = {
+  404: "Not Found",
   422: "Unprocessable Content",
   503: "Service Unavailable",
 };

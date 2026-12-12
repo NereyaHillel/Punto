@@ -44,3 +44,8 @@ next-env.d.ts
 # Playwright
 /playwright-report/
 /test-results/
+
+# the map files from `npm run map:fetch` (deploy/map-refresh.sh)
+/.map/
+# MapLibre worker, copied at build (scripts/copy-maplibre-worker.mjs)
+/public/maplibre/

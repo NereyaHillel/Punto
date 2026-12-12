@@ -1,0 +1,15 @@
+# Refreshes Punto's own map (map-tiles design): Israel from Protomaps' latest build, with its
+# fonts and icons, into /var/lib/punto/map. punto-map.timer runs it monthly; it skips when
+# nothing changed and keeps the old map if anything fails.
+[Unit]
+Description=Punto map refresh
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Environment=MAP_DIR=/var/lib/punto/map
+Environment=PMTILES=/usr/local/bin/pmtiles
+ExecStart=/bin/bash /opt/punto/deploy/map-refresh.sh
+TimeoutStartSec=30min

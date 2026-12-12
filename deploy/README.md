@@ -6,7 +6,8 @@ One AWS machine in `eu-north-1` runs everything: web on port 80, the assistant, 
 |---|---|
 | `aws.yml` | CloudFormation: the machine (`t3.xlarge`, 50 GiB), its fixed IP, the firewall (80 and 22 open), the Bedrock role and the SSH key. Every resource is tagged `Project=Punto` |
 | `setup.sh` | Runs on first boot and can be run again by hand. It installs everything, creates the database and `.env` files, installs the services and the 05:30 timetable timer, and starts Langfuse |
-| `systemd/` | `punto-transit`, `punto-assistant`, `punto-web`, and `punto-timetable` (+ `.timer`) |
+| `systemd/` | `punto-transit`, `punto-assistant`, `punto-web`, `punto-timetable` (+ `.timer`) and `punto-map` (+ `.timer`, monthly) |
+| `map-refresh.sh` | Fetches Punto's own map into `MAP_DIR` (the monthly timer; `npm run map:fetch` for development) |
 | `check.sh` | The checks CI runs: shellcheck, cfn-lint, systemd, the workflows |
 | `test-setup.sh` | Runs `setup.sh` twice in a fresh Ubuntu container (by hand; several minutes) |
 
@@ -66,7 +67,11 @@ SSH in (`ssh -i punto-key.pem ubuntu@<PublicIp>`), or use the AWS console's Sess
 - `http://<PublicIp>/` opens the chat, and a trip can be planned (it asks where you start from: no GPS on plain HTTP).
 - `systemctl status punto-transit punto-assistant punto-web`
 - `systemctl list-timers punto-timetable.timer` shows the next run at 05:30 Israel time.
-- Logs: `journalctl -u punto-transit -n 100`
+- Logs: `journalctl -u punto-transit -n 100`; the map refresh: `journalctl -u punto-map -n 30`, next run: `systemctl list-timers punto-map.timer`
+
+## After merging the map PR (once)
+
+`sudo bash /opt/punto/deploy/setup.sh` on the machine: it installs the `pmtiles` tool, creates `/var/lib/punto/map`, and starts the first map download (about 190 MB, a few minutes, in the background). Until it lands, the maps show a plain background with the pins and lines on it. Check it with `journalctl -u punto-map -n 30`.
 
 ## Every merge to main
 
