@@ -77,6 +77,15 @@ describe("sending", () => {
     expect(screen.queryByRole("heading", { name: "לאן נוסעים?" })).toBeNull();
   });
 
+  it("the hint shows only before the first message", async () => {
+    stubFetch(sse(reply("שלום")));
+    render(<Chat />);
+    expect(input().placeholder).toBe("מאיפה, לאן ומתי");
+    ask(EXAMPLE);
+    await screen.findByText("שלום");
+    expect(input().placeholder).toBe("");
+  });
+
   it("typing and pressing send works, and the next request continues the conversation", async () => {
     const fetch = stubFetch(sse(reply("שלום")), sse(reply("שוב", "c1")));
     render(<Chat />);

@@ -86,7 +86,8 @@ export function Chat() {
       onFreshStart={state.items.length > 0 ? () => endConversation("fresh_start") : undefined}
       composer={
         <Composer
-          placeholder={strings.composer.placeholder}
+          // A hint for the first message only: after that the rider knows what to write.
+          placeholder={state.items.length === 0 ? strings.composer.placeholder : ""}
           disabled={state.busy}
           onSend={(message) => send({ message }, selected)}
           inputRef={field}
