@@ -3,6 +3,7 @@ pick the options, check the first bus against live data, and say how much to tru
 route from the figures already computed."""
 
 import asyncio
+import logging
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -21,7 +22,6 @@ from transit.journeys.choose import (
 )
 from transit.journeys.raptor import Access, search
 from transit.journeys.store import JourneyStore, Snapshot
-from transit.journeys.timetable import walk_seconds
 from transit.journeys.trust import (
     Basis,
     ChangeFacts,
@@ -40,6 +40,9 @@ from transit.reliability import Figure, day_type_of, select, stored
 from transit.settings import Settings
 from transit.stride import StrideClient
 from transit.trip_candidates import TZ, Candidate, Point, WalkRule, instant, midnight
+from transit.walking import WalkingClient, WalkingUnavailable, walk_from_distance
+
+log = logging.getLogger(__name__)
 
 type JourneyEmpty = Literal[
     "no_stops_near_origin", "no_stops_near_destination", "no_service", "no_route"
@@ -267,6 +270,82 @@ def _search(snapshot, day, access, egress, t0, t1, time_type, settings, max_runs
     )
 
 
+@dataclass(frozen=True)
+class EndWalks:
+    access: dict[int, Walk]  # stop -> the walk from the origin to it
+    egress: dict[int, Walk]  # stop -> the walk from it to the destination
+    direct: Walk  # walking the whole way
+
+
+async def real_walks(
+    walking: WalkingClient | None,
+    req: PlanRequest,
+    network,
+    access: list[tuple[int, float]],
+    egress: list[tuple[int, float]],
+    settings: Settings,
+) -> EndWalks:
+    """The walks at both ends and the whole way, along real footpaths where OSRM answers
+    (walking-routes design), else the straight-line estimate. A stop whose real walk is
+    over walk_real_drop_factor x the walking radius is dropped, unless the rider chose it."""
+    rule = WalkRule(settings.walk_detour_factor, settings.walk_speed_kmh)
+    straight = distance_m(req.origin, req.destination)
+    failed: list[str] = []
+
+    async def table(sources: list[Point], destinations: list[Point]):
+        if walking is None or not sources or not destinations:
+            return None
+        try:
+            return await walking.table(sources, destinations)
+        except WalkingUnavailable as exc:
+            failed.append(str(exc))
+            return None
+
+    async def route():
+        if walking is None or straight > settings.walk_paths_max_m:
+            return None
+        try:
+            return await walking.route(req.origin, req.destination)
+        except WalkingUnavailable as exc:
+            failed.append(str(exc))
+            return None
+
+    def stop_point(i: int) -> Point:
+        st = network.stops[i]
+        return Point(st.lat, st.lon)
+
+    to_stops, from_stops, direct = await asyncio.gather(
+        table([req.origin], [stop_point(i) for i, _ in access]),
+        table([stop_point(i) for i, _ in egress], [req.destination]),
+        route(),
+    )
+    if failed:
+        log.warning("walking engine unavailable (%s): estimated walks", failed[0])
+    limit = settings.walk_real_drop_factor * req.walk_radius_m
+
+    def pick(cands, reals, chosen: bool) -> dict[int, Walk]:
+        out: dict[int, Walk] = {}
+        for k, (i, metres) in enumerate(cands):
+            real = reals[k] if reals is not None else None
+            if real is None:
+                out[i] = walk(metres, rule)
+            elif chosen or real <= limit:
+                out[i] = walk_from_distance(real, settings.walk_speed_kmh)
+        return out
+
+    return EndWalks(
+        pick(access, to_stops[0] if to_stops else None, req.origin.stop_code is not None),
+        pick(
+            egress,
+            [row[0] for row in from_stops] if from_stops else None,
+            req.destination.stop_code is not None,
+        ),
+        walk_from_distance(direct.distance_m, settings.walk_speed_kmh)
+        if direct is not None
+        else walk(straight, rule),
+    )
+
+
 def _seconds(moment: datetime, day: date) -> int:
     return int((moment - midnight(day)).total_seconds())
 
@@ -279,14 +358,9 @@ async def plan_journeys(
     settings: Settings,
     now: datetime,
     stride: StrideClient | None,
+    walking: WalkingClient | None = None,
 ) -> JourneyPlan:
     snapshot = store.snapshot()
-    rule = WalkRule(settings.walk_detour_factor, settings.walk_speed_kmh)
-    walk_direct = walk(distance_m(req.origin, req.destination), rule)
-    walk_suggested = walk_direct.walk_min <= settings.walk_only_max_minutes
-
-    def empty(reason: JourneyEmpty, nxt: PlannedOption | None = None) -> JourneyPlan:
-        return JourneyPlan([], walk_direct, walk_suggested, reason, nxt)
 
     window = timedelta(minutes=settings.plan_window_minutes)
     start, end = (
@@ -302,22 +376,35 @@ async def plan_journeys(
     network = snapshot.network
     radius = req.walk_radius_m
 
-    def ends(point: Point, what: str) -> list[Access]:
+    def ends(point: Point, what: str) -> list[tuple[int, float]]:
+        """(stop, straight metres) the rider may walk to or from."""
         if point.stop_code is not None:  # that stop's platforms only, each walked to
             found = [
-                Access(i, walk_seconds(distance_m(point, Point(st.lat, st.lon)), settings))
+                (i, distance_m(point, Point(st.lat, st.lon)))
                 for i in network.index_of_code(point.stop_code)
                 for st in [network.stops[i]]
             ]
             if not found:
                 raise Problem("VALIDATION", 422, f"{what} stop_code is not a bus stop")
             return found
-        return [
-            Access(i, walk_seconds(m, settings))
-            for i, m in network.near(point.lat, point.lon, radius)
-        ]
+        return network.near(point.lat, point.lon, radius)
 
-    access, egress = ends(req.origin, "origin"), ends(req.destination, "destination")
+    walks = await real_walks(
+        walking,
+        req,
+        network,
+        ends(req.origin, "origin"),
+        ends(req.destination, "destination"),
+        settings,
+    )
+    walk_direct = walks.direct
+    walk_suggested = walk_direct.walk_min <= settings.walk_only_max_minutes
+
+    def empty(reason: JourneyEmpty, nxt: PlannedOption | None = None) -> JourneyPlan:
+        return JourneyPlan([], walk_direct, walk_suggested, reason, nxt)
+
+    access = [Access(i, w.walk_min * 60) for i, w in walks.access.items()]
+    egress = [Access(i, w.walk_min * 60) for i, w in walks.egress.items()]
     if not access:
         return empty("no_stops_near_origin")
     if not egress:
@@ -330,8 +417,8 @@ async def plan_journeys(
                 network,
                 snapshot.trips,
                 request_date=on,
-                origin=req.origin,
-                destination=req.destination,
+                access=walks.access,
+                egress=walks.egress,
                 settings=settings,
                 walk_direct=walk_direct,
                 runs=snapshot.runs,

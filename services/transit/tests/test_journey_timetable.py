@@ -84,3 +84,94 @@ async def test_by_stop_index(journeys_engine, journeys_settings):
     assert served == {"21", "22", "51", "52", "61"}
     for p, pos in monday.by_stop[x1]:
         assert monday.patterns[p].stops[pos] == x1
+
+
+# --- real change walks (walking-routes design) ---------------------------------------------
+
+Y_REAL = {(40011, 40012): 450, (40012, 40011): 450}
+
+
+async def test_store_uses_footpaths_of_this_feed(journeys_engine, journeys_settings, journeys_db):
+    from conftest import write_footpaths
+
+    from transit.walking import walk_from_distance
+
+    write_footpaths(journeys_db, Y_REAL)
+    net = await build_network(journeys_engine, journeys_settings)
+    y1, y2 = first(net, 40011), first(net, 40012)
+    assert net.footpath(y1, y2) == (450, walk_from_distance(450, 5).walk_min * 60)
+    assert dict(net.footpaths[y1])[y2] == walk_from_distance(450, 5).walk_min * 60
+
+
+async def test_store_ignores_footpaths_of_another_feed(
+    journeys_engine, journeys_settings, journeys_db
+):
+    from conftest import write_footpaths
+
+    write_footpaths(journeys_db, Y_REAL, same_feed=False)
+    net = await build_network(journeys_engine, journeys_settings)
+    y1, y2 = first(net, 40011), first(net, 40012)
+    assert net.footpath(y1, y2) == (390, walk_seconds(300, journeys_settings))  # 300 m x 1.3
+    o1, o2 = first(net, 40001), first(net, 40003)
+    assert net.footpath(o1, o2) is not None
+
+
+async def test_dropped_pair_stays_dropped(journeys_engine, journeys_settings, journeys_db):
+    from conftest import write_footpaths
+
+    write_footpaths(journeys_db, Y_REAL)  # O1-O2 (300 m straight) is not in the table
+    net = await build_network(journeys_engine, journeys_settings)
+    assert net.footpath(first(net, 40001), first(net, 40003)) is None
+    assert net.footpath(first(net, 40001), first(net, 40011)) is None
+
+
+async def test_store_rebuilds_when_footpaths_change(
+    journeys_engine, journeys_settings, journeys_db
+):
+    from conftest import touch_footpaths, write_footpaths
+
+    from transit.journeys.store import JourneyStore
+
+    write_footpaths(journeys_db, Y_REAL)
+    store = JourneyStore(journeys_engine, journeys_settings)
+    await store.build_now(MON)
+    held = store.snapshot()
+    await store.refresh(MON)
+    assert store.snapshot() is held
+    touch_footpaths(journeys_db)
+    await store.refresh(MON)
+    assert store.snapshot() is not held
+    assert store.snapshot().footpaths_at > held.footpaths_at
+
+
+async def test_change_walk(journeys_engine, journeys_settings, journeys_db):
+    from conftest import write_footpaths
+
+    from transit.journeys.timetable import change_walk
+    from transit.planner import Walk
+
+    write_footpaths(journeys_db, Y_REAL)
+    net = await build_network(journeys_engine, journeys_settings)
+    y1, y2 = first(net, 40011), first(net, 40012)
+    p1, p2 = net.index_of_code(40020)
+    assert change_walk(net, y1, y2, journeys_settings) == Walk(450, 6)
+    assert change_walk(net, y1, y1, journeys_settings) == Walk(0, 0)
+    # Not a footpath (the table has no P pair): the estimate, as before.
+    assert change_walk(net, p1, p2, journeys_settings) == Walk(78, 1)
+    assert net.index_at(40011, 32.05, 34.8) == y1
+    assert net.index_at(40020, 32.04054, 34.8) == p2
+    assert net.index_at(40020, 31.0, 34.8) is None
+
+
+async def test_reading_the_footpaths_has_no_statement_timeout(
+    journeys_engine, journeys_settings, journeys_db
+):
+    from conftest import write_footpaths
+    from sqlalchemy import event
+
+    write_footpaths(journeys_db, Y_REAL)
+    seen: list[str] = []
+    event.listen(journeys_engine.sync_engine, "before_cursor_execute", lambda *a: seen.append(a[2]))
+    await build_network(journeys_engine, journeys_settings)
+    off = next(i for i, s in enumerate(seen) if "statement_timeout" in s)
+    assert off < next(i for i, s in enumerate(seen) if "FROM walking.footpaths f" in s)

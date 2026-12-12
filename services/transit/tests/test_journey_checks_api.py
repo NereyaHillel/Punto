@@ -257,3 +257,43 @@ def test_reason_out_of_a_green_route():
     from transit.journey_answers import reason_out
 
     assert reason_out(None) is None
+
+
+def test_check_change_walk_reads_the_footpath(check, journeys_client, journeys_db):
+    from conftest import write_footpaths
+
+    write_footpaths(journeys_db, {(40011, 40012): 450, (40012, 40011): 450})
+    journeys_client.portal.call(journeys_client.app.state.journeys.build_now, MON)
+    legs = [
+        {
+            "trip_id": "T31a",
+            "service_date": "2026-12-07",
+            "line_ref": 1031,
+            "board_code": 40003,
+            "alight_code": 40011,
+        },
+        {
+            "trip_id": "T32a",
+            "service_date": "2026-12-07",
+            "line_ref": 1032,
+            "board_code": 40012,
+            "alight_code": 40002,
+        },
+    ]
+    r = check({}, legs=legs)
+    assert r.status_code == 200, r.text
+    c = r.json()["connections"][0]
+    assert (c["walk_m"], c["walk_min"]) == (450, 6)
+    assert c["slack_min"] == 24 - 15 - 6
+
+
+def test_change_walk_without_the_timetable_in_memory_is_the_estimate():
+    from transit.journeys.check import _between
+    from transit.planner import Walk
+    from transit.settings import Settings
+    from transit.trip_candidates import StopPoint, WalkRule
+
+    a = StopPoint(40011, "Y1", None, 32.05, 34.8)
+    b = StopPoint(40012, "Y2", None, 32.052698, 34.8)
+    got = _between(None, a, b, Settings(_env_file=None), WalkRule(1.3, 5))
+    assert got == Walk(390, 5)  # 300 m x 1.3

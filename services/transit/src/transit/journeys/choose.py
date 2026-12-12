@@ -11,10 +11,10 @@ from datetime import date, datetime, timedelta
 import numpy as np
 
 from transit.journeys.raptor import Found, Ride
-from transit.journeys.timetable import AllTrips, LineInfo, Network
-from transit.planner import Sort, Walk, distance_m, walk
+from transit.journeys.timetable import AllTrips, LineInfo, Network, change_walk
+from transit.planner import Sort, Walk
 from transit.settings import Settings
-from transit.trip_candidates import Live, Point, StopPoint, TimeType, WalkRule, instant
+from transit.trip_candidates import Live, StopPoint, TimeType, instant
 
 
 @dataclass(frozen=True)
@@ -147,23 +147,23 @@ def to_journey(
     trips: AllTrips,
     *,
     request_date: date,
-    origin: Point,
-    destination: Point,
+    access: dict[int, Walk],
+    egress: dict[int, Walk],
     settings: Settings,
     walk_direct: Walk,
     runs: dict[date, np.ndarray],
 ) -> Journey:
-    rule = WalkRule(settings.walk_detour_factor, settings.walk_speed_kmh)
+    """`access` / `egress`: the walk from the origin to each first stop and from each last
+    stop to the destination, as the search used them."""
     legs = tuple(_leg(network, r, request_date) for r in found.rides)
     first, last = legs[0], legs[-1]
-    access = walk(distance_m(origin, Point(first.board.stop.lat, first.board.stop.lon)), rule)
-    egress = walk(distance_m(destination, Point(last.alight.stop.lat, last.alight.stop.lon)), rule)
+    access_walk = access[found.rides[0].board_stop]
+    egress_walk = egress[found.rides[-1].alight_stop]
     connections = []
     for i, w_s in enumerate(found.walks):
-        a, b = legs[i].alight.stop, legs[i + 1].board.stop
-        between = walk(distance_m(Point(a.lat, a.lon), Point(b.lat, b.lon)), rule)
-        if a.lat == b.lat and a.lon == b.lon:
-            between = Walk(0, 0)
+        between = change_walk(
+            network, found.rides[i].alight_stop, found.rides[i + 1].board_stop, settings
+        )
         gap = found.rides[i + 1].board_s - found.rides[i].alight_s - w_s
         nxt = found.rides[i + 1]
         connections.append(
@@ -178,18 +178,18 @@ def to_journey(
                 ),
             )
         )
-    leave_at = first.board.time - timedelta(minutes=access.walk_min)
-    arrive_at = last.alight.time + timedelta(minutes=egress.walk_min)
+    leave_at = first.board.time - timedelta(minutes=access_walk.walk_min)
+    arrive_at = last.alight.time + timedelta(minutes=egress_walk.walk_min)
     total_min = int((arrive_at - leave_at).total_seconds() // 60)
     return Journey(
         legs=legs,
         connections=tuple(connections),
-        access=access,
-        egress=egress,
+        access=access_walk,
+        egress=egress_walk,
         leave_at=leave_at,
         arrive_at=arrive_at,
         total_min=total_min,
-        walk_m=access.walk_m + sum(c.walk.walk_m for c in connections) + egress.walk_m,
+        walk_m=access_walk.walk_m + sum(c.walk.walk_m for c in connections) + egress_walk.walk_m,
         slower_than_walking=total_min > walk_direct.walk_min,
     )
 

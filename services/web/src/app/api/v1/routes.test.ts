@@ -7,6 +7,7 @@ import { GET as reliability } from "@/app/api/v1/reliability/route";
 import { GET as shapes } from "@/app/api/v1/shapes/[id]/route";
 import { GET as stops } from "@/app/api/v1/stops/route";
 import { GET as tracking } from "@/app/api/v1/tracking/[id]/route";
+import { GET as walkPaths } from "@/app/api/v1/walk-paths/route";
 
 const request = (path: string) => new Request(`http://web${path}`);
 const withId = (id: string) => ({ params: Promise.resolve({ id }) });
@@ -66,6 +67,11 @@ describe("GET handlers forward to transit", () => {
       "/v1/trips/L6a/shape",
     ],
     [
+      "a walk's path",
+      () => walkPaths(request("/api/v1/walk-paths?from=32.1,34.8&to=32.2,34.9&debug=1")),
+      "/v1/walk-paths?from=32.1%2C34.8&to=32.2%2C34.9",
+    ],
+    [
       "a shape with only one end is whole",
       () => shapes(request("/api/v1/shapes/L6a?from=2"), withId("L6a")),
       "/v1/trips/L6a/shape",
@@ -89,6 +95,17 @@ describe("path values that could reach elsewhere are refused", () => {
         expect(response.status).toBe(422);
         expect(await response.json()).toMatchObject({ code: "VALIDATION" });
       }
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["", "from=32.1,34.8", "from=32.1&to=32.2,34.9", "from=a,b&to=32.2,34.9", "from=32.1,34.8,1&to=32.2,34.9", "from=../x&to=32.2,34.9"])(
+    "walk-paths %j",
+    async (query) => {
+      const fetch = transit();
+      const response = await walkPaths(request(`/api/v1/walk-paths?${query}`));
+      expect(response.status).toBe(422);
+      expect(await response.json()).toMatchObject({ code: "VALIDATION" });
       expect(fetch).not.toHaveBeenCalled();
     },
   );

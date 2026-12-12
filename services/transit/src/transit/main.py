@@ -20,6 +20,8 @@ from transit.reliability import ReliabilityService
 from transit.route_line import LineCache
 from transit.settings import Settings, get_settings
 from transit.stride import StrideClient
+from transit.walk_paths import WalkPaths
+from transit.walking import WalkingClient
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +31,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.engine = make_engine(app.state.settings.database_url)
     app.state.nominatim = NominatimClient.from_settings(app.state.settings)
     app.state.stride = StrideClient.from_settings(app.state.settings)
+    app.state.walking = WalkingClient.from_settings(app.state.settings)
+    app.state.walk_paths = WalkPaths(app.state.walking, app.state.settings)
     app.state.route_lines = LineCache()
     app.state.reliability = ReliabilityService(
         app.state.engine, app.state.stride, app.state.settings
@@ -43,6 +47,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             await app.state.journeys.aclose()
             await app.state.reliability.aclose()  # before what its jobs use
             await app.state.stride.aclose()
+            await app.state.walking.aclose()
             await app.state.nominatim.aclose()
             await app.state.engine.dispose()
 

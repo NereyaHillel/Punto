@@ -1,0 +1,10 @@
+{
+  "code": "Ok",
+  "distances": [[0.0, 300.0, 520.0]],
+  "sources": [{"location": [34.781800, 32.085300], "distance": 2.0, "name": "Dizengoff"}],
+  "destinations": [
+    {"location": [34.781800, 32.085300], "distance": 2.0, "name": "Dizengoff"},
+    {"location": [34.785000, 32.087000], "distance": 120.0, "name": "Rail yard"},
+    {"location": [34.790000, 32.090000], "distance": 3.0, "name": "Ben Yehuda"}
+  ]
+}

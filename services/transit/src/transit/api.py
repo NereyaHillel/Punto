@@ -39,10 +39,19 @@ from transit.journey_answers import (
     trip_plan_v2,
 )
 from transit.nominatim import Lang
+from transit.planner import distance_m
 from transit.problems import NOT_FOUND_RESPONSE, PROBLEM_RESPONSES, Problem
 from transit.route_line import Source
-from transit.stop_search import parse_bbox, parse_near, search_stops, stops_in_bbox
+from transit.stop_search import (
+    parse_bbox,
+    parse_near,
+    parse_point,
+    search_stops,
+    stops_in_bbox,
+)
 from transit.tracking import trip_line
+from transit.trip_candidates import Point
+from transit.walk_paths import WalkPathOut
 
 router = APIRouter(prefix="/v1", responses=PROBLEM_RESPONSES)
 # A breaking change gets a new version (CLAUDE.md): trip plans with changes are /v2.
@@ -118,6 +127,26 @@ async def get_places(
     unavailable, the stops come back with `places_unavailable: true`."""
     state = request.app.state
     return await places(engine, state.nominatim, state.settings, q=q, near=near, lang=lang)
+
+
+@router.get("/walk-paths", response_model=WalkPathOut)
+async def get_walk_path(
+    request: Request,
+    from_: Annotated[
+        str, Query(alias="from", description="lat,lon inside Israel: where the walk starts")
+    ],
+    to: Annotated[
+        str, Query(description="lat,lon inside Israel, at most 3 km straight from `from`")
+    ],
+) -> WalkPathOut:
+    """The walk from `from` to `to` along real footpaths (our OSRM), for drawing on the map.
+    When OSRM is down or has no path: `source: "straight"`, the two points and the
+    estimated distance."""
+    state = request.app.state
+    a, b = Point(*parse_point(from_, "from")), Point(*parse_point(to, "to"))
+    if distance_m(a, b) > state.settings.walk_paths_max_m:
+        raise Problem("VALIDATION", 422, "from and to are too far apart for a walk")
+    return await state.walk_paths.get(a, b)
 
 
 @router.get("/stops/{code}/arrivals", response_model=ArrivalsOut, responses=NOT_FOUND_RESPONSE)
@@ -244,7 +273,13 @@ async def create_trip_plan_v2(
     `empty_reason` (and `next_departure` for `no_service`)."""
     state = request.app.state
     return await trip_plan_v2(
-        state.journeys, engine, state.settings, body=body, now=now, stride=state.stride
+        state.journeys,
+        engine,
+        state.settings,
+        body=body,
+        now=now,
+        stride=state.stride,
+        walking=state.walking,
     )
 
 

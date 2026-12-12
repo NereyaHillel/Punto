@@ -20,8 +20,9 @@ chmod +x /usr/local/bin/cfn-signal
 export CFN_STACK=punto CFN_RESOURCE=PuntoInstance CFN_REGION=eu-north-1
 
 bash /src/deploy/setup.sh > /tmp/run1.log 2>&1 || { tail -40 /tmp/run1.log; fail "run 1 failed"; }
-grep -q "== 14" /tmp/run1.log || fail "run 1 did not reach stage 14"
+grep -q "== 15" /tmp/run1.log || fail "run 1 did not reach stage 15"
 grep -q "== 11 map tools" /tmp/run1.log || fail "run 1 had no map tools stage"
+grep -q "== 12 walking engine" /tmp/run1.log || fail "run 1 had no walking stage"
 grep -q -- "-e 0" /tmp/cfn-signal.log || fail "run 1 did not signal success"
 for f in /opt/punto/services/transit/.env /opt/punto/services/assistant/.env /opt/langfuse/.env; do
   cp "$f" "/tmp/$(echo "$f" | tr / _)"
@@ -43,6 +44,14 @@ assert_contains /etc/systemd/system/punto-map.service "MAP_DIR=/var/lib/punto/ma
 assert_contains /etc/systemd/system/punto-web.service "MAP_DIR=/var/lib/punto/map"
 /usr/local/bin/pmtiles version 2>&1 | grep -q "1.31.2" || fail "the pmtiles CLI 1.31.2 is not installed"
 [ "$(stat -c %U /var/lib/punto/map)" = ubuntu ] || fail "/var/lib/punto/map is not owned by ubuntu"
+assert_contains /etc/systemd/system/punto-walking.timer "*-*-02 03:00:00 Asia/Jerusalem"
+assert_contains /etc/systemd/system/punto-walking.timer "OnBootSec=15min"
+assert_contains /etc/systemd/system/punto-walking.service "OnSuccess=punto-footpaths.service"
+assert_contains /etc/systemd/system/punto-timetable.service "OnSuccess=punto-footpaths.service"
+assert_contains /etc/systemd/system/punto-osrm.service "127.0.0.1:5000:5000"
+assert_contains /etc/systemd/system/punto-osrm.service "ConditionPathExists=/var/lib/punto/walking/current"
+assert_contains /etc/systemd/system/punto-footpaths.service "Nice=10"
+[ -d /var/lib/punto/walking ] || fail "no /var/lib/punto/walking"
 assert_contains /etc/sudoers.d/punto "systemctl daemon-reload"
 assert_contains /etc/sudoers.d/punto "systemctl restart punto-"
 assert_contains /etc/ssh/sshd_config.d/punto.conf "PasswordAuthentication no"

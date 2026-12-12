@@ -27,6 +27,7 @@ from transit.planner import PlanRequest
 from transit.route_line import LineCache
 from transit.settings import Settings
 from transit.stride import StrideClient
+from transit.walking import WalkingClient
 
 
 class StopCallOut(BaseModel):
@@ -185,6 +186,7 @@ async def trip_plan_v2(
     body: TripPlanIn,
     now: datetime,
     stride: StrideClient | None,
+    walking: WalkingClient | None = None,
 ) -> TripPlanV2Out:
     req = PlanRequest(
         origin=_point(body.origin, "origin"),
@@ -194,7 +196,9 @@ async def trip_plan_v2(
         sort=body.sort,
         walk_radius_m=body.walk_radius_m or int(settings.stop_radius_m),
     )
-    plan = await plan_journeys(store, engine, req, settings=settings, now=now, stride=stride)
+    plan = await plan_journeys(
+        store, engine, req, settings=settings, now=now, stride=stride, walking=walking
+    )
     nxt = plan.next_departure
     return TripPlanV2Out(
         options=[journey_out(o, settings) for o in plan.options],

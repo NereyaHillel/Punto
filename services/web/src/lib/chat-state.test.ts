@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { initial, reduce, type State, type Update } from "@/lib/chat-state";
+import { initial, lastDestination, reduce, type State, type Update } from "@/lib/chat-state";
 import type { ConfirmData, OptionsData, Place } from "@/lib/types";
 
 const place = (name: string): Place => ({ name, lat: 32, lon: 34.8 });
@@ -74,6 +74,18 @@ describe("reduce", () => {
     const chosen = { origin: place("א"), destination: place("ב") };
     const state = reduce(first, { type: "confirmed", id: first.items[0].id, chosen });
     expect(state.items[0]).toMatchObject({ kind: "confirm", status: "confirmed", chosen });
+  });
+
+  it("lastDestination is the newest confirmed destination", () => {
+    expect(lastDestination(initial)).toBeNull();
+    const first = run(
+      { type: "event", event: { event: "confirm_places", data: confirm("one") } },
+      { type: "event", event: { event: "confirm_places", data: confirm("two") } },
+    );
+    const older = reduce(first, { type: "confirmed", id: first.items[0].id, chosen: { origin: place("א"), destination: { name: "ב", lat: 32.1, lon: 34.8 } } });
+    const newer = reduce(older, { type: "confirmed", id: first.items[1].id, chosen: { origin: place("א"), destination: { name: "ג", lat: 32.2, lon: 34.9 } } });
+    expect(lastDestination(older)).toEqual([32.1, 34.8]);
+    expect(lastDestination(newer)).toEqual([32.2, 34.9]);
   });
 
   it("options open on the first option, and another can be opened", () => {

@@ -9,6 +9,7 @@ import { Composer } from "@/components/composer";
 import { OptionsView } from "@/components/options-view";
 import { Opening } from "@/components/opening";
 import { TripScreen } from "@/components/trip-screen";
+import { lastDestination } from "@/lib/chat-state";
 import { strings } from "@/lib/strings";
 import type { Journey } from "@/lib/types";
 import { useChat } from "@/lib/use-chat";
@@ -79,6 +80,7 @@ export function Chat() {
           onBack={back}
           onReplan={replan}
           notice={replanFailed ? strings.trip.replanFailed : undefined}
+          destination={lastDestination(state) ?? undefined}
           onArrived={() => endConversation("arrived")}
         />}
       <div hidden={trip !== null}>

@@ -1,0 +1,17 @@
+{
+  "code": "Ok",
+  "routes": [
+    {
+      "distance": 812.4,
+      "duration": 585.0,
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[34.781800, 32.085300], [34.783100, 32.086200], [34.785000, 32.087000]]
+      }
+    }
+  ],
+  "waypoints": [
+    {"location": [34.781800, 32.085300], "distance": 3.1, "name": "Dizengoff"},
+    {"location": [34.785000, 32.087000], "distance": 2.0, "name": "Frishman"}
+  ]
+}

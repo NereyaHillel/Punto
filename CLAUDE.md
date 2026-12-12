@@ -53,6 +53,7 @@ npx playwright test                       # from step 13
 
 **Boundaries**
 - Only `services/transit/.../stride.py` knows Stride's URLs and fields. It returns our own types and owns timeouts and retries. Nothing else imports `httpx` for Stride.
+- Only `services/transit/.../walking.py` knows OSRM (our walking-routes engine): its paths, parameters and answers. When it doesn't answer, walks are the straight-line estimate.
 - Only `services/transit/.../gtfs_feed.py` knows the Ministry of Transport GTFS URL and file format. Outside the `gtfs` schema a stop is identified by its sign `code` (not unique: a station's platforms share it), never by GTFS `stop_id`.
 - `transit` is the data and the rules. `assistant` only calls transit's MCP tools and owns no data (conversation state in memory, 1 h). `web` renders and forwards, it computes nothing.
 - The browser only calls `web`'s `/api/v1/*` route handlers, never `transit` or `assistant` directly.

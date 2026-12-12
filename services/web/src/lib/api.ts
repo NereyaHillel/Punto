@@ -97,6 +97,13 @@ export const getShape = (trip: string, from: number, to: number, signal?: AbortS
     signal,
   );
 
+/** A walk along real footpaths, for the map; null if it can't be had (draw it straight). */
+export const getWalkPath = (from: [number, number], to: [number, number], signal?: AbortSignal) =>
+  getJson<{ source: "route" | "straight"; distance_m: number; points: [number, number][] }>(
+    `/api/v1/walk-paths?${new URLSearchParams({ from: from.join(","), to: to.join(",") })}`,
+    signal,
+  );
+
 /** The bus stops in a map box [west, south, east, north]; null if they can't be loaded. */
 export async function getStopsInBox(box: [number, number, number, number], signal: AbortSignal): Promise<StopItem[] | null> {
   const found = await getJson<{ items: StopItem[] }>(`/api/v1/stops?bbox=${box.join(",")}`, signal);

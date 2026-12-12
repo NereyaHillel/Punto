@@ -236,6 +236,7 @@ def build_mcp(app: FastAPI) -> MCPServer:
             body=body,
             now=state.now(),
             stride=state.stride,
+            walking=state.walking,
         )
 
     @mcp.tool()

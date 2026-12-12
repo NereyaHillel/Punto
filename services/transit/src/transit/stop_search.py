@@ -61,11 +61,16 @@ def in_israel(lat: float, lon: float) -> bool:
     return ISRAEL_LAT[0] <= lat <= ISRAEL_LAT[1] and ISRAEL_LON[0] <= lon <= ISRAEL_LON[1]
 
 
-def parse_near(value: str) -> tuple[float, float]:
-    lat, lon = _numbers(value, 2, "near (lat,lon)")
+def parse_point(value: str, name: str) -> tuple[float, float]:
+    """A "lat,lon" query parameter inside Israel."""
+    lat, lon = _numbers(value, 2, f"{name} (lat,lon)")
     if not in_israel(lat, lon):
-        raise Problem("VALIDATION", 422, "near must be inside Israel")
+        raise Problem("VALIDATION", 422, f"{name} must be inside Israel")
     return lat, lon
+
+
+def parse_near(value: str) -> tuple[float, float]:
+    return parse_point(value, "near")
 
 
 def parse_bbox(value: str) -> BBox:

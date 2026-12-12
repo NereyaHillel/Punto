@@ -35,6 +35,15 @@ export type Update =
   | { type: "walked"; id: number }
   | { type: "reset" }; // a fresh start: back to the opening screen
 
+/** Where the rider is going, as last confirmed on a map card; null if never confirmed. */
+export function lastDestination(state: State): [number, number] | null {
+  for (let i = state.items.length - 1; i >= 0; i--) {
+    const item = state.items[i];
+    if (item.kind === "confirm" && item.chosen) return [item.chosen.destination.lat, item.chosen.destination.lon];
+  }
+  return null;
+}
+
 export const initial: State = { conversationId: null, items: [], busy: false, nextId: 1 };
 
 function add(state: State, item: (id: number) => Item): State {

@@ -10,6 +10,7 @@ import asyncio
 import functools
 import math
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
 
@@ -17,9 +18,10 @@ import numpy as np
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from transit.planner import walk
+from transit.planner import Walk, distance_m, walk
 from transit.settings import Settings
-from transit.trip_candidates import EARTH_RADIUS_M, WalkRule
+from transit.trip_candidates import EARTH_RADIUS_M, Point, WalkRule
+from transit.walking import walk_from_distance
 
 _M_PER_DEG = EARTH_RADIUS_M * math.pi / 180
 
@@ -46,6 +48,10 @@ def walk_seconds(distance_m: float, settings: Settings) -> int:
     return walk(distance_m, rule).walk_min * 60
 
 
+def _estimate(distance_m: float, settings: Settings) -> Walk:
+    return walk(distance_m, WalkRule(settings.walk_detour_factor, settings.walk_speed_kmh))
+
+
 @dataclass(frozen=True, eq=False)
 class Network:
     stops: list[StopInfo]
@@ -59,9 +65,24 @@ class Network:
     fp_start: np.ndarray
     fp_to: np.ndarray
     fp_walk: np.ndarray
+    fp_dist: np.ndarray  # metres of each walk: real (walking.footpaths) or the estimate
 
     def index_of_code(self, code: int) -> list[int]:
         return self.by_code.get(code, [])
+
+    def index_at(self, code: int, lat: float, lon: float) -> int | None:
+        """The stop with this code at this position (a station's platforms share a code)."""
+        return next(
+            (i for i in self.index_of_code(code) if (self.lats[i], self.lons[i]) == (lat, lon)),
+            None,
+        )
+
+    def footpath(self, a: int, b: int) -> tuple[int, int] | None:
+        """(metres, seconds) of the walk from stop a to stop b, None if it isn't one."""
+        for e in range(int(self.fp_start[a]), int(self.fp_start[a + 1])):
+            if int(self.fp_to[e]) == b:
+                return int(self.fp_dist[e]), int(self.fp_walk[e])
+        return None
 
     def near(self, lat: float, lon: float, radius_m: float) -> list[tuple[int, float]]:
         """(stop, metres) within radius_m of the point, nearest first; the distance as
@@ -98,17 +119,17 @@ class DayTimetable:
 # --- network ------------------------------------------------------------------------------
 
 
-def _footpaths(
-    lats: np.ndarray, lons: np.ndarray, settings: Settings
-) -> list[list[tuple[int, int]]]:
-    radius = settings.transfer_walk_max_m
+def near_cells(
+    lats: np.ndarray, lons: np.ndarray, radius_m: float
+) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """The stops in grid cells of radius_m: per cell, (its stops, the stops of it and its 8
+    neighbours). Every pair within radius_m is a (stop, other) of some cell."""
     n = len(lats)
-    paths: list[list[tuple[int, int]]] = [[] for _ in range(n)]
     if n == 0:
-        return paths
+        return
     lat0 = float(np.mean(lats))
-    cell_lat = radius / _M_PER_DEG
-    cell_lon = radius / (_M_PER_DEG * math.cos(math.radians(lat0)))
+    cell_lat = radius_m / _M_PER_DEG
+    cell_lon = radius_m / (_M_PER_DEG * math.cos(math.radians(lat0)))
     gy = np.floor(lats / cell_lat).astype(np.int64)
     gx = np.floor(lons / cell_lon).astype(np.int64)
     cells: dict[tuple[int, int], list[int]] = defaultdict(list)
@@ -122,15 +143,63 @@ def _footpaths(
             for dx in (-1, 0, 1)
             if (k := (y + dy, x + dx)) in cell_arrays
         ]
-        others = np.concatenate(around)
-        for i in members:
-            dlat = np.radians(lats[others] - lats[i])
-            dlon = np.radians(lons[others] - lons[i]) * math.cos(math.radians(lats[i]))
-            dist = EARTH_RADIUS_M * np.hypot(dlat, dlon)
-            for j, d in zip(others.tolist(), dist.tolist(), strict=True):
-                if j != i and d <= radius:
-                    paths[int(i)].append((j, walk_seconds(d, settings)))
+        yield members, np.concatenate(around)
+
+
+def close_pairs(
+    lats: np.ndarray, lons: np.ndarray, members: np.ndarray, others: np.ndarray, radius_m: float
+) -> Iterator[tuple[int, int, float]]:
+    """(stop, other stop, straight metres) for the cell's pairs within radius_m."""
+    for i in members:
+        dlat = np.radians(lats[others] - lats[i])
+        dlon = np.radians(lons[others] - lons[i]) * math.cos(math.radians(lats[i]))
+        dist = EARTH_RADIUS_M * np.hypot(dlat, dlon)
+        for j, d in zip(others.tolist(), dist.tolist(), strict=True):
+            if j != i and d <= radius_m:
+                yield int(i), j, d
+
+
+def _footpaths(
+    lats: np.ndarray, lons: np.ndarray, settings: Settings
+) -> list[list[tuple[int, int]]]:
+    """The estimated walks: (other stop, seconds) for every pair within transfer_walk_max_m."""
+    return [[(o, sec) for o, sec, _ in f] for f in _estimated_footpaths(lats, lons, settings)]
+
+
+def _estimated_footpaths(
+    lats: np.ndarray, lons: np.ndarray, settings: Settings
+) -> list[list[tuple[int, int, int]]]:
+    radius = settings.transfer_walk_max_m
+    paths: list[list[tuple[int, int, int]]] = [[] for _ in range(len(lats))]
+    for members, others in near_cells(lats, lons, radius):
+        for i, j, d in close_pairs(lats, lons, members, others, radius):
+            w = _estimate(d, settings)
+            paths[i].append((j, w.walk_min * 60, w.walk_m))
     return paths
+
+
+# The real walks, when they were computed for this very feed (walking-routes design): a
+# run for another feed holds another feed's stop_ids, so then every walk is the estimate.
+_REAL_FOOTPATHS = """
+SELECT f.from_stop, f.to_stop, f.distance_m FROM walking.footpaths f
+WHERE EXISTS (
+    SELECT 1 FROM walking.footpaths_run r, gtfs.feed g WHERE r.feed_loaded_at = g.loaded_at
+)
+ORDER BY f.from_stop, f.to_stop
+"""
+
+
+def change_walk(network: Network, a: int, b: int, settings: Settings) -> Walk:
+    """The walk of a change from stop a to stop b: the footpath the search used, else (a
+    change it didn't search, e.g. one the rider is following) the estimate."""
+    if a == b or (network.lats[a], network.lons[a]) == (network.lats[b], network.lons[b]):
+        return Walk(0, 0)
+    found = network.footpath(a, b)
+    if found is not None:
+        return Walk(found[0], found[1] // 60)
+    pa = Point(float(network.lats[a]), float(network.lons[a]))
+    pb = Point(float(network.lats[b]), float(network.lons[b]))
+    return _estimate(distance_m(pa, pb), settings)
 
 
 async def build_network(engine: AsyncEngine, settings: Settings) -> Network:
@@ -140,27 +209,45 @@ async def build_network(engine: AsyncEngine, settings: Settings) -> Network:
                 text("SELECT id, code, name, name_en, lat, lon FROM gtfs.stops ORDER BY id")
             )
         ).all()
+        # Up to ~500k rows: past make_engine's 2 s statement limit, like the trips below.
+        await conn.execute(
+            text("SELECT set_config('statement_timeout', :t, true)"),
+            {"t": str(int(settings.journey_build_timeout_s * 1000))},
+        )
+        real = (await conn.execute(text(_REAL_FOOTPATHS))).all()
     stops = [StopInfo(r.code, r.name, r.name_en, r.lat, r.lon) for r in rows]
     lats = np.array([s.lat for s in stops], dtype=np.float64)
     lons = np.array([s.lon for s in stops], dtype=np.float64)
     by_code: dict[int, list[int]] = defaultdict(list)
     for i, s in enumerate(stops):
         by_code[s.code].append(i)
-    footpaths = await asyncio.to_thread(_footpaths, lats, lons, settings)
+    stop_ids = {r.id: i for i, r in enumerate(rows)}
+    if real:
+        paths: list[list[tuple[int, int, int]]] = [[] for _ in stops]
+        for r in real:
+            if r.from_stop in stop_ids and r.to_stop in stop_ids:
+                w = walk_from_distance(r.distance_m, settings.walk_speed_kmh)
+                paths[stop_ids[r.from_stop]].append(
+                    (stop_ids[r.to_stop], w.walk_min * 60, w.walk_m)
+                )
+    else:
+        paths = await asyncio.to_thread(_estimated_footpaths, lats, lons, settings)
     fp_start = np.zeros(len(stops) + 1, dtype=np.int64)
-    fp_start[1:] = np.cumsum([len(f) for f in footpaths])
-    fp_to = np.array([o for f in footpaths for o, _ in f], dtype=np.int32)
-    fp_walk = np.array([w for f in footpaths for _, w in f], dtype=np.int32)
+    fp_start[1:] = np.cumsum([len(f) for f in paths])
+    fp_to = np.array([o for f in paths for o, _, _ in f], dtype=np.int32)
+    fp_walk = np.array([w for f in paths for _, w, _ in f], dtype=np.int32)
+    fp_dist = np.array([d for f in paths for _, _, d in f], dtype=np.int32)
     return Network(
         stops,
-        footpaths,
+        [[(o, w) for o, w, _ in f] for f in paths],
         lats,
         lons,
         dict(by_code),
-        {r.id: i for i, r in enumerate(rows)},
+        stop_ids,
         fp_start,
         fp_to,
         fp_walk,
+        fp_dist,
     )
 
 

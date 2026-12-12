@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from transit.journeys.choose import Connection, Journey, Leg, LegCall, next_bus_after
 from transit.journeys.plan import PlannedOption, judge
-from transit.journeys.timetable import LineInfo
+from transit.journeys.timetable import LineInfo, change_walk
 from transit.live import Arrivals, Bus, PassedBus, arrivals, trip_stops
 from transit.planner import Walk, distance_m, walk
 from transit.problems import Problem
@@ -180,11 +180,7 @@ async def check_journey(
     connections, broken = [], []
     for i in range(len(built) - 1):
         a, b = built[i].alight.stop, built[i + 1].board.stop
-        between = (
-            Walk(0, 0)
-            if a.code == b.code and (a.lat, a.lon) == (b.lat, b.lon)
-            else walk(distance_m(Point(a.lat, a.lon), Point(b.lat, b.lon)), rule)
-        )
+        between = _between(store, a, b, settings, rule)
         gap = (built[i + 1].board.time - built[i].alight.time).total_seconds() // 60
         slack = int(gap) - between.walk_min
         connections.append(
@@ -221,6 +217,19 @@ async def check_journey(
                 log.warning("queueing reliability failed: %s", type(exc).__name__)
     catchable = states[0].passed != "yes" and not any(broken)
     return JourneyState(states, option, catchable)
+
+
+def _between(store, a: StopPoint, b: StopPoint, settings: Settings, rule: WalkRule) -> Walk:
+    """The change's walk: the planner's footpath (real when known), else the estimate."""
+    if a.code == b.code and (a.lat, a.lon) == (b.lat, b.lon):
+        return Walk(0, 0)
+    snapshot = store.snapshot() if store is not None else None
+    if snapshot is not None:
+        net = snapshot.network
+        ia, ib = net.index_at(a.code, a.lat, a.lon), net.index_at(b.code, b.lat, b.lon)
+        if ia is not None and ib is not None:
+            return change_walk(net, ia, ib, settings)
+    return walk(distance_m(Point(a.lat, a.lon), Point(b.lat, b.lon)), rule)
 
 
 def _fallback(store, ref: LegRef, scheduled, settings: Settings) -> int | None:

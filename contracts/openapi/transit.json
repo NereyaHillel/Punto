@@ -2146,6 +2146,46 @@
         "title": "WalkOut",
         "type": "object"
       },
+      "WalkPathOut": {
+        "properties": {
+          "distance_m": {
+            "title": "Distance M",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "route",
+              "straight"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "distance_m",
+          "points"
+        ],
+        "title": "WalkPathOut",
+        "type": "object"
+      },
       "WindowOut": {
         "properties": {
           "from": {
@@ -2871,6 +2911,69 @@
           }
         },
         "summary": "Get Tracking"
+      }
+    },
+    "/v1/walk-paths": {
+      "get": {
+        "description": "The walk from `from` to `to` along real footpaths (our OSRM), for drawing on the map.\nWhen OSRM is down or has no path: `source: \"straight\"`, the two points and the\nestimated distance.",
+        "operationId": "get_walk_path_v1_walk_paths_get",
+        "parameters": [
+          {
+            "description": "lat,lon inside Israel: where the walk starts",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "lat,lon inside Israel: where the walk starts",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "description": "lat,lon inside Israel, at most 3 km straight from `from`",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "lat,lon inside Israel, at most 3 km straight from `from`",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalkPathOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid request (code VALIDATION)"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Database unavailable (code UNAVAILABLE)"
+          }
+        },
+        "summary": "Get Walk Path"
       }
     },
     "/v2/trip-plans": {

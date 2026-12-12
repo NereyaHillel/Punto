@@ -52,6 +52,12 @@ describe("the trip map", () => {
     expect(layer(map, "trip-lines").paint).not.toHaveProperty("line-dasharray");
   });
 
+  it("draws each walk along its points, lon first", () => {
+    const path: [number, number][] = [[32, 34.9], [32.005, 34.902], [32.01, 34.91]];
+    const { map } = show({ walks: [path] });
+    expect(data(map, "trip-walks").features[0].geometry.coordinates).toEqual([[34.9, 32], [34.902, 32.005], [34.91, 32.01]]);
+  });
+
   it("draws walks as round grey dots", () => {
     const { map } = show();
     expect(data(map, "trip-walks").features).toHaveLength(1);

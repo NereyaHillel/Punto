@@ -1,0 +1,21 @@
+# Our walking-routes engine (walking-routes design): OSRM with OpenStreetMap's Israel data
+# and the foot profile, on 127.0.0.1:5000 only. punto-walking builds the data monthly into
+# /var/lib/punto/walking and restarts this unit on the new build; until the first build
+# lands, the unit doesn't start and transit estimates every walk.
+[Unit]
+Description=Punto walking routes (OSRM)
+After=docker.service
+Requires=docker.service
+ConditionPathExists=/var/lib/punto/walking/current
+
+[Service]
+# The same image pin as deploy/walking-refresh.sh.
+Environment=OSRM_IMAGE=ghcr.io/project-osrm/osrm-backend:v26.4.0
+ExecStartPre=-/usr/bin/docker rm -f punto-osrm
+ExecStart=/usr/bin/docker run --rm --name punto-osrm -p 127.0.0.1:5000:5000 -v /var/lib/punto/walking/current:/data:ro ${OSRM_IMAGE} osrm-routed --algorithm mld --max-table-size 1000 /data/region.osrm
+ExecStop=/usr/bin/docker stop punto-osrm
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
