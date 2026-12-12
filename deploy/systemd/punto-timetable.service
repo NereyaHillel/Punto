@@ -4,6 +4,8 @@
 Description=Punto timetable load
 After=network-online.target postgresql.service
 Wants=network-online.target
+# Real change walks for the new feed (a no-op when nothing changed).
+OnSuccess=punto-footpaths.service
 
 [Service]
 Type=oneshot

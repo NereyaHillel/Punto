@@ -10,6 +10,7 @@ import { reasonText } from "@/lib/reason";
 import { strings } from "@/lib/strings";
 import type { Journey, JourneyTracking } from "@/lib/types";
 import { useTrip } from "@/lib/use-trip";
+import { useWalkPaths } from "@/lib/use-walk-paths";
 import { cn } from "@/lib/utils";
 
 const t = strings.trip;
@@ -58,10 +59,11 @@ type Props = {
   onReplan: () => void;
   onArrived?: () => void; // once, when the rider is first seen to have arrived
   notice?: string; // something the trip screen must say (a failed re-plan)
+  destination?: [number, number]; // where the rider is going, when the chat knows it
 };
 
 /** Following the trip: the whole route on one line and on a map, refreshed every 30 s. */
-export function TripScreen({ journey, startedAt, onBack, onReplan, onArrived, notice }: Props) {
+export function TripScreen({ journey, startedAt, onBack, onReplan, onArrived, notice, destination }: Props) {
   const { tracking, shapes, stale } = useTrip(journey, startedAt);
   const wide = useWide();
   const [view, setView] = useState<"stops" | "map">("stops");
@@ -78,7 +80,8 @@ export function TripScreen({ journey, startedAt, onBack, onReplan, onArrived, no
   const reason = tracking ? reasonText(tracking.check.trust_reason, tracking.check.trust) : null;
   const missed = tracking?.missed ?? null;
 
-  const walks: [[number, number], [number, number]][] = tracking
+  // The walks: between buses, and from the last stop to the destination (when known).
+  const pairs: [[number, number], [number, number]][] = tracking
     ? tracking.legs.slice(1).map((leg, i) => {
         const from = tracking.legs[i].stops[tracking.legs[i].stops.length - 1];
         const to = leg.stops[0];
@@ -88,6 +91,11 @@ export function TripScreen({ journey, startedAt, onBack, onReplan, onArrived, no
         ];
       })
     : [];
+  const end = tracking?.legs[tracking.legs.length - 1]?.stops.at(-1);
+  if (end && destination && (end.lat !== destination[0] || end.lon !== destination[1])) {
+    pairs.push([[end.lat, end.lon], destination]);
+  }
+  const walks = useWalkPaths(pairs);
   const current = tracking && tracking.current_leg !== null ? tracking.legs[tracking.current_leg] : null;
   // The bus is drawn only once the rider is on it (the design's anti-goal).
   const riding = current?.state === "riding" ? current : null;

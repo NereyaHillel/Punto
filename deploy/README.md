@@ -6,8 +6,10 @@ One AWS machine in `eu-north-1` runs everything: web on port 80, the assistant, 
 |---|---|
 | `aws.yml` | CloudFormation: the machine (`t3.xlarge`, 50 GiB), its fixed IP, the firewall (80 and 22 open), the Bedrock role and the SSH key. Every resource is tagged `Project=Punto` |
 | `setup.sh` | Runs on first boot and can be run again by hand. It installs everything, creates the database and `.env` files, installs the services and the 05:30 timetable timer, and starts Langfuse |
-| `systemd/` | `punto-transit`, `punto-assistant`, `punto-web`, `punto-timetable` (+ `.timer`) and `punto-map` (+ `.timer`, monthly) |
+| `systemd/` | `punto-transit`, `punto-assistant`, `punto-web`, `punto-timetable` (+ `.timer`), `punto-map` (+ `.timer`, monthly), `punto-osrm` (the walking-routes engine), `punto-walking` (+ `.timer`, monthly) and `punto-footpaths` |
 | `map-refresh.sh` | Fetches Punto's own map into `MAP_DIR` (the monthly timer; `npm run map:fetch` for development) |
+| `walking-refresh.sh` | Builds the walking-routes data (OpenStreetMap's Israel, OSRM's foot profile) into `/var/lib/punto/walking` and moves `punto-osrm` onto it (the monthly timer, on the 2nd) |
+| `test-walking-refresh.sh` | Builds central Tel Aviv the same way and asks one route (by hand; Docker, a few minutes; `--save` re-records transit's OSRM test answers) |
 | `check.sh` | The checks CI runs: shellcheck, cfn-lint, systemd, the workflows |
 | `test-setup.sh` | Runs `setup.sh` twice in a fresh Ubuntu container (by hand; several minutes) |
 
@@ -68,10 +70,15 @@ SSH in (`ssh -i punto-key.pem ubuntu@<PublicIp>`), or use the AWS console's Sess
 - `systemctl status punto-transit punto-assistant punto-web`
 - `systemctl list-timers punto-timetable.timer` shows the next run at 05:30 Israel time.
 - Logs: `journalctl -u punto-transit -n 100`; the map refresh: `journalctl -u punto-map -n 30`, next run: `systemctl list-timers punto-map.timer`
+- Walking routes: `journalctl -u punto-walking -u punto-osrm -u punto-footpaths -n 50`; `curl -s 'http://127.0.0.1:5000/nearest/v1/foot/34.7818,32.0853'` on the machine answers `"code":"Ok"` once the engine is up. Until then (and whenever it's down) every walk is the straight-line estimate.
 
 ## After merging the map PR (once)
 
 `sudo bash /opt/punto/deploy/setup.sh` on the machine: it installs the `pmtiles` tool, creates `/var/lib/punto/map`, and starts the first map download (about 190 MB, a few minutes, in the background). Until it lands, the maps show a plain background with the pins and lines on it. Check it with `journalctl -u punto-map -n 30`.
+
+## After merging the walking-routes PR (once)
+
+`sudo bash /opt/punto/deploy/setup.sh` on the machine: it creates `/var/lib/punto/walking`, enables `punto-osrm` and the walking timer, and starts the first build in the background (a ~100 MB download, then a few minutes of building). When it lands, `punto-osrm` starts on it and `punto-footpaths` writes the real walks between stops; transit picks them up within 10 minutes. Check it with `journalctl -u punto-walking -u punto-footpaths -n 50`.
 
 ## Every merge to main
 

@@ -1,0 +1,16 @@
+# Rebuilds the walking-routes data (walking-routes design): Geofabrik's Israel extract into
+# OSRM's foot profile, then swaps punto-osrm onto it. punto-walking.timer runs it monthly;
+# it skips when Geofabrik has nothing newer and keeps the old build if anything fails.
+# Root: it builds with Docker and restarts punto-osrm.
+[Unit]
+Description=Punto walking routes refresh
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+OnSuccess=punto-footpaths.service
+
+[Service]
+Type=oneshot
+Environment=WALKING_DIR=/var/lib/punto/walking
+ExecStart=/bin/bash /opt/punto/deploy/walking-refresh.sh
+TimeoutStartSec=60min

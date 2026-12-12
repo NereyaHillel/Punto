@@ -92,7 +92,7 @@ jobs:
           # Unit changes reach the machine with every deploy (map-tiles design).
           sudo install -m 644 deploy/systemd/punto-* /etc/systemd/system/
           sudo systemctl daemon-reload
-          sudo systemctl enable --now punto-timetable.timer punto-map.timer
+          sudo systemctl enable --now punto-timetable.timer punto-map.timer punto-walking.timer punto-osrm
           echo "::endgroup::"
 
           echo "::group::Restart"

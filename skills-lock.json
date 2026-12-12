@@ -1,14 +1,21 @@
 {
   "skills": {
     "grill-me": {
-      "commit": "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e",
+      "commit": "8497ce434abe59d36dc159ef47d46b4f84912c4f",
       "computedHash": "ab1acb9fbd9eaee03da254abb8a8de228d1e7a07475fe959da4a5eefa34ea4b9",
       "skillPath": "skills/productivity/grill-me/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "grilling": {
+      "commit": "8497ce434abe59d36dc159ef47d46b4f84912c4f",
+      "computedHash": "d5a97de4772ce8bd340be2870235fe94a0c97ec19cfb33f1d9459d59a9dbbd40",
+      "skillPath": "skills/productivity/grilling/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
     "teach": {
-      "commit": "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e",
+      "commit": "8497ce434abe59d36dc159ef47d46b4f84912c4f",
       "computedHash": "e890d5ada762a45cace2d5027809195e20c9df8f8e64db86835d1b913706478b",
       "skillPath": "skills/productivity/teach/SKILL.md",
       "source": "mattpocock/skills",

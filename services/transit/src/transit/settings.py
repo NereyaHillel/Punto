@@ -79,6 +79,17 @@ class Settings(BaseSettings):
     stop_radius_m: float = 500
     walk_detour_factor: float = 1.3
     walk_speed_kmh: float = 5
+    # Real walking routes (walking-routes design): our own OSRM, foot profile. When it is
+    # down, slow or has no answer, walks fall back to the straight line x walk_detour_factor.
+    osrm_url: str = "http://127.0.0.1:5000"
+    osrm_timeout_s: float = 2
+    osrm_max_snap_m: float = 75  # a point farther than this from any footpath: no answer
+    osrm_max_table_points: int = 1000  # punto-osrm runs with --max-table-size 1000
+    walk_real_drop_factor: float = 1.5  # a first/last stop whose real walk exceeds radius x this
+    walk_paths_max_m: float = 3000  # straight line: longer walks are never routed
+    walk_paths_cache_entries: int = 2000
+    walk_paths_cache_hours: float = 24
+    walking_dir: str = "/var/lib/punto/walking"  # the OSRM builds; `current` is the live one
     max_options: int = 5
     plan_window_minutes: float = 60  # departures (or arrivals for arrive_by) searched
     plan_horizon_days: int = 7  # how far ahead a plan may be asked for (user decision)
@@ -93,6 +104,7 @@ class Settings(BaseSettings):
     # Trips with changes (transfers design: docs/superpowers/specs/2026-12-09-transfers-design.md)
     journey_max_buses: int = 3
     transfer_walk_max_m: float = 400  # straight line between two stops
+    transfer_walk_max_real_m: float = 600  # the real walk of a change, when OSRM knows it
     transfer_min_slack_minutes: float = 3  # never offer a change with less
     transfer_prefer_slack_minutes: float = 5  # arriving this much later for a safer change is fine
     transfer_tight_minutes: float = 5  # no history: a change with less slack is shown as tight

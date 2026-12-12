@@ -1,0 +1,15 @@
+# Real change walks (walking-routes design): the walking distance between stops close
+# enough to change at, from punto-osrm into Postgres. Started after a successful timetable
+# load or walking refresh (their OnSuccess=), so a failure here never fails those. Skips when
+# the feed and the OSRM build haven't changed; transit picks the new walks up by itself.
+[Unit]
+Description=Punto real change walks
+After=postgresql.service punto-osrm.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+Nice=10
+WorkingDirectory=/opt/punto/services/transit
+ExecStart=/home/ubuntu/.local/bin/uv run --no-sync python -m transit.load_footpaths
+TimeoutStartSec=30min

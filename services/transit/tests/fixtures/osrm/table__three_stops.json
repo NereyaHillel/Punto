@@ -1,0 +1,10 @@
+{
+  "code": "Ok",
+  "distances": [[0.0, 412.0, null]],
+  "sources": [{"location": [34.781800, 32.085300], "distance": 2.5, "name": "Dizengoff"}],
+  "destinations": [
+    {"location": [34.781800, 32.085300], "distance": 2.5, "name": "Dizengoff"},
+    {"location": [34.785000, 32.087000], "distance": 4.0, "name": "Frishman"},
+    {"location": [34.790000, 32.090000], "distance": 1.0, "name": ""}
+  ]
+}

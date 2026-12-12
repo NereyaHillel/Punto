@@ -10,7 +10,8 @@ import type { JourneyTracking } from "@/lib/types";
 vi.mock("@/components/trip-map-loader", () => ({
   TripMap: (props: { legs: { state: string }[]; shapes: unknown[]; walks: unknown[]; bus: unknown }) => (
     <div data-testid="map" data-legs={props.legs.map((l) => l.state).join(",")}
-      data-shapes={props.shapes.length} data-walks={props.walks.length} data-bus={props.bus ? "yes" : "no"} />
+      data-shapes={props.shapes.length} data-walks={props.walks.length} data-bus={props.bus ? "yes" : "no"}
+      data-points={(props.walks as unknown[][]).map((w) => w.length).join(",")} />
   ),
 }));
 
@@ -168,6 +169,29 @@ describe("the trip screen", () => {
     expect(screen.getByText("התחנה הבאה")).toBeTruthy();
     expect(screen.getByText("הזית")).toBeTruthy();
     expect(screen.getByText("עוד 2 תחנות עד ההחלפה")).toBeTruthy();
+  });
+
+  it("draws the walks along their real paths, and the walk to the destination", async () => {
+    const asked: string[] = [];
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/walk-paths")) {
+        asked.push(url);
+        const params = new URL(url, "http://web").searchParams;
+        const [a, b] = [params.get("from")!, params.get("to")!].map((p) => p.split(",").map(Number));
+        return Response.json({ source: "route", distance_m: 300, points: [a, [32.03, 34.93], b] });
+      }
+      return base(input, init);
+    });
+    show({ destination: [32.05, 34.96] });
+    await screen.findByText("אתם עליו");
+    fireEvent.click(screen.getByRole("button", { name: "מפה" }));
+    const map = await screen.findByTestId("map");
+    expect(map.dataset.walks).toBe("2"); // the change, and from the last stop to the destination
+    await waitFor(() => expect(screen.getByTestId("map").dataset.points).toBe("3,3"));
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toContain(`to=${encodeURIComponent("32.05,34.96")}`);
   });
 
   it("desktop shows both without the switch", async () => {

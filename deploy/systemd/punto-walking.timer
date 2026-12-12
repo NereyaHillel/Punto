@@ -1,0 +1,13 @@
+# On the 2nd of every month at 03:00 Israel time (a day after the map, so the two big
+# downloads never run together), and 15 minutes after every boot: the machine is often off,
+# and a server that never had the walking engine gets one. Cheap when nothing changed.
+[Unit]
+Description=Monthly Punto walking routes refresh
+
+[Timer]
+OnCalendar=*-*-02 03:00:00 Asia/Jerusalem
+OnBootSec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

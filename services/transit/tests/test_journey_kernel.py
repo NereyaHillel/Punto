@@ -38,6 +38,7 @@ def tiny(n_stops: int, lines: list[tuple[list[int], list[list[int]]]], walks: di
         fp_start,
         np.array([o for p in paths for o, _ in p], dtype=np.int32),
         np.array([w for p in paths for _, w in p], dtype=np.int32),
+        np.array([w for p in paths for _, w in p], dtype=np.int32),  # metres: unused here
     )
     patterns, services = [], []
     for i, (on, times) in enumerate(lines):

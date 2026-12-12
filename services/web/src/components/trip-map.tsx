@@ -12,7 +12,7 @@ type Point = [number, number]; // [lat, lon], as the trip screen gives them
 export type TripMapProps = {
   legs: TrackedLeg[];
   shapes: (Point[] | null | undefined)[]; // each bus's line, cut to the rider's stops
-  walks: [Point, Point][]; // between buses: from where one stops to where the next boards
+  walks: Point[][]; // between buses, and to the destination: along real footpaths, or straight
   destination: Point;
   bus: TrackBus | null; // the current bus, if any
 };

@@ -8,9 +8,9 @@ import pytest
 from transit.journeys.choose import Connection, Journey, Leg, LegCall, choose, to_journey
 from transit.journeys.raptor import Access, search
 from transit.journeys.timetable import LineInfo, build_network, build_trips, walk_seconds
-from transit.planner import Walk
+from transit.planner import Walk, walk
 from transit.settings import Settings
-from transit.trip_candidates import TZ, Point, StopPoint
+from transit.trip_candidates import TZ, Point, StopPoint, WalkRule
 
 MON = date(2026, 12, 7)
 SETTINGS = Settings(_env_file=None)
@@ -172,14 +172,17 @@ async def _journeys(engine, settings, depart="07:45"):
         runs=np.vstack([runs[d] for d, _ in days]),
     )
     walk_direct = Walk(14300, 172)
+    rule = WalkRule(settings.walk_detour_factor, settings.walk_speed_kmh)
+    access = {i: walk(d, rule) for i, d in network.near(32.0, 34.8, 500)}
+    egress = {i: walk(d, rule) for i, d in network.near(32.1, 34.8, 500)}
     return [
         to_journey(
             f,
             network,
             trips,
             request_date=MON,
-            origin=ORIGIN,
-            destination=DEST,
+            access=access,
+            egress=egress,
             settings=settings,
             walk_direct=walk_direct,
             runs=runs,
@@ -202,6 +205,19 @@ async def test_to_journey_on_fixture(journeys_engine, journeys_settings):
     assert x.walk_m == 260 + 390 + 130
     assert x.legs[0].trip_id == "T31a" and x.legs[0].trip_start == at("08:05")
     assert not x.slower_than_walking
+
+
+@pytest.mark.anyio
+async def test_to_journey_uses_the_real_change_walk(
+    journeys_engine, journeys_settings, journeys_db
+):
+    from conftest import write_footpaths
+
+    write_footpaths(journeys_db, {(40011, 40012): 450, (40012, 40011): 450})
+    journeys = await _journeys(journeys_engine, journeys_settings)
+    x = next(x for x in journeys if names([x]) == [("31", "32")])
+    assert x.connections[0].walk == Walk(450, 6)  # the footpath's distance, as searched
+    assert x.connections[0].slack_min == 24 - 15 - 6
 
 
 @pytest.mark.anyio

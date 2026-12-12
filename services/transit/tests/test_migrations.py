@@ -17,12 +17,13 @@ ALL_VERSIONS = [
     "005_reliability",
     "006_trip_shapes",
     "007_city_search",
+    "008_walking",
 ]
 
 
 def _reset(url: str) -> None:
     with psycopg.connect(plain_url(url), autocommit=True) as conn:
-        for schema in ("gtfs", "gtfs_new", "gtfs_old"):
+        for schema in ("gtfs", "gtfs_new", "gtfs_old", "walking"):
             conn.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
         conn.execute("DROP SCHEMA public CASCADE")
         conn.execute("CREATE SCHEMA public")
@@ -80,8 +81,8 @@ def test_upgrade_twice_is_noop(test_db_url):
 
 def test_applies_only_pending_files(test_db_url, mig_dir):
     upgrade(test_db_url, mig_dir)
-    (mig_dir / "008_extra.sql").write_text("CREATE TABLE extra (id int);\n")
-    assert upgrade(test_db_url, mig_dir) == ["008_extra"]
+    (mig_dir / "009_extra.sql").write_text("CREATE TABLE extra (id int);\n")
+    assert upgrade(test_db_url, mig_dir) == ["009_extra"]
     assert "extra" in _tables(test_db_url)
 
 
@@ -95,21 +96,21 @@ def test_edited_applied_migration_is_refused(test_db_url, mig_dir):
 
 def test_failed_migration_rolls_back(test_db_url, mig_dir):
     upgrade(test_db_url, mig_dir)
-    (mig_dir / "008_bad_one.sql").write_text("CREATE TABLE half_done (id int);\nSELECT 1/0;\n")
-    with pytest.raises(MigrationError, match="008_bad_one"):
+    (mig_dir / "009_bad_one.sql").write_text("CREATE TABLE half_done (id int);\nSELECT 1/0;\n")
+    with pytest.raises(MigrationError, match="009_bad_one"):
         upgrade(test_db_url, mig_dir)
     assert "half_done" not in _tables(test_db_url)
-    assert upgrade(test_db_url, MIGRATIONS_DIR) == []  # 008_bad_one was not recorded
+    assert upgrade(test_db_url, MIGRATIONS_DIR) == []  # 009_bad_one was not recorded
 
 
 def test_earlier_files_in_the_same_run_survive_a_later_failure(test_db_url, mig_dir):
-    (mig_dir / "008_good.sql").write_text("CREATE TABLE good (id int);\n")
-    (mig_dir / "009_bad.sql").write_text("SELECT 1/0;\n")
-    with pytest.raises(MigrationError, match="009_bad"):
+    (mig_dir / "009_good.sql").write_text("CREATE TABLE good (id int);\n")
+    (mig_dir / "010_bad.sql").write_text("SELECT 1/0;\n")
+    with pytest.raises(MigrationError, match="010_bad"):
         upgrade(test_db_url, mig_dir)
     assert "good" in _tables(test_db_url)
-    (mig_dir / "009_bad.sql").unlink()
-    assert upgrade(test_db_url, mig_dir) == []  # 001-008 were recorded
+    (mig_dir / "010_bad.sql").unlink()
+    assert upgrade(test_db_url, mig_dir) == []  # 001-009 were recorded
 
 
 def test_models_match_schema(test_db_url):
@@ -157,3 +158,10 @@ def test_main_reports_what_it_did(test_db_url, monkeypatch, capsys):
         assert capsys.readouterr().out == "Database is up to date\n"
     finally:
         get_settings.cache_clear()
+
+
+def test_walking_schema(test_db_url):
+    upgrade(test_db_url)
+    assert _tables(test_db_url, "walking") == {"footpaths", "footpaths_run"}
+    pk = _inspect(test_db_url, lambda i: i.get_pk_constraint("footpaths", schema="walking"))
+    assert pk["constrained_columns"] == ["from_stop", "to_stop"]

@@ -11,6 +11,7 @@ set -Eeuo pipefail
 
 PUNTO_DIR=${PUNTO_DIR:-/opt/punto}
 MAP_DIR=/var/lib/punto/map
+WALKING_DIR=/var/lib/punto/walking
 PMTILES_VERSION=1.31.2 # the same pin as deploy/map-refresh.sh
 PMTILES_SHA256=3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
 LANGFUSE_DIR=${LANGFUSE_DIR:-/opt/langfuse}
@@ -121,7 +122,8 @@ stage 7 systemd units
 install -m 644 "$PUNTO_DIR"/deploy/systemd/punto-* /etc/systemd/system/
 if [ "$DRY" != 1 ]; then
   systemctl daemon-reload
-  systemctl enable punto-transit punto-assistant punto-web punto-timetable.timer punto-map.timer
+  systemctl enable punto-transit punto-assistant punto-web punto-timetable.timer punto-map.timer \
+    punto-walking.timer punto-osrm
 fi
 
 stage 8 sudo for deploys
@@ -201,13 +203,18 @@ if ! /usr/local/bin/pmtiles version 2> /dev/null | grep -q "$PMTILES_VERSION"; t
 fi
 install -d -o "$APP_USER" -g "$APP_USER" "$MAP_DIR"
 
-stage 12 start the services
+stage 12 walking engine
+# OSRM's builds (walking-refresh.sh, as root; Docker is already here for Langfuse). The app
+# user only reads `current` to know which build its footpaths came from.
+install -d -m 755 "$WALKING_DIR"
+
+stage 13 start the services
 if [ "$DRY" != 1 ]; then
   systemctl restart punto-transit punto-assistant punto-web
-  systemctl start punto-timetable.timer punto-map.timer
+  systemctl start punto-timetable.timer punto-map.timer punto-walking.timer
 fi
 
-stage 13 first timetable and map loads
+stage 14 first timetable, map and walking loads
 if [ "$DRY" != 1 ]; then
   # In the background, and never fatal: if the Ministry's feed is down, the site still comes
   # up and the 05:30 timer tries again. transit picks the feed up when it lands.
@@ -220,8 +227,13 @@ if [ "$DRY" != 1 ]; then
   if [ ! -f "$MAP_DIR/israel.pmtiles" ]; then
     systemctl start --no-block punto-map.service || echo "map refresh not started" >&2
   fi
+  # The walking engine too (a ~100 MB download and a few minutes of building), in the
+  # background and never fatal: until it lands, every walk is the straight-line estimate.
+  if [ ! -e "$WALKING_DIR/current" ]; then
+    systemctl start --no-block punto-walking.service || echo "walking build not started" >&2
+  fi
 fi
 
-stage 14 finished
+stage 15 finished
 signal 0 "setup complete"
 echo "Punto is set up."

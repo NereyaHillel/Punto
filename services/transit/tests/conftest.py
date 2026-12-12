@@ -5,6 +5,7 @@ import os
 os.environ.setdefault("NUMBA_DISABLE_JIT", "1")
 from collections.abc import Callable
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import make_url
@@ -50,6 +51,13 @@ def _no_background_timetable(monkeypatch):
 def _never_the_real_stride(monkeypatch):
     """An unmocked Stride call fails to resolve instead of reaching the internet."""
     monkeypatch.setenv("STRIDE_URL", "http://stride.invalid")
+
+
+@pytest.fixture(autouse=True)
+def _never_a_real_osrm(monkeypatch):
+    """An unmocked OSRM call fails (and walks fall back to the estimate) instead of reaching
+    whatever listens on the default 127.0.0.1:5000."""
+    monkeypatch.setenv("OSRM_URL", "http://osrm.invalid")
 
 
 class NoLive:
@@ -103,6 +111,7 @@ def timetable_db(test_db_url):
             " gtfs.stop_times, gtfs.shapes, gtfs.feed"
         )
         conn.execute("TRUNCATE stop_stats, stop_stats_runs")
+        conn.execute("TRUNCATE walking.footpaths, walking.footpaths_run")
     return test_db_url
 
 
@@ -258,6 +267,10 @@ def stride():
     with respx.mock(assert_all_called=False) as mock:
         route = mock.get(url)
         route.respond(200, json=[])
+        # No walking engine in tests (see _never_a_real_osrm): walks are estimated.
+        mock.get(url__startswith="http://osrm.invalid").mock(
+            side_effect=httpx.ConnectError("no OSRM in tests")
+        )
         yield route
 
 
@@ -352,3 +365,35 @@ def road_client(arrivals_client, timetable_db, tmp_path):
 
     load(timetable_db, road_feed(tmp_path), today=date(*PLANNER_TODAY))
     return arrivals_client
+
+
+def write_footpaths(db_url: str, pairs: dict[tuple[int, int], int], *, same_feed=True) -> None:
+    """walking.footpaths as load_footpaths would leave them: pairs of stop codes -> real
+    metres (each direction listed), stamped with the loaded feed (or another one)."""
+    import psycopg
+
+    from transit.migrate import plain_url
+
+    with psycopg.connect(plain_url(db_url), autocommit=True) as conn:
+        conn.execute("TRUNCATE walking.footpaths, walking.footpaths_run")
+        for (a, b), d in pairs.items():
+            conn.execute(
+                "INSERT INTO walking.footpaths SELECT x.id, y.id, %s, true"
+                " FROM gtfs.stops x, gtfs.stops y WHERE x.code = %s AND y.code = %s",
+                (d, a, b),
+            )
+        stamp = "loaded_at" if same_feed else "loaded_at - interval '1 day'"
+        conn.execute(
+            "INSERT INTO walking.footpaths_run (feed_loaded_at, computed_at, osrm_build)"
+            f" SELECT {stamp}, now(), 'b1' FROM gtfs.feed"
+        )
+
+
+def touch_footpaths(db_url: str) -> None:
+    """A new footpaths run: computed_at moves on."""
+    import psycopg
+
+    from transit.migrate import plain_url
+
+    with psycopg.connect(plain_url(db_url), autocommit=True) as conn:
+        conn.execute("UPDATE walking.footpaths_run SET computed_at = computed_at + interval '1 h'")
