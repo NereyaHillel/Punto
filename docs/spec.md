@@ -172,7 +172,7 @@ flowchart LR
 
 | AWS | Used for |
 |---|---|
-| EC2 (`t3.xlarge`, 100 GiB) + Elastic IP, created by the CloudFormation template `deploy/aws.yml` ([deploy/README.md](../deploy/README.md)) | `web` on port 80 (Node), `assistant` and `transit` (uv), one systemd unit each, plus a timer that loads the timetable at 05:30 Israel time; PostgreSQL installed on the instance (apt); self-hosted Langfuse with Docker Compose from its repository (a pinned release), on 127.0.0.1 ports 3001 and 5433 ([langfuse.md](langfuse.md)). `deploy/setup.sh` sets it all up on first boot and can be re-run. Open ports: 80 (web) and 22 (SSH, key-only); everything else listens on 127.0.0.1. Plain HTTP for now; HTTPS later through CloudFront |
+| EC2 (`t3.xlarge`, 50 GiB) + Elastic IP, created by the CloudFormation template `deploy/aws.yml` ([deploy/README.md](../deploy/README.md)) | `web` on port 80 (Node), `assistant` and `transit` (uv), one systemd unit each, plus a timer that loads the timetable at 05:30 Israel time; PostgreSQL installed on the instance (apt); self-hosted Langfuse with Docker Compose from its repository (a pinned release), its web on port 3001 open to everyone by the owner's choice (sign-up off after the first account), its other ports on 127.0.0.1 ([langfuse.md](langfuse.md)). `deploy/setup.sh` sets it all up on first boot and can be re-run. Open ports: 80 (web), 3001 (Langfuse) and 22 (SSH, key-only); everything else listens on 127.0.0.1. Plain HTTP for now; HTTPS later through CloudFront |
 
 **Secrets** (Langfuse keys, DB password, SSH key; the model needs no key: Bedrock uses AWS credentials, an instance role on the EC2) live in GitHub Secrets and in a `.env` file on the EC2, never in git.
 

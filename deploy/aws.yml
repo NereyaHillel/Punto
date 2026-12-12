@@ -28,6 +28,9 @@ Resources:
         - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIpv6: "::/0", Description: web}
         - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: 0.0.0.0/0, Description: "ssh, key-only"}
         - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIpv6: "::/0", Description: "ssh, key-only"}
+        # Langfuse, public by the owner's choice (plain HTTP; sign-up off after the first account).
+        - {IpProtocol: tcp, FromPort: 3001, ToPort: 3001, CidrIp: 0.0.0.0/0, Description: langfuse}
+        - {IpProtocol: tcp, FromPort: 3001, ToPort: 3001, CidrIpv6: "::/0", Description: langfuse}
       Tags:
         - {Key: Name, Value: punto-sg}
         - {Key: Project, Value: Punto}
@@ -100,7 +103,7 @@ Resources:
       BlockDeviceMappings:
         - DeviceName: /dev/sda1
           Ebs:
-            VolumeSize: 100
+            VolumeSize: 50 # the account allows at most 50 GiB (students/LimitEC2)
             VolumeType: gp3
             DeleteOnTermination: true
             Encrypted: true

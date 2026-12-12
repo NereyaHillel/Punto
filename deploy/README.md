@@ -4,7 +4,7 @@ One AWS machine in `eu-north-1` runs everything: web on port 80, the assistant, 
 
 | File | What it does |
 |---|---|
-| `aws.yml` | CloudFormation: the machine (`t3.xlarge`, 100 GiB), its fixed IP, the firewall (80 and 22 open), the Bedrock role and the SSH key. Every resource is tagged `Project=Punto` |
+| `aws.yml` | CloudFormation: the machine (`t3.xlarge`, 50 GiB), its fixed IP, the firewall (80 and 22 open), the Bedrock role and the SSH key. Every resource is tagged `Project=Punto` |
 | `setup.sh` | Runs on first boot and can be run again by hand. It installs everything, creates the database and `.env` files, installs the services and the 05:30 timetable timer, and starts Langfuse |
 | `systemd/` | `punto-transit`, `punto-assistant`, `punto-web`, and `punto-timetable` (+ `.timer`) |
 | `check.sh` | The checks CI runs: shellcheck, cfn-lint, systemd, the workflows |
@@ -54,7 +54,8 @@ SSH in (`ssh -i punto-key.pem ubuntu@<PublicIp>`), or use the AWS console's Sess
 
 1. **Nominatim contact:** in `/opt/punto/services/transit/.env`, set `NOMINATIM_USER_AGENT` to `Punto/0.1 (<your email>)` (Nominatim's usage policy). Then `sudo systemctl restart punto-transit`.
 2. **Langfuse:**
-   - From your own computer, open a tunnel: `ssh -i punto-key.pem -L 3001:127.0.0.1:3001 ubuntu@<PublicIp>`, then open http://localhost:3001.
+   - Set its address first, so logins work: `echo "NEXTAUTH_URL=http://<PublicIp>:3001" | sudo tee -a /opt/langfuse/.env`, then `cd /opt/langfuse && sudo docker compose up -d`.
+   - Open http://<PublicIp>:3001. It's **public, over plain HTTP** (the owner's choice): create your account right away, then turn sign-up off (below) before anyone else finds the page.
    - Create your account, an organisation and a project, then the project's API keys.
    - Put the keys in `/opt/punto/services/assistant/.env` (`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`), then `sudo systemctl restart punto-assistant`.
    - Turn off sign-up: add `AUTH_DISABLE_SIGNUP=true` to `/opt/langfuse/.env`, then `cd /opt/langfuse && sudo docker compose up -d`.

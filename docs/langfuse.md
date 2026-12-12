@@ -1,7 +1,7 @@
 # Langfuse (tracing the chat)
 
 Self-hosted, with Docker Compose, from a clone of Langfuse's repository: on your machine
-for development, and on the Punto EC2 (a `t3.xlarge`, 100 GiB disk) at deploy. Langfuse
+for development, and on the Punto EC2 (a `t3.xlarge`, 50 GiB disk) at deploy. Langfuse
 calls this setup fine for a single machine, without high availability or backups.
 
 ## 1. Clone it and create the secrets

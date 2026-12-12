@@ -32,12 +32,13 @@ Punto runs only on the developer's machine. This step puts it on one AWS machine
   - Every resource is named `punto-…` and tagged `Project=Punto`.
   - The template creates only new resources. It never touches, imports or reuses anything existing.
 - **Region `eu-north-1`** (Stockholm), the assistant's default `AWS_REGION`. The model is `eu.anthropic.claude-sonnet-5-5`, a cross-region inference profile.
-- **Size:** `t3.xlarge` with a 100 GiB gp3 disk (spec §7). Ubuntu 24.04 LTS, using the latest AMI from AWS's public SSM parameter.
+- **Size:** `t3.xlarge` with a 50 GiB gp3 disk. Spec §7 first said 100 GiB, but the account's `students/LimitEC2` policy denies disks over 50 GiB (found when the first stack failed); 50 GiB is enough for the OS, PostgreSQL, Langfuse and the builds. Ubuntu 24.04 LTS, using the latest AMI from AWS's public SSM parameter.
 - **Secrets never go in git.**
   - The DB password and Langfuse's secrets are generated on the machine.
   - The model uses the instance role (no key).
   - The SSH deploy key goes in GitHub Secrets.
-- **Only these ports are open:** web's (80) and SSH (22, key-only, password login off). transit (8001), assistant (8002), Postgres (5432) and Langfuse (3001, 5433, …) listen on 127.0.0.1 only.
+- **Only these ports are open:** web's (80), Langfuse's web (3001) and SSH (22, key-only, password login off). transit (8001), assistant (8002), Postgres (5432) and Langfuse's other ports (5433, …) listen on 127.0.0.1 only.
+- **Langfuse is public, by the user's later choice (2026-12-12),** after the risks were laid out: plain HTTP (its password and session cookie travel readable), it holds riders' messages and boarding stops, and the login page is reachable by bots. Sign-up is turned off right after the first account; HTTPS comes with the CloudFront step.
 - **The repo is public,** so the machine clones `https://github.com/NereyaHillel/Punto` without a key.
 
 ## Design
@@ -58,7 +59,7 @@ Punto runs only on the developer's machine. This step puts it on one AWS machine
 - **`punto-key`**, an `AWS::EC2::KeyPair` (ed25519). AWS keeps its private key in SSM Parameter Store at `/ec2/keypair/<id>`. The user copies it into the GitHub secret `EC2_SSH_KEY`, using a command in `deploy/README.md`.
 - **`punto`, the instance itself:**
   - the AMI from `{{resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id}}`;
-  - a 100 GiB gp3 root disk, deleted with the instance;
+  - a 50 GiB gp3 root disk, deleted with the instance;
   - IMDSv2 required;
   - UserData that clones the repo to `/opt/punto` (branch `Branch`) and runs `deploy/setup.sh` as root, logging to `/var/log/punto-setup.log`.
   - **A `CreationPolicy` (30-minute timeout):** `setup.sh` ends with `cfn-signal` (success, or failure with the failed stage), so a broken setup fails the stack instead of leaving a `CREATE_COMPLETE` machine that doesn't work. The runbook deploys with `--disable-rollback`, so a failed machine stays up to read its log.
