@@ -159,14 +159,16 @@ LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY=$minio
 LANGFUSE_S3_BATCH_EXPORT_SECRET_ACCESS_KEY=$minio
 EOF
 fi
-# Every port on 127.0.0.1, and off Punto's 3000 (web) and 5432 (Postgres): docs/langfuse.md.
+# Langfuse's web on 3001 for everyone (the owner's choice: deploy/README.md); every other
+# port on 127.0.0.1, and off Punto's 3000 (web) and 5432 (Postgres). NEXTAUTH_URL (the
+# address people open it at) is set in /opt/langfuse/.env.
 cat > "$LANGFUSE_DIR/docker-compose.override.yml" <<'EOF'
 services:
   langfuse-web:
     ports: !override
-      - 127.0.0.1:3001:3000
+      - 3001:3000
     environment:
-      NEXTAUTH_URL: http://localhost:3001
+      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3001}
       AUTH_DISABLE_SIGNUP: ${AUTH_DISABLE_SIGNUP:-false}
   minio:
     ports: !override

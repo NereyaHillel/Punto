@@ -38,7 +38,7 @@ assert_contains /etc/systemd/system/punto-transit.service "WantedBy=multi-user.t
 assert_contains /etc/systemd/system/punto-timetable.timer "05:30:00 Asia/Jerusalem"
 assert_contains /etc/sudoers.d/punto "systemctl restart punto-"
 assert_contains /etc/ssh/sshd_config.d/punto.conf "PasswordAuthentication no"
-assert_contains /opt/langfuse/docker-compose.override.yml "127.0.0.1:3001:3000"
+assert_contains /opt/langfuse/docker-compose.override.yml "      - 3001:3000"
 assert_contains /opt/langfuse/docker-compose.override.yml "127.0.0.1:5433:5432"
 su postgres -c "psql -tAc \"select datcollate from pg_database where datname='"'"'punto'"'"'\"" | grep -q C.UTF-8 \
   || fail "the punto database is not C.UTF-8"
