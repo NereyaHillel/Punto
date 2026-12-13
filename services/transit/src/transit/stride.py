@@ -4,8 +4,12 @@ skill .claude/skills/stride-api).
 `stop_history` fetches past rides at one stop (for reliability) in the skill's three
 calls; it is slow (about a minute) and meant for background jobs.
 
-Live bus positions for one line. Stride takes 3-10 s per line and its data is ~12 min
-old, so results are cached stale-while-revalidate: fresh for `cache_seconds`; up to
+Live bus positions come from a background job (`start_polling`): once a minute it fetches
+every bus's newest position into memory, so nobody waits for Stride. Until its first poll
+lands, and when it has failed for `stale_max_seconds`, a line is asked for by itself.
+
+Asking for one line takes Stride 0.2-12 s (slow the first time, then fast), so those
+results are cached stale-while-revalidate: fresh for `cache_seconds`; up to
 `stale_max_seconds` the last good positions are returned at once while one background
 refresh runs; beyond that the caller waits. A failure is remembered for
 `cache_seconds`, so an outage is not hit again by every request. Positions carry
@@ -27,6 +31,12 @@ log = logging.getLogger(__name__)
 
 PAGE_LIMIT = 15000  # Stride's maximum; one line over the lookback is far below it
 _RETRY_STATUSES = {502, 503, 504}
+# Looking back (at start, or after an outage): buses report about once a minute, so one
+# minute in every four finds nearly every bus without fetching the whole half hour.
+_SAMPLE = timedelta(minutes=1)
+_SAMPLE_EVERY = timedelta(minutes=4)
+# Later polls start a little before the newest point we have: some arrive out of order.
+_OVERLAP = timedelta(seconds=90)
 
 
 @dataclass(frozen=True)
@@ -75,6 +85,7 @@ class StrideClient:
         history_timeout_s: float = 75,
         batch_size: int = 300,
         parallel: int = 4,
+        poll_max_pages: int = 4,
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -95,10 +106,16 @@ class StrideClient:
         self._history_timeout = history_timeout_s
         self._batch_size = batch_size
         self._parallel = parallel
+        self._poll_max_pages = poll_max_pages
+        self._poll_task: asyncio.Task | None = None
+        self._polled_at: float | None = None  # the last good poll
+        self._newest: datetime | None = None  # the newest point the job has seen
+        self._buses: dict[int, tuple[int, LivePosition]] = {}  # ride -> (line_ref, position)
+        self._by_line: dict[int, list[LivePosition]] = {}
         self._stop_ids: dict[int, int] = {}  # sign code -> SIRI stop id (stable)
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> StrideClient:
+    def from_settings(cls, settings: Settings, **clocks) -> StrideClient:
         return cls(
             base_url=settings.stride_url,
             user_agent=settings.stride_user_agent,
@@ -110,6 +127,8 @@ class StrideClient:
             history_timeout_s=settings.reliability_stride_timeout_s,
             batch_size=settings.reliability_batch_size,
             parallel=settings.reliability_parallel,
+            poll_max_pages=settings.live_poll_max_pages,
+            **clocks,
         )
 
     async def drain(self) -> None:
@@ -118,11 +137,17 @@ class StrideClient:
             await asyncio.gather(*self._refreshing.values(), *self._waiting, return_exceptions=True)
 
     async def aclose(self) -> None:
+        if self._poll_task:
+            self._poll_task.cancel()
+            await asyncio.gather(self._poll_task, return_exceptions=True)
+            self._poll_task = None
         await self.drain()
         await self._http.aclose()
 
     async def live_positions(self, line_ref: int) -> list[LivePosition]:
         """The newest position of each of the line's rides, or StrideUnavailable."""
+        if self._polled_recently():
+            return self._by_line.get(line_ref, [])
         entry = self._entries.setdefault(line_ref, _Entry())
         age = self._clock() - entry.fetched_at
         if entry.positions is not None:
@@ -198,12 +223,68 @@ class StrideClient:
         entry.positions, entry.fetched_at, entry.failed_at = positions, self._clock(), None
         return positions
 
-    async def _fetch(self, line_ref: int) -> list[LivePosition]:
+    # --- every bus, in the background -----------------------------------------------
+
+    def start_polling(self, every_s: float) -> None:
+        """Keep every bus's position in memory until `aclose`."""
+
+        async def keep() -> None:
+            while True:
+                try:
+                    await self.poll()
+                except StrideUnavailable as exc:
+                    log.warning("live poll failed: %s", exc)
+                except Exception:  # our bug: logged, and the next poll may still work
+                    log.exception("live poll failed")
+                await asyncio.sleep(every_s)
+
+        self._poll_task = asyncio.create_task(keep())
+
+    def _polled_recently(self) -> bool:
+        return self._polled_at is not None and self._clock() - self._polled_at < self._stale_max
+
+    async def poll(self) -> None:
+        """Fetch the positions reported since the last poll. All or nothing: a failed
+        request leaves what we had."""
         now = self._now()
-        params = {
-            "siri_routes__line_ref": line_ref,
-            "recorded_at_time_from": (now - self._lookback).isoformat(timespec="seconds"),
-            "recorded_at_time_to": now.isoformat(timespec="seconds"),
+        oldest = now - self._lookback
+        if self._polled_recently():
+            since = self._newest - _OVERLAP if self._newest else oldest
+            windows = [(max(since, oldest), now)]
+        else:  # the last minutes in full, samples of the rest
+            samples = int(self._lookback / _SAMPLE_EVERY)
+            ends = [now - k * _SAMPLE_EVERY for k in range(1, samples + 1)]
+            windows = [(now - _SAMPLE_EVERY, now), *((end - _SAMPLE, end) for end in ends)]
+        found: dict[int, tuple[int, LivePosition]] = {}
+        for since, until in windows:
+            _keep_newest(found, await self._window(since, until, now))
+        _keep_newest(self._buses, found)
+        self._buses = {r: bus for r, bus in self._buses.items() if bus[1].recorded_at >= oldest}
+        by_line: dict[int, list[LivePosition]] = {}
+        for line_ref, position in self._buses.values():
+            by_line.setdefault(line_ref, []).append(position)
+        self._by_line = by_line  # swapped whole: a reader never sees half of it
+        self._newest = max((p.recorded_at for _, p in self._buses.values()), default=None)
+        self._polled_at = self._clock()
+
+    async def _window(
+        self, since: datetime, until: datetime, now: datetime
+    ) -> dict[int, tuple[int, LivePosition]]:
+        found: dict[int, tuple[int, LivePosition]] = {}
+        for page in range(self._poll_max_pages):
+            params = {**self._positions_query(since, until, now), "offset": page * PAGE_LIMIT}
+            rows = await self._list("/siri_vehicle_locations/list", params)
+            # Up to 15,000 rows: read in a thread, so requests aren't held up.
+            _keep_newest(found, await asyncio.to_thread(_buses, rows, now))
+            if len(rows) < PAGE_LIMIT:
+                return found
+        log.warning("more live positions than %d pages hold", self._poll_max_pages)
+        return found  # newest first, so only older points are missing
+
+    def _positions_query(self, since: datetime, until: datetime, now: datetime) -> dict:
+        return {
+            "recorded_at_time_from": since.isoformat(timespec="seconds"),
+            "recorded_at_time_to": until.isoformat(timespec="seconds"),
             # Rides running now started at most ride_max ago (or are about to). Without
             # this bound a line with no data scanned for 26 s instead of 0.3 s.
             "siri_rides__scheduled_start_time_from": (now - self._ride_max).isoformat(
@@ -214,6 +295,13 @@ class StrideClient:
             ),
             "order_by": "recorded_at_time desc",
             "limit": PAGE_LIMIT,
+        }
+
+    async def _fetch(self, line_ref: int) -> list[LivePosition]:
+        now = self._now()
+        params = {
+            "siri_routes__line_ref": line_ref,
+            **self._positions_query(now - self._lookback, now, now),
         }
         try:
             async with asyncio.timeout(self._budget):
@@ -355,22 +443,46 @@ def _parse(response: httpx.Response, now: datetime) -> list[LivePosition]:
         raise StrideUnavailable("body is not a JSON list")
     newest: dict[int, LivePosition] = {}
     for row in rows:
-        try:
-            position = LivePosition(
-                ride_id=int(row["siri_ride__id"]),
-                scheduled_start=_aware(row["siri_ride__scheduled_start_time"]),
-                recorded_at=_aware(row["recorded_at_time"]),
-                lat=float(row["lat"]),
-                lon=float(row["lon"]),
-            )
-        except KeyError, TypeError, ValueError:
-            continue
-        if position.recorded_at > now:
+        position = _position(row, now)
+        if position is None:
             continue
         old = newest.get(position.ride_id)
         if old is None or position.recorded_at > old.recorded_at:
             newest[position.ride_id] = position
     return list(newest.values())
+
+
+def _position(row: dict, now: datetime) -> LivePosition | None:
+    try:
+        position = LivePosition(
+            ride_id=int(row["siri_ride__id"]),
+            scheduled_start=_aware(row["siri_ride__scheduled_start_time"]),
+            recorded_at=_aware(row["recorded_at_time"]),
+            lat=float(row["lat"]),
+            lon=float(row["lon"]),
+        )
+    except KeyError, TypeError, ValueError:
+        return None
+    return position if position.recorded_at <= now else None
+
+
+def _buses(rows: list, now: datetime) -> dict[int, tuple[int, LivePosition]]:
+    """ride -> (line_ref, its newest usable position)."""
+    found: dict[int, tuple[int, LivePosition]] = {}
+    for row in rows:
+        line_ref = _optional(int, row.get("siri_route__line_ref"))
+        position = _position(row, now)
+        if line_ref is not None and position is not None:
+            _keep_newest(found, {position.ride_id: (line_ref, position)})
+    return found
+
+
+def _keep_newest(
+    into: dict[int, tuple[int, LivePosition]], new: dict[int, tuple[int, LivePosition]]
+) -> None:
+    for ride, bus in new.items():
+        if ride not in into or bus[1].recorded_at > into[ride][1].recorded_at:
+            into[ride] = bus
 
 
 def _aware(value: str) -> datetime:

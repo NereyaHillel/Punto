@@ -35,6 +35,8 @@ Facts below were checked against the live API on 2026-12-06. The OpenAPI docs ar
 **Live buses (ETA, tracking): usually under 1 s with both bounds.**
 `siri_vehicle_locations/list` with `siri_routes__line_ref=<line_ref>`, `recorded_at_time_from=now-30min`, `recorded_at_time_to=now`, `order_by=recorded_at_time desc`, **and** `siri_rides__scheduled_start_time_from/to` (e.g. now-8h … now+30min). Without that scheduled-start bound a line with no data scanned for 26 s (measured 2026-12-07). Data is ~12 min behind real time. Keep the latest point per `siri_ride__id`. Points are seconds old. Each row carries `siri_ride__scheduled_start_time` and `siri_ride__journey_ref`.
 
+**Every bus at once (the background job, `StrideClient.poll`).** The same endpoint without `line_ref`: the newest few minutes, `limit=15000`, `order_by=recorded_at_time desc`. Measured 2026-12-13: about 2 s (the first request after a pause 13-23 s), ~3,700 buses at 21:45, and in rush hour ~7,500 positions a minute, so 2 minutes fill a page: go on with `offset`. Each row has `siri_route__line_ref`. After a start the job looks back over the half hour in one-minute samples: about 1 minute in total.
+
 **Live → schedule matching.** Today's `siri_rides.gtfs_ride_id` is **null**; Stride links rides to GTFS only the next day. Match live rides to our `trips` by `line_ref` + scheduled start time (both UTC instants). Don't wait for `gtfs_ride_id`.
 
 **Reliability (line at a stop, last 30 days): ~20–40 s, do it in three calls, never one.**

@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     stride_url: str = "https://open-bus-stride-api.hasadna.org.il"
     stride_user_agent: str = "Punto/0.1"
     stride_live_timeout_s: float = 12  # includes the one retry; a line takes 3-10 s
+    # Every bus's position, fetched in the background so no rider waits for Stride. Off, or
+    # when it has failed for live_stale_max_seconds: one line at a time, when asked for.
+    live_poll: bool = True
+    live_poll_seconds: float = 60
+    live_poll_max_pages: int = 4  # 15,000 positions each; rush hour is ~7,500 a minute
     live_cache_seconds: float = 60
     live_stale_max_seconds: float = 300  # older positions are served while refreshing
     live_lookback_minutes: float = 30
