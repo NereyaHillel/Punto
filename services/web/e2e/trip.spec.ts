@@ -1,21 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-// The fixtures' moment: 12:40 on 2026-12-09, as transit's answers say.
-const NOW = new Date("2026-12-09T12:40:00+02:00");
-
-async function setUp(page: Page) {
-  await page.clock.install({ time: NOW });
-  await page.request.post("http://127.0.0.1:4010/__fail", { data: { fail: false } });
-}
-
-async function toTheCards(page: Page) {
-  await page.goto("/");
-  const box = page.getByRole("textbox", { name: "הודעה" });
-  await box.fill("לשוהם עכשיו");
-  await box.press("Enter");
-  await page.getByRole("button", { name: "אישור" }).click();
-  await expect(page.getByRole("button", { name: "התחלה" })).toBeVisible(); // the top card open
-}
+import { riding, setUp, toTheCards } from "./helpers";
 
 test("chat to trip screen", async ({ page }) => {
   await setUp(page);
@@ -23,8 +8,8 @@ test("chat to trip screen", async ({ page }) => {
   await expect(page.getByText("כדאי לשים לב").first()).toBeVisible();
 
   await page.getByRole("button", { name: "התחלה" }).click();
-  await expect(page.getByText("אתם עליו")).toBeVisible();
-  await expect(page.getByText("צומת חבל מודיעין · יורדים כאן")).toBeVisible();
+  await expect(riding(page)).toBeVisible();
+  await expect(riding(page).getByRole("listitem").filter({ hasText: "צומת חבל מודיעין" })).toContainText("יורדים כאן");
   // The chat stays underneath (hidden) with the same words in its open card: only what's shown.
   await expect(page.getByText("הולכים 116 מ' (2 דק') לחבל מודיעין").filter({ visible: true })).toBeVisible();
   await expect(page.locator('[data-bus="here"]')).toBeVisible();
@@ -32,8 +17,8 @@ test("chat to trip screen", async ({ page }) => {
   await page.getByRole("button", { name: "מפה" }).click();
   // MapLibre draws the route into its canvas, from our own map files.
   await expect(page.locator("canvas.maplibregl-canvas").filter({ visible: true })).toBeVisible();
-  await expect(page.getByText("התחנה הבאה")).toBeVisible();
-  await expect(page.getByText("עוד 2 תחנות עד ההחלפה")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "עוד 2 תחנות" })).toBeVisible();
+  await expect(page.getByText("עד ההחלפה בצומת חבל מודיעין")).toBeVisible();
 
   await page.getByRole("button", { name: "לצ'אט" }).click();
   await expect(page.getByRole("button", { name: "התחלה" })).toBeVisible(); // the chat as it was
@@ -49,7 +34,7 @@ test("a failed refresh keeps the screen", async ({ page }) => {
   await page.request.post("http://127.0.0.1:4010/__fail", { data: { fail: true } });
   await page.clock.fastForward("02:30");
   await expect(page.getByText("אין עדכון מאז 12:40")).toBeVisible();
-  await expect(page.getByText("אתם עליו")).toBeVisible(); // the last answer stays
+  await expect(riding(page)).toBeVisible(); // the last answer stays
 });
 
 test("missed the bus: plan again from here", async ({ page }) => {
@@ -94,9 +79,39 @@ test("no map file: the trip screen still works", async ({ page }) => {
   await setUp(page);
   await toTheCards(page);
   await page.getByRole("button", { name: "התחלה" }).click();
-  await expect(page.getByText("אתם עליו")).toBeVisible();
+  await expect(riding(page)).toBeVisible();
   await page.getByRole("button", { name: "מפה" }).click();
   await expect(page.locator("canvas.maplibregl-canvas").filter({ visible: true })).toBeVisible();
-  await expect(page.getByText("התחנה הבאה")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "עוד 2 תחנות" })).toBeVisible();
   await expect(page.locator(".maplibregl-marker .punto-pin-origin").filter({ visible: true })).toHaveCount(1); // still drawn
+});
+
+test("three buses fit a narrow phone", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  // The same answer, with a third bus on its first option.
+  await page.route("**/api/v1/chat", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).split("\n").map((line) => {
+      if (!line.startsWith("data: ") || !line.includes('"options"')) return line;
+      const data = JSON.parse(line.slice(6));
+      const [first] = data.options ?? [];
+      if (!first?.legs) return line;
+      const last = first.legs.at(-1);
+      first.legs.push({ ...last, line: { ...last.line, short_name: "480א" }, trip: { ...last.trip, id: "T480" } });
+      first.connections.push({ ...first.connections[0] });
+      return `data: ${JSON.stringify(data)}`;
+    });
+    await route.fulfill({ response, body: body.join("\n") });
+  });
+  await setUp(page);
+  await toTheCards(page);
+  const plates = page.locator("article").first().locator("[data-plate]");
+  await expect(plates).toHaveText(["173", "444", "480א"]);
+  const card = (await page.locator("article").first().boundingBox())!;
+  for (const plate of await plates.all()) {
+    const box = (await plate.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(card.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

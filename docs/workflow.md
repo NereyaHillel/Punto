@@ -207,6 +207,15 @@ Two PRs: **PR 1, the deploy** (`feat/deploy`: [design](superpowers/specs/2026-12
 
 **Done when:** a merge deploys and every `/health` passes; a broken service fails the job; the maps load no tiles from `tile.openstreetmap.org`.
 
+## Step 14b: Redesign
+
+**Goal:** a new look on the phone, and a real PC layout: a sidebar with the chat beside a map. Design: [2026-12-13-redesign-design.md](superpowers/specs/2026-12-13-redesign-design.md). `web` only.
+
+- PR 1 (`feat/redesign`): the look, and the sidebar with a plain map beside the chat.
+- PR 2 (`feat/stage-map`): that map follows the chat: the places to confirm, then the open route, then the trip.
+
+**Done when:** the design's tests pass, on a phone-sized and a PC-sized Playwright run.
+
 ## Step 15: Non-functional (spec §10)
 
 - Chat reply starts < 3 s; reliability < 1 s stored, < 10 s first time.

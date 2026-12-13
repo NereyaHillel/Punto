@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Chat } from "@/components/chat";
@@ -105,7 +105,8 @@ describe("ConfirmCard", () => {
     render(<ConfirmCard item={item(status)} onConfirm={vi.fn()} onChange={vi.fn()} />);
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByTestId("map")).toBeNull();
-    expect(screen.getByText("המיקום שלי")).toBeTruthy();
+    // Once confirmed the places are in the strip above the conversation.
+    expect(screen.getByText(status === "old" ? "המיקום שלי" : "אושר")).toBeTruthy();
   });
 });
 
@@ -162,6 +163,20 @@ describe("confirming in the chat", () => {
     say("בעצם לדיזנגוף");
     await waitFor(() => expect(screen.getAllByTestId("map")).toHaveLength(1));
     expect(screen.getAllByRole("button", { name: "אישור" })).toHaveLength(1);
+  });
+
+  it("a confirmed map is one line, and its places stay in view above", async () => {
+    chat(sse(map("m1")));
+    render(<Chat />);
+    say("לעזריאלי");
+    fireEvent.click(await screen.findByRole("button", { name: "אישור" }));
+    await screen.findByText("אושר");
+    const strip = within(screen.getByRole("group", { name: "מוצא, יעד" }));
+    expect(strip.getByText("המיקום שלי")).toBeTruthy();
+    expect(strip.getByText("קניון עזריאלי, תל אביב")).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole("textbox", { name: "הודעה" }) as HTMLInputElement).disabled).toBe(false));
+    fireEvent.click(strip.getByRole("button", { name: "שינוי" }));
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "הודעה" }));
   });
 
   it("change puts the cursor in the message box", async () => {

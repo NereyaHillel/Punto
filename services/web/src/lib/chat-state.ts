@@ -24,6 +24,7 @@ export type State = {
   items: Item[];
   busy: boolean; // a request is out
   nextId: number;
+  replannedAt: number; // nextId when the rider last planned again from where they are; 0: never
 };
 
 export type Update =
@@ -33,6 +34,7 @@ export type Update =
   | { type: "confirmed"; id: number; chosen: Chosen }
   | { type: "opened"; id: number; journey: string }
   | { type: "walked"; id: number }
+  | { type: "replanned" } // "plan again from here" was answered
   | { type: "reset" }; // a fresh start: back to the opening screen
 
 /** Where the rider is going, as last confirmed on a map card; null if never confirmed. */
@@ -44,7 +46,18 @@ export function lastDestination(state: State): [number, number] | null {
   return null;
 }
 
-export const initial: State = { conversationId: null, items: [], busy: false, nextId: 1 };
+/** The places the trip is planned between, to keep in view: the last ones confirmed, and
+ * none while a newer map waits for an answer. After planning again the start may be the
+ * rider's own position, which the assistant doesn't tell: only the destination is known. */
+export function shownPlaces(state: State): { origin: Place | null; destination: Place } | null {
+  const maps = state.items.filter((item) => item.kind === "confirm");
+  if (maps.at(-1)?.status === "open") return null;
+  const last = maps.findLast((item) => item.status === "confirmed" && item.chosen);
+  if (!last?.chosen) return null;
+  return { origin: last.id < state.replannedAt ? null : last.chosen.origin, destination: last.chosen.destination };
+}
+
+export const initial: State = { conversationId: null, items: [], busy: false, nextId: 1, replannedAt: 0 };
 
 function add(state: State, item: (id: number) => Item): State {
   return { ...state, items: [...state.items, item(state.nextId)], nextId: state.nextId + 1 };
@@ -81,6 +94,8 @@ export function reduce(state: State, update: Update): State {
             : item,
         ),
       };
+    case "replanned":
+      return { ...state, replannedAt: state.nextId };
     case "reset":
       return initial;
     case "walked":

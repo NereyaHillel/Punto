@@ -16,3 +16,11 @@ it("opens on the chat: where to and a place to write, with no suggested trips", 
   screen.getByText("אם תאשרו מיקום, נצא ממנו. אחרת נשאל מאיפה.");
   screen.getByText("Punto");
 });
+
+it("the drawn line is decoration, with no line number on it", () => {
+  const { container } = render(<Home />);
+  const drawings = [...container.querySelectorAll("[data-opening-line]")];
+  expect(drawings).toHaveLength(2); // phone and sidebar; CSS shows one
+  for (const drawing of drawings) expect(drawing.getAttribute("aria-hidden")).toBe("true");
+  expect(container.querySelector("[data-plate]")).toBeNull();
+});

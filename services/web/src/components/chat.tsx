@@ -2,22 +2,27 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { Bubble } from "@/components/bubbles";
+import { AppFrame } from "@/components/app-frame";
+import { Bubble, Waiting } from "@/components/bubbles";
 import { ChatShell } from "@/components/chat-shell";
 import { ConfirmCard } from "@/components/confirm-card";
 import { Composer } from "@/components/composer";
 import { OptionsView } from "@/components/options-view";
 import { Opening } from "@/components/opening";
+import { PlacesStrip } from "@/components/places-strip";
+import { PlainMap } from "@/components/plain-map-loader";
+import { TripMap } from "@/components/trip-map-loader";
 import { TripScreen } from "@/components/trip-screen";
-import { lastDestination } from "@/lib/chat-state";
+import { lastDestination, shownPlaces } from "@/lib/chat-state";
 import { strings } from "@/lib/strings";
 import type { Journey } from "@/lib/types";
 import { useChat } from "@/lib/use-chat";
+import { type Trip, useTripData } from "@/lib/use-trip-data";
 
 /** The whole conversation: the opening screen, then what was said. */
 export function Chat() {
   // The trip screen, over the chat (which stays as it was, only hidden).
-  const [trip, setTrip] = useState<{ journey: Journey; startedAt: string } | null>(null);
+  const [trip, setTrip] = useState<Trip | null>(null);
   // Set after each render: opens the trip screen once the assistant approves a start.
   const openTrip = useRef<(optionId: string) => void>(() => {});
   const { state, send, dispatch, end: endConversation } = useChat((optionId) => openTrip.current(optionId));
@@ -53,7 +58,11 @@ export function Chat() {
   const [replanFailed, setReplanFailed] = useState(false);
   const replan = () => {
     setReplanFailed(false);
-    send({ action: { type: "replan" } }, undefined, (ok) => (ok ? back() : setReplanFailed(true)));
+    send({ action: { type: "replan" } }, undefined, (ok) => {
+      if (!ok) return setReplanFailed(true);
+      dispatch({ type: "replanned" });
+      back();
+    });
   };
 
   // The card the rider has open in the newest options: their next question is about it.
@@ -64,7 +73,7 @@ export function Chat() {
   // The newest message is always in view.
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: "end" });
-  }, [state.items.length]);
+  }, [state.items.length, state.busy]);
 
   // After an answer the rider can type at once.
   useEffect(() => {
@@ -72,19 +81,14 @@ export function Chat() {
     wasBusy.current = state.busy;
   }, [state.busy]);
 
-  return (
-    <>
-      {trip && <TripScreen
-          journey={trip.journey}
-          startedAt={trip.startedAt}
-          onBack={back}
-          onReplan={replan}
-          notice={replanFailed ? strings.trip.replanFailed : undefined}
-          destination={lastDestination(state) ?? undefined}
-          onArrived={() => endConversation("arrived")}
-        />}
-      <div hidden={trip !== null}>
+  const data = useTripData(trip, lastDestination(state) ?? undefined);
+  const places = shownPlaces(state);
+  const write = () => field.current?.focus();
+
+  const chat = (
     <ChatShell
+      opening={state.items.length === 0}
+      places={places && <PlacesStrip places={places} onChange={write} />}
       onFreshStart={state.items.length > 0 ? () => endConversation("fresh_start") : undefined}
       composer={
         <Composer
@@ -108,7 +112,7 @@ export function Chat() {
                 key={item.id}
                 item={item}
                 busy={state.busy}
-                onChange={() => field.current?.focus()}
+                onChange={write}
                 onConfirm={(chosen) => {
                   const started = send({
                     action: { type: "confirm_places", confirmation: item.data.confirmation, ...chosen },
@@ -126,7 +130,7 @@ export function Chat() {
                   onClick={() => {
                     if (send({ action: { type: "by_bus" } })) dispatch({ type: "walked", id: item.id });
                   }}
-                  className="min-h-11 rounded-full border border-road bg-white px-4 text-sm font-semibold text-road disabled:opacity-50"
+                  className="on-light min-h-11 rounded-full border border-road bg-white px-5 text-[15px] font-semibold text-road disabled:opacity-50"
                 >
                   {strings.options.byBus}
                 </button>
@@ -145,9 +149,31 @@ export function Chat() {
           );
         })
       )}
+      {state.busy && <Waiting />}
       <div ref={end} />
     </ChatShell>
-      </div>
-    </>
+  );
+
+  return (
+    <AppFrame
+      map={data?.map ? <TripMap {...data.map} /> : <PlainMap />}
+      sidebar={
+        <>
+          {trip && data && (
+            <TripScreen
+              key={trip.startedAt}
+              data={data}
+              onBack={back}
+              onReplan={replan}
+              notice={replanFailed ? strings.trip.replanFailed : undefined}
+              onArrived={() => endConversation("arrived")}
+            />
+          )}
+          <div hidden={trip !== null} className="flex min-h-0 flex-1 flex-col">
+            {chat}
+          </div>
+        </>
+      }
+    />
   );
 }

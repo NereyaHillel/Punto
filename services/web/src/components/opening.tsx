@@ -1,15 +1,19 @@
+import { OpeningLine } from "@/components/opening-line";
 import { strings } from "@/lib/strings";
 
 /** The first screen: where to, and how the location is used. No suggested trips. */
 export function Opening() {
   return (
-    // mt-auto keeps the opening near the input, and still lets a short screen scroll.
-    <div className="mt-auto flex flex-col gap-5">
-      <div className="flex flex-col gap-3">
-        <h1 className="font-heading text-[2.5rem] leading-[1.1]">{strings.opening.heading}</h1>
-        <p className="max-w-[19rem] text-[1.0625rem] text-ink-soft">{strings.opening.intro}</p>
+    <div className="flex flex-1 flex-col lg:justify-center [@media(max-height:559px)]:pt-20">
+      {/* What room the words leave; the box runs to the screen's edges, under the header. */}
+      <div className="relative -mx-4 min-h-0 flex-1 overflow-hidden lg:-mx-6 lg:h-[230px] lg:flex-none [@media(max-height:559px)]:hidden">
+        <OpeningLine />
       </div>
-      <p className="text-sm text-ink-soft">{strings.opening.location}</p>
+      <div className="flex shrink-0 flex-col gap-2.5 px-2 pt-3 lg:px-1 lg:pt-5">
+        <h1 className="m-0 font-heading text-[54px] leading-[1.1] lg:text-[62px]">{strings.opening.heading}</h1>
+        <p className="m-0 text-[17px] leading-normal">{strings.opening.intro}</p>
+        <p className="m-0 text-sm leading-normal text-ink-soft lg:text-line">{strings.opening.location}</p>
+      </div>
     </div>
   );
 }

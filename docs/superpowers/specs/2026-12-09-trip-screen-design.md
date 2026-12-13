@@ -1,5 +1,7 @@
 # The trip screen and Playwright (design)
 
+> The look described here is replaced by the [redesign](2026-12-13-redesign-design.md) (2026-12-13). The behaviour still holds where that design does not change it.
+
 Workflow step 13 (`feat/web-tracking`). Spec: §2 *Follow*, FR6, §9. Builds on the web design ([2026-12-08-web-design.md](2026-12-08-web-design.md), screens 4 and 5), the transfers designs ([transit](2026-12-09-transfers-design.md), [chat and cards](2026-12-09-transfers-chat-design.md)) and step 7's tracking. Mockup approved by the user (2026-12-09): [Punto: trip screen](https://claude.ai/artifact/B5kMiC2AowSHEB9iuQcvgn); its source is in [mockups/trip-screen/](mockups/trip-screen/) (`stops.dc.html`, `map.dc.html`).
 
 ## Intent

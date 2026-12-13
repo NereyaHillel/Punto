@@ -129,7 +129,7 @@ export default function PlaceMap({ origin, destination, onMove, onStop }: PlaceM
 
   if (failed)
     return (
-      <div className="h-56 w-full overflow-hidden rounded-xl flex items-center justify-center bg-ground text-sm text-ink-soft">{strings.mapUnavailable}</div>
+      <div className="h-64 w-full overflow-hidden rounded-xl flex items-center justify-center bg-ground text-sm text-ink-soft">{strings.mapUnavailable}</div>
     );
-  return <div ref={box} className="h-56 w-full overflow-hidden rounded-xl" />;
+  return <div ref={box} className="h-64 w-full overflow-hidden rounded-xl" />;
 }

@@ -22,12 +22,12 @@ const PASSED = "#9aa5b5";
 const LATER = "#6f8fdc";
 /** Buses are solid lines (ridden grey, current blue, later light blue); only walks are dotted. */
 export const lineStyle = {
-  done: { color: PASSED, width: 6 },
-  riding: { color: ROAD, width: 6 },
-  waiting: { color: LATER, width: 5 },
+  done: { color: PASSED, width: 8 },
+  riding: { color: ROAD, width: 8 },
+  waiting: { color: LATER, width: 8 },
 } as const;
 /** A walk: round grey dots (a zero-length dash with a round cap is a dot). */
-export const WALK = { color: PASSED, width: 5, dash: [0, 2], cap: "round" } as const;
+export const WALK = { color: PASSED, width: 7, dash: [0, 2], cap: "round" } as const;
 
 const lonLat = ([lat, lon]: Point): [number, number] => [lon, lat];
 const collection = (features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features });
@@ -37,7 +37,7 @@ function linesOf(legs: TrackedLeg[], shapes: TripMapProps["shapes"]) {
     legs.map((leg, i) => ({
       type: "Feature",
       properties: { state: leg.state },
-      geometry: { type: "LineString", coordinates: (shapes[i] ?? leg.stops.map((s) => [s.lat, s.lon] as Point)).map(lonLat) },
+      geometry: { type: "LineString", coordinates: lineOf(leg, shapes[i]).map(lonLat) },
     })),
   );
 }
@@ -74,8 +74,50 @@ const markerElement = (html: string) => {
   return element;
 };
 
+/** The names of the stops where the rider boards or gets off. */
+function namesOf(legs: TrackedLeg[]) {
+  return collection(
+    legs.flatMap((leg) =>
+      leg.stops
+        .filter((s) => s.role !== "between")
+        .map((s) => ({
+          type: "Feature" as const,
+          properties: { name: s.name_he },
+          geometry: { type: "Point" as const, coordinates: [s.lon, s.lat] },
+        })),
+    ),
+  );
+}
+
+/** Halfway along a line, where its plate goes. */
+function middle(line: Point[]): Point {
+  const lengths = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1]));
+  let left = lengths.reduce((sum, n) => sum + n, 0) / 2;
+  for (const [i, length] of lengths.entries()) {
+    if (length > 0 && left <= length) {
+      const [a, b] = [line[i], line[i + 1]];
+      const part = left / length;
+      return [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part];
+    }
+    left -= length;
+  }
+  return line[0];
+}
+
+const lineOf = (leg: TrackedLeg, shape: Point[] | null | undefined): Point[] =>
+  shape?.length ? shape : leg.stops.map((s) => [s.lat, s.lon]);
+
+function plateElement(line: string) {
+  const element = document.createElement("div");
+  element.className = "punto-plate";
+  element.dataset.plate = "";
+  element.textContent = line; // from the data: text, never HTML
+  return element;
+}
+
 /** The trip on a map: each bus's line (ridden grey, current blue, later light blue), the walks
- * between them as grey dots, the rider's stops, the bus and the destination. */
+ * between them as grey dots, the rider's stops, each bus's plate, the bus and the
+ * destination. */
 export default function TripMap({ legs, shapes, walks, destination, bus }: TripMapProps) {
   const box = useRef<HTMLDivElement>(null);
   const { map, failed } = useMapLibre(box, { center: lonLat(destination), zoom: 12 });
@@ -88,6 +130,8 @@ export default function TripMap({ legs, shapes, walks, destination, bus }: TripM
     map.addSource("trip-lines", { type: "geojson", data: collection([]) });
     map.addSource("trip-walks", { type: "geojson", data: collection([]) });
     map.addSource("trip-stops", { type: "geojson", data: collection([]) });
+    // Its own source: without the font files only the names are missing, not the stops.
+    map.addSource("trip-names", { type: "geojson", data: collection([]) });
     map.addLayer({
       id: "trip-lines",
       type: "line",
@@ -116,6 +160,20 @@ export default function TripMap({ legs, shapes, walks, destination, bus }: TripM
         "circle-stroke-width": ["get", "ringWidth"],
       },
     });
+    map.addLayer({
+      id: "trip-names",
+      type: "symbol",
+      source: "trip-names",
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Medium"],
+        "text-size": 14,
+        // Beside the stop, wherever there is room; two names that collide: one shows.
+        "text-variable-anchor": ["left", "right", "top", "bottom"],
+        "text-radial-offset": 1,
+      },
+      paint: { "text-color": "#142038", "text-halo-color": "#ffffff", "text-halo-width": 2 },
+    });
   }, [map]);
 
   // The data, on every refresh: the same map, new data.
@@ -125,6 +183,7 @@ export default function TripMap({ legs, shapes, walks, destination, bus }: TripM
     set("trip-lines", linesOf(legs, shapes));
     set("trip-walks", walksOf(walks));
     set("trip-stops", stopsOf(legs));
+    set("trip-names", namesOf(legs));
     updateMarkers(map, markers.current, bus, destination);
     const points = [...legs.flatMap((l) => l.stops.map((s) => [s.lon, s.lat])), lonLat(destination)];
     if (!framed.current && points.length > 1) {
@@ -136,16 +195,27 @@ export default function TripMap({ legs, shapes, walks, destination, bus }: TripM
           [Math.min(...lons), Math.min(...lats)],
           [Math.max(...lons), Math.max(...lats)],
         ],
-        { padding: 28, maxZoom: 15, animate: false },
+        { padding: 48, maxZoom: 15, animate: false },
       );
     }
   }, [map, legs, shapes, walks, destination, bus]);
 
+  // The plates: placed again only when a line changes, not on every refresh.
+  const plates = JSON.stringify(legs.map((leg, i) => [leg.line.short_name, middle(lineOf(leg, shapes[i]))]));
+  useEffect(() => {
+    if (!map) return;
+    const placed = (JSON.parse(plates) as [string, Point][]).map(([line, at]) =>
+      new Marker({ element: plateElement(line), offset: [-38, 0] }) // beside the line: the bus is on it
+        .setLngLat(lonLat(at)).addTo(map),
+    );
+    return () => placed.forEach((marker) => marker.remove());
+  }, [map, plates]);
+
   if (failed)
     return (
-      <div className="size-full min-h-80 flex items-center justify-center bg-ground text-sm text-ink-soft">{strings.mapUnavailable}</div>
+      <div className="size-full flex items-center justify-center bg-ground text-sm text-ink-soft">{strings.mapUnavailable}</div>
     );
-  return <div ref={box} className="size-full min-h-80" />;
+  return <div ref={box} className="size-full" />;
 }
 
 function updateMarkers(

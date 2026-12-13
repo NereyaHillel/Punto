@@ -13,14 +13,16 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${WEB_PORT}`,
     ...devices["Desktop Chrome"],
-    viewport: { width: 390, height: 844 },
     locale: "he-IL",
     timezoneId: "Asia/Jerusalem",
     geolocation: { latitude: 32.0168, longitude: 34.9457 },
     permissions: ["geolocation"],
     trace: "retain-on-failure",
   },
-  projects: [{ name: "chromium" }],
+  projects: [
+    { name: "phone", testMatch: "trip.spec.ts", use: { viewport: { width: 390, height: 844 } } },
+    { name: "pc", testMatch: "wide.spec.ts", use: { viewport: { width: 1440, height: 900 } } },
+  ],
   webServer: [
     {
       command: "node e2e/mock-services.mjs",
