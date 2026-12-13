@@ -34,12 +34,14 @@ export function ChatShell({
         )}
       </header>
       {places}
+      {/* `relative` keeps the cards' screen-reader text inside the scroll: without it, that
+          text makes the whole page taller, and the message box scrolls away. */}
       <main
         ref={logRef}
         role="log"
         aria-live="polite"
         aria-label="השיחה"
-        className={cn("flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3 lg:px-6", opening && "-mt-[68px] pt-0 lg:-mt-20")}
+        className={cn("relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3 lg:px-6", opening && "-mt-[68px] pt-0 lg:-mt-20")}
       >
         {children}
       </main>
