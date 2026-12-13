@@ -47,6 +47,22 @@ describe("reduce", () => {
     expect(state.conversationId).toBe("abc");
   });
 
+  it("keeps the next destination until it is cleared, and a fresh start forgets it", () => {
+    const next = (name: string | null): Update => ({ type: "event", event: { event: "next_destination", data: { name } } });
+    expect(run(next("עזריאלי")).nextDestination).toBe("עזריאלי");
+    expect(run(next("עזריאלי"), next(null)).nextDestination).toBeNull();
+    expect(run(next("עזריאלי"), { type: "reset" }).nextDestination).toBeNull();
+  });
+
+  it("opens the named route in the newest list only", () => {
+    const state = run(
+      { type: "event", event: { event: "options", data: options("a", "b") } },
+      { type: "event", event: { event: "options", data: options("a", "b") } },
+      { type: "event", event: { event: "open_route", data: { option_id: "b" } } },
+    );
+    expect(state.items).toMatchObject([{ open: "a" }, { open: "b" }]);
+  });
+
   it("adds the assistant's sentences and errors", () => {
     const state = run(
       { type: "event", event: { event: "text", data: { text: "שלום" } } },

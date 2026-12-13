@@ -56,9 +56,9 @@ export function Chat() {
   // "Plan again from here": the trip screen closes only once the new plan has arrived;
   // if it fails (the conversation expired, say), the trip screen stays and says so.
   const [replanFailed, setReplanFailed] = useState(false);
-  const replan = () => {
+  const planFrom = (type: "replan" | "continue_trip") => {
     setReplanFailed(false);
-    send({ action: { type: "replan" } }, undefined, (ok) => {
+    send({ action: { type } }, undefined, (ok) => {
       if (!ok) return setReplanFailed(true);
       dispatch({ type: "replanned" });
       back();
@@ -164,9 +164,12 @@ export function Chat() {
               key={trip.startedAt}
               data={data}
               onBack={back}
-              onReplan={replan}
+              onReplan={() => planFrom("replan")}
+              onContinue={() => planFrom("continue_trip")}
+              next={state.nextDestination}
               notice={replanFailed ? strings.trip.replanFailed : undefined}
-              onArrived={() => endConversation("arrived")}
+              // With a next destination the conversation goes on: arriving here is a stop on the way.
+              onArrived={() => state.nextDestination === null && endConversation("arrived")}
             />
           )}
           <div hidden={trip !== null} className="flex min-h-0 flex-1 flex-col">

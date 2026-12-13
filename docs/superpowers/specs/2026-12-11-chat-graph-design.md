@@ -1,5 +1,7 @@
 # The whole chat as one LangGraph flow: design
 
+> **Replaced on 2026-12-13** by an agent loop with two gates: [chat graph](../../chat-graph.md). The user chose a more natural chat over fixed steps; the two gates stay.
+
 Branch `fix/polish` (with the place-choice work). Changes spec §3 (user flow), §4 (assistant, chat API, agent), §6 (conversation state) and §9 (agent tests).
 
 ## Why

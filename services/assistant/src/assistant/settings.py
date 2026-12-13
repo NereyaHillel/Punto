@@ -23,13 +23,16 @@ class Settings(BaseSettings):
     model_id: str = "eu.anthropic.claude-sonnet-5-5"
     model_fallback_id: str = "eu.anthropic.claude-sonnet-5"  # tried once after a refusal
     model_effort: str = "low"
-    model_max_tokens: int = 1000
+    model_max_tokens: int = 2000  # includes the model's thinking
     model_timeout_s: float = 20
-    explain_max_tokens: int = 600  # includes the model's thinking
-    explain_max_chars: int = 500  # a longer reply is not shown
+    agent_max_steps: int = 5  # tool calls per rider message; then it must reply
+    reply_max_chars: int = 700  # a longer reply is not shown
+    history_max_messages: int = 40  # older turns are dropped
 
     # Conversations live in memory only.
-    conversation_ttl_minutes: float = 60  # idle time
+    # Idle time. Riding and a stop on the way send nothing here, and the next destination
+    # must outlive both.
+    conversation_ttl_minutes: float = 240
     conversation_max: int = 1000
     message_max_chars: int = 500
 
@@ -38,7 +41,6 @@ class Settings(BaseSettings):
     langfuse_secret_key: SecretStr | None = None
     langfuse_base_url: str = "http://localhost:3001"  # 3000 is Punto's web app
 
-    place_question_max_chars: int = 120  # longer questions about a place are not sent
     more_walking_radius_m: int = 1000  # transit allows 100-1500
     walk_line_max_minutes: int = 60  # "or walk: N min" above the cards up to this
 

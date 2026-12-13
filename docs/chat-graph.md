@@ -1,50 +1,80 @@
 # The chat graph
 
-One LangGraph run per conversation, from the rider's first message until they arrive, or ask for a fresh start ([design](superpowers/specs/2026-12-11-chat-graph-design.md)).
+One conversation is one LangGraph thread: an agent that loops with its tools, and two gates where only the rider can say yes. The model decides what to do; code decides what is allowed.
 
 ```mermaid
 flowchart TD
-    msg([Rider message]) --> understand{"understand<br/>the model reads it,<br/>code picks the path"}
+    msg([Rider types a message]) --> agent
 
-    understand -- "something missing:<br/>asks for it" --> reply([Reply to the rider])
+    subgraph loop ["AGENTIC LOOP: repeats until the model has what it needs"]
+        agent{{"🤖 AGENT<br/>the model thinks and decides"}}
+        tools[["🔧 TOOLS<br/>find_places · plan_trip<br/>check_route · open_route<br/>remember_next"]]
+        agent == "calls a tool" ==> tools
+        tools == "result" ==> agent
+    end
 
-    understand -- "a question about a bus,<br/>or a place to find" --> agent{{"agent<br/>code calls the tools,<br/>the model answers or picks a place"}}
-    agent -- "an answer,<br/>or not sure: asks" --> reply
-    agent -- "picked a place" --> wait_places[/"wait_places<br/>gate: confirm the places"/]
+    agent -- "replies, no card open" --> done([Wait for the next message])
+    agent -- "replies, map card still open" --> places
+    agent -- "replies, route cards still open" --> route
+    tools -- "places need approval" --> places
+    tools -- "same places already approved: routes are ready" --> route
 
-    wait_places -- "yes" --> plan["plan<br/>plan_journey"]
-    understand -- "less walking, later" --> plan
-    plan --> wait_choice[/"wait_choice<br/>gate: Start, then check_journey"/]
-    wait_choice -- "bus gone" --> plan
-    wait_choice -- "catchable" --> wait_riding[/"wait_riding<br/>pause while riding"/]
-    wait_riding -- "missed the bus" --> plan
-    wait_riding -- "arrived" --> done([Conversation ends])
+    places{"✋ GATE 1<br/>approve the places"}
+    route{"✋ GATE 2<br/>approve the route"}
 
-    wait_places & wait_choice & wait_riding -. "rider types" .-> understand
-    understand <-.-> memory[("CONVERSATION<br/>(checkpointer, 1 h)")]
+    places -- "taps Confirm: code plans the routes" --> route
+    places -- "types something" --> agent
+    route -- "types something" --> agent
+    route -- "taps Start, sort, by bus or missed the bus: code handles it" --> route
+    route -- "arrived, taps Continue to the next destination" --> places
 
-    classDef code fill:#eceff1,stroke:#607d8b
-    classDef llm fill:#e3f2fd,stroke:#1e88e5
-    classDef human fill:#fff3e0,stroke:#fb8c00
-    class plan code
-    class understand,agent llm
-    class wait_places,wait_choice,wait_riding human
+    classDef model fill:#1e88e5,stroke:#0d47a1,color:#fff
+    classDef code fill:#cfd8dc,stroke:#455a64,color:#000
+    classDef gate fill:#ffe0b2,stroke:#fb8c00,color:#000
+    class agent model
+    class tools code
+    class places,route gate
 ```
 
-- **Blue:** the model. **Grey:** code and transit's tools. **Orange:** the chat pauses for the rider; a *gate* goes on only with the rider's yes for exactly what is shown.
-- **Reply to the rider** ends the turn; the rider's next message comes in at the top. **Dashed:** the rider types at a pause instead of tapping.
-- **End:** the rider arrives, or taps "שיחה חדשה" at any pause (a fresh start). Either way the conversation is deleted.
+Not drawn: if transit can't plan what the rider approved, the card closes, the rider is told, and the run ends until their next message.
 
-## Each box in the code
+## The nodes
 
 All in `services/assistant/src/assistant/graph.py`:
 
-| Box | Graph nodes | Called |
-|---|---|---|
-| understand | `understand` | model `understand` |
-| Reply to the rider | `ask`, `wait_rider` (the next message comes back in at the top) | nothing (a fixed sentence) |
-| agent | `explain`, `find_places`, `choose_places` | a question: `check_journey`, `stop_reliability`, `next_buses`, model `explain`; a place: `find_place`, model `choose_places` |
-| wait_places | `wait_places` | nothing |
-| plan | `plan` | `plan_journey` |
-| wait_choice | `wait_choice`, `check_start`, `start` | `check_journey` |
-| wait_riding | `wait_riding` | nothing |
+| Node | What it is |
+|---|---|
+| `agent` | The only place the model runs (`model.py`). At most `agent_max_steps` (5) tool calls per message, then it must reply |
+| `tools` | Runs the one tool the model called (`tools.py`). A card for the rider ends the turn |
+| `approve_places` | Gate 1. `interrupt()` until the rider confirms this map card. Then code plans the routes |
+| `approve_route` | Gate 2. `interrupt()` until the rider starts a route, which is checked live first. Stays open while they ride |
+
+Taps never go through the model; it is told about them in its next turn. Typing at a gate goes to `agent`, and the card stays open unless a new one replaces it.
+
+## The tools
+
+| Tool | What it does |
+|---|---|
+| find_places | Searches towns, stops and addresses. The model picks a result by its id and never sees or writes coordinates |
+| plan_trip | Plans a new trip or changes this one. Places the rider hasn't approved: the map card (gate 1). Otherwise the route cards |
+| check_route | A shown route now, as ready sentences: its colour and why, when its bus is expected, reliability, the changes |
+| open_route | Opens the card of the route the rider named. They still have to tap "התחלה" |
+| remember_next | Remembers where the rider goes after this trip |
+
+There is no tool that confirms places or starts a trip.
+
+**What skips gate 1:** a change to a trip whose places were approved, and the rider's own position as the origin while they are riding ("I missed the bus").
+
+## Numbers
+
+The model never writes a number. Code writes every sentence that has one ("Line 40 is expected at Allenby at 14:10.") and gives it a marker; the model places the marker in its reply, and `check.py` puts the sentence in. So a real number can't end up on the wrong bus. A reply with a number of its own, an unknown marker, the wrong language or too much text is sent back once. After that the rider gets the ready sentences alone, or a fixed one.
+
+The check can't tell when the model's own words are misleading.
+
+## A stop on the way
+
+"To Azrieli, but a coffee at Landwer first" is two ordinary trips. `remember_next` keeps Azrieli, and the first trip goes to Landwer. On arrival the conversation goes on, and the trip screen offers "להמשיך אל עזריאלי"; writing "I'm done" works too. The second trip is planned then, with live times, and Azrieli goes through gate 1 like any new place. Punto doesn't say in advance when the rider will reach Azrieli.
+
+## Memory
+
+LangGraph's in-memory checkpointer, deleted after `conversation_ttl_minutes` (4 hours) without a request, when the rider arrives with no next destination, or on "שיחה חדשה". It is 4 hours because riding and shopping send the assistant nothing. A restart of the service loses every conversation. After a failed turn, the conversation goes on from how the last good turn left it.

@@ -7,7 +7,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-from fakes import FakeModel, FakeTransit, place, said
+from fakes import FakeModel, FakeTransit, find, place, plan, says
 from test_chat_api import HERE, events, post
 
 from assistant.main import create_app
@@ -48,7 +48,7 @@ class Recorder(Tracer):
                 turn["steps"].append(self.record)
 
             def end(self, *, output=None, usage=None, error=None):
-                self.record.update(output=output, error=error)
+                self.record.update(output=output, error=error, usage=usage)
 
         class _Trace(Trace):
             def generation(self, name, *, model, input):
@@ -75,9 +75,12 @@ def test_without_coordinates():
     assert without_coordinates(value) == {"origin": {}, "items": [{"name": "x"}]}
 
 
-def traced_chat(settings, tracer, *answers, **model):
+TO_AZRIELI = (find("Azrieli"), plan(destination="p1"))
+
+
+def traced_chat(settings, tracer, *script):
     transit = FakeTransit({"Azrieli": [place("Azrieli")]})
-    app = create_app(settings, model=FakeModel(*answers, **model), transit=transit, tracer=tracer)
+    app = create_app(settings, model=FakeModel(*script), transit=transit, tracer=tracer)
     from fastapi.testclient import TestClient
 
     with TestClient(app) as c:
@@ -87,7 +90,7 @@ def traced_chat(settings, tracer, *answers, **model):
 
 def test_a_turn_is_recorded(settings):
     recorder = Recorder()
-    got = traced_chat(settings, recorder, said(destination="Azrieli", time="now"))
+    got = traced_chat(settings, recorder, *TO_AZRIELI)
     [turn] = recorder.turns
     assert turn["session"] == got[0][1]["conversation_id"]
     assert turn["input"] == "to Azrieli now"
@@ -116,9 +119,8 @@ class HalfBroken:
 
 @pytest.mark.parametrize("broken", [Broken(), HalfBroken()], ids=["start", "later"])
 def test_a_broken_tracer_changes_nothing(settings, broken, caplog):
-    answer = said(destination="Azrieli", time="now")
-    plain = traced_chat(settings, NullTracer(), answer)
-    traced = traced_chat(settings, LangfuseTracer(broken), answer)
+    plain = traced_chat(settings, NullTracer(), *TO_AZRIELI)
+    traced = traced_chat(settings, LangfuseTracer(broken), *TO_AZRIELI)
     assert [name for name, _ in traced] == [name for name, _ in plain]
     assert traced[1] == plain[1]
     assert "Tracing failed" in caplog.text
@@ -172,35 +174,10 @@ def test_reaches_the_server_without_coordinates():
     assert b"32.0741" not in sent and b"34.7922" not in sent
 
 
-def test_the_explanation_result_is_noted(settings):
-    from fastapi.testclient import TestClient
-    from samples import BUS, arrivals, journey_check, reliability
-    from test_graph_explain import PLAN
-
-    transit = FakeTransit({"Azrieli": [place("Azrieli")]}, PLAN)
-    transit.arrivals, transit.reliability = arrivals(BUS), reliability()
-    transit.check = journey_check()
-    model = FakeModel(
-        said(destination="Azrieli", time="now"),
-        said(intent="explain"),
-        explanations=["On time 85%.", "On time 90%."],
-    )
+def test_a_rejected_reply_is_noted(settings):
     recorder = Recorder()
-    app = create_app(settings, model=model, transit=transit, tracer=recorder)
-    with TestClient(app) as c:
-        first = events(post(c, message="to Azrieli now"))
-        conversation = first[0][1]["conversation_id"]
-        shown = dict(first)["confirm_places"]
-        button = {
-            "type": "confirm_places",
-            "confirmation": shown["confirmation"],
-            "origin": shown["origin"][0],
-            "destination": shown["destination"][0],
-        }
-        events(post(c, conversation_id=conversation, action=button))
-        events(post(c, conversation_id=conversation, message="why?"))
-    assert recorder.turns[1]["input"] == {"action": "confirm_places"}
-    assert recorder.turns[2]["metadata"] == {"explanation": "fallback"}
+    traced_chat(settings, recorder, says("In 5 minutes."), says("Where do you start?"))
+    assert recorder.turns[0]["metadata"] == {"reply": "retried"}
 
 
 def test_tests_never_pick_up_real_keys():

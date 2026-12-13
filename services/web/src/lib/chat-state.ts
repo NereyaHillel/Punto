@@ -24,6 +24,7 @@ export type State = {
   items: Item[];
   busy: boolean; // a request is out
   nextId: number;
+  nextDestination: string | null; // where the rider goes after this trip (a stop on the way)
   replannedAt: number; // nextId when the rider last planned again from where they are; 0: never
 };
 
@@ -57,7 +58,7 @@ export function shownPlaces(state: State): { origin: Place | null; destination: 
   return { origin: last.id < state.replannedAt ? null : last.chosen.origin, destination: last.chosen.destination };
 }
 
-export const initial: State = { conversationId: null, items: [], busy: false, nextId: 1, replannedAt: 0 };
+export const initial: State = { conversationId: null, items: [], busy: false, nextId: 1, nextDestination: null, replannedAt: 0 };
 
 function add(state: State, item: (id: number) => Item): State {
   return { ...state, items: [...state.items, item(state.nextId)], nextId: state.nextId + 1 };
@@ -134,6 +135,18 @@ export function reduce(state: State, update: Update): State {
         }
         case "trip_started": // nothing in the conversation: the trip screen opens (useChat's onStarted)
           return state;
+        case "next_destination":
+          return { ...state, nextDestination: event.data.name };
+        case "open_route": {
+          // The rider named a route: its card opens in the newest list.
+          const newest = state.items.findLast((item) => item.kind === "options");
+          return {
+            ...state,
+            items: state.items.map((item) =>
+              item === newest && item.kind === "options" ? { ...item, open: event.data.option_id } : item,
+            ),
+          };
+        }
         case "walk_suggestion":
           return add(state, (id) => ({ id, kind: "walk", walk_min: event.data.walk_min, used: false }));
         case "options":

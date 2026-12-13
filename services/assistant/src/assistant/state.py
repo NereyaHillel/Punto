@@ -9,8 +9,6 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from assistant.places import Result
-
 
 @dataclass
 class Place:
@@ -18,6 +16,15 @@ class Place:
     lat: float
     lon: float
     stop_code: int | None = None  # the rider chose this stop: board or get off only here
+    gps: bool = False  # the rider's own position
+
+    def same(self, other: Place | None) -> bool:
+        """The same point (and stop): what the rider approved, not just the same name."""
+        return other is not None and (self.lat, self.lon, self.stop_code) == (
+            other.lat,
+            other.lon,
+            other.stop_code,
+        )
 
     def shown(self) -> dict:
         """As the confirm card gets it: `stop_code` only when there is one."""
@@ -28,28 +35,24 @@ class Place:
 
 
 @dataclass
-class PlaceQuestion:
-    """We asked the rider which place they meant: what they wrote, our question, and the
-    results it was about."""
-
-    text: str
-    question: str
-    results: list[Result]
-
-
-@dataclass
 class Trip:
-    origin_text: str | None = None
-    destination_text: str | None = None
-    origin: Place | None = None  # confirmed by the rider
-    destination: Place | None = None  # confirmed by the rider
-    time: str | None = None  # "now" or local ISO "2026-12-09T08:30"
+    origin: Place | None = None
+    destination: Place | None = None
+    time: str = "now"  # or local ISO "2026-12-09T08:30"
     time_type: str = "depart_at"
     sort: str = "fastest"
     walk_radius_m: int | None = None
     latest_leave: str | None = None  # latest leave_at shown, for "later"
     prefers_bus: bool = False  # the rider declined walking: show buses even for a short walk
     walk_offered: bool = False  # walking was suggested once for this trip: never again
+
+
+@dataclass
+class Card:
+    """The map card waiting for the rider (gate 1): the trip it would approve."""
+
+    id: str
+    trip: Trip
 
 
 @dataclass
@@ -138,18 +141,15 @@ class ChatData:
     LangGraph's checkpointer after every step."""
 
     lang: str = "he"
-    asked: str | None = None  # "origin" | "destination" | "time"
-    trip: Trip = field(default_factory=Trip)
-    confirmation: str | None = None  # id of the map the rider may confirm now
-    refused_gps: tuple[float, float] | None = None  # transit can't plan from here
-    shown: list[ShownOption] = field(default_factory=list)  # the options on screen
-    chosen: dict[str, Place] = field(default_factory=dict)  # picked for the card, unconfirmed
-    place_question: dict[str, PlaceQuestion] = field(default_factory=dict)  # per end asked
-
-    def __post_init__(self) -> None:
-        # Saved state comes back with lists for tuples; GPS points are compared as tuples.
-        if self.refused_gps is not None:
-            self.refused_gps = tuple(self.refused_gps)
+    gate: str | None = None  # "places" | "route": the card waiting for the rider
+    card: Card | None = None  # the open map card
+    trip: Trip = field(default_factory=Trip)  # its places are the ones the rider approved
+    shown: list[ShownJourney] = field(default_factory=list)  # the route cards on screen
+    riding: str | None = None  # the started route's id
+    next: Place | None = None  # where the rider goes after this trip
+    found: dict[str, Place] = field(default_factory=dict)  # search results, by the model's id
+    sentences: dict[str, str] = field(default_factory=dict)  # ready sentences, by marker
+    messages: list[dict] = field(default_factory=list)  # the conversation as the model sees it
 
 
 @dataclass
@@ -158,7 +158,7 @@ class Conversation:
 
     id: str
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # one turn at a time
-    last_wait: dict | None = None  # the graph state at its last pause (None: not started)
+    last_wait: dict | None = None  # the graph state after its last good turn (None: not started)
     broken: bool = False  # the last turn failed: restart from `last_wait`
 
 

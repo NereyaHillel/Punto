@@ -1,52 +1,45 @@
 ---
 name: agent-node
-description: Use when adding or changing a node, route, event or sentence in the assistant's LangGraph chat (services/assistant), including what the model reads from a rider's message, tested with the fake model and fake transit.
+description: Use when adding or changing a tool, gate, button, event, prompt or ready sentence in the assistant's LangGraph chat (services/assistant), tested with the fake model and fake transit.
 ---
 
-# Adding or changing a chat node
+# Changing the chat agent
 
-The graph in `services/assistant/src/assistant/graph.py` is **one LangGraph run per conversation** ([docs/chat-graph.md](../../../docs/chat-graph.md)), driven by code.
-- **Waits:** it pauses at four waits (`wait_rider`, `wait_places`, `wait_choice`, `wait_riding`) with `interrupt()`, and each chat request resumes it there.
-- **Gates:** two waits are approval gates, the places and the trip.
-- **The model** reads a typed message (`understand.py`), picks a place, and writes explanations. It has no tools and never picks the next step.
+The chat is an **agent loop with two gates** ([docs/chat-graph.md](../../../docs/chat-graph.md)): `agent` (the model) and `tools` (code) loop; `approve_places` and `approve_route` pause for the rider's tap. Prefer a new tool over a new node.
 
 ## Where things go
 
 | Change | File |
 |---|---|
-| Something new the rider can say | a field in `Understanding` + a line in `SYSTEM` (`understand.py`), merged in `_merge` |
-| Something new the chat does | a step function (takes a `Turn`, returns flags) plus a node wrapper that returns `Command(goto=…)`, added in `build_graph`. Also add a row in `docs/chat-graph.md`'s table (`test_graph_doc.py` checks it) |
-| A button | a model like `SetSort` in `graph.py`, in `ChatIn.action` (`api.py`), taken by the one wait that accepts it (`_take_places` / `_take_choice` / `_take_riding`); every other wait ignores it |
-| Something new a conversation knows | a field on `ChatData` (`state.py`); a new class it holds goes in `graph.SAVED_TYPES` |
-| A sentence | `words.py`, **both** `he` and `en`, same placeholders |
-| Bus data | `transit_tools.py` only; rules belong in transit, not here (and wrap new tools in `tracing.TracedTransit`) |
-| What the model may say about a bus | `facts.py`; every number in a reply must be in it (`check.py`) |
+| Something new the agent can do | `tools.py`: an `_Args` model (every field required, nullable when optional: `strict` needs it), an async function whose docstring is the model's description, a row in `TOOLS`. Add it to `docs/chat-graph.md` |
+| How the agent talks or decides | `SYSTEM` in `model.py` |
+| A button | an action in `graph.py` (and in `Action`), taken by the gate that expects it; every other gate ignores it |
+| Planning, the cards, what may be said about a route | `routes.py` |
+| Something a conversation remembers | a field on `ChatData` (`state.py`); a new class it holds goes in `graph.SAVED_TYPES` |
+| A sentence with a number, a time or a line | `words.py`, **both** `he` and `en`, same placeholders |
+| Bus data | `transit_tools.py` only, wrapped in `tracing.TracedTransit`; rules belong in transit |
 
 ## Test first
 
-`tests/fakes.py` has:
-- `Chat`: one conversation on the real graph and checkpointer, with a `FakeModel` and `FakeTransit`;
-  - `await chat.waiting_at()` and `chat.conversation`; changing the latter restarts the run from it next turn;
-- `said(...)`, `texts`, `names`.
-
-No test calls AWS or transit.
+`tests/fakes.py` plays a script through the real graph:
 
 ```python
 async def test_less_walking(settings):
-    chat = await confirmed(settings, said(intent="change_trip", change="less_walking"))
-    await chat.say("less walking")
-    assert last_plan(chat)["sort"] == "least_walking"
+    chat = await at_routes(settings)  # test_flows.py
+    await chat.say("less walking", plan(changes=["less_walking"]))
+    assert plans(chat)[-1]["sort"] == "least_walking"
 ```
+
+`chat.say(message, *model_steps)`, `chat.tap(action)`, `chat.confirm()`, `await chat.waiting()` (the open gate), `told(chat)` (what the model was last given). No test calls AWS or transit.
 
 ## Rules that are easy to break
 
-- `plan` is reachable only when both places are **confirmed**. A changed place text clears the confirmation.
-- Every number, line and time in a sentence comes from a tool result.
-- Reply in `conversation.lang`; never hard-code a sentence in a node.
-- A wait calls `interrupt()` first and does nothing before it: a resumed node runs again from its top.
-- Emit with `_emit` / `_tell`. A step function returns only flags; its node wrapper chooses where to go, and a wait (`_pause`) ends the turn.
-- A `TransitRefused` is an answer to give the rider; `ModelUnavailable` and `TransitUnavailable` are left to `api.py`, which turns them into an `error` event.
-- Changing `SYSTEM` or `Understanding` changes behaviour the fake model can't see: try it against the real model before calling it done.
-- The model writes rider-visible words only in `explain`, always through `check.problem`, with `_stated` as the fallback.
-- After changing a prompt or `Understanding`, run `uv run python -m evals.run` and add a case for the new behaviour (`evals/cases.py`).
-- Update the events table in `docs/spec.md` §4 with the code, and regenerate `contracts/openapi/assistant.json`.
+- **No tool confirms places or starts a trip.** `plan_trip` plans only places `routes.approved` accepts.
+- **The model never writes a number.** A tool returns ready sentences (`_sentences`); `check.fill` puts them in.
+- The model never sees coordinates: give it place ids.
+- A gate calls `interrupt()` first and does nothing before it: a resumed node runs again from its top.
+- A button is handled by code; tell the model afterwards with `turn.note`.
+- Raise `Wrong` for a mistake the model can fix, with what to do instead. Leave `TransitUnavailable` and `ModelUnavailable` to `api.py`.
+- Within a turn only append to `chat.messages`: the model's thinking is valid only with the exact history it was written in. `_without_old_turns` is the one place that cuts.
+- The prompt and tool descriptions change behaviour the fake model can't see: run `uv run python -m evals.run` (costs money: ask first) and add a case.
+- Update the events in `docs/spec.md` §4 and regenerate `contracts/openapi/assistant.json`.

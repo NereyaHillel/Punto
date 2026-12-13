@@ -1,6 +1,43 @@
 {
   "components": {
     "schemas": {
+      "Action": {
+        "discriminator": {
+          "mapping": {
+            "by_bus": "#/components/schemas/ByBus",
+            "confirm_places": "#/components/schemas/ConfirmPlaces",
+            "continue_trip": "#/components/schemas/ContinueTrip",
+            "end": "#/components/schemas/End",
+            "replan": "#/components/schemas/Replan",
+            "set_sort": "#/components/schemas/SetSort",
+            "start_trip": "#/components/schemas/StartTrip"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ConfirmPlaces"
+          },
+          {
+            "$ref": "#/components/schemas/SetSort"
+          },
+          {
+            "$ref": "#/components/schemas/ByBus"
+          },
+          {
+            "$ref": "#/components/schemas/Replan"
+          },
+          {
+            "$ref": "#/components/schemas/ContinueTrip"
+          },
+          {
+            "$ref": "#/components/schemas/StartTrip"
+          },
+          {
+            "$ref": "#/components/schemas/End"
+          }
+        ]
+      },
       "ByBus": {
         "additionalProperties": false,
         "description": "The \"by bus anyway\" button under a suggestion to walk.",
@@ -23,44 +60,13 @@
           "action": {
             "anyOf": [
               {
-                "discriminator": {
-                  "mapping": {
-                    "by_bus": "#/components/schemas/ByBus",
-                    "confirm_places": "#/components/schemas/ConfirmPlaces",
-                    "end": "#/components/schemas/End",
-                    "replan": "#/components/schemas/Replan",
-                    "set_sort": "#/components/schemas/SetSort",
-                    "start_trip": "#/components/schemas/StartTrip"
-                  },
-                  "propertyName": "type"
-                },
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ConfirmPlaces"
-                  },
-                  {
-                    "$ref": "#/components/schemas/SetSort"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ByBus"
-                  },
-                  {
-                    "$ref": "#/components/schemas/Replan"
-                  },
-                  {
-                    "$ref": "#/components/schemas/StartTrip"
-                  },
-                  {
-                    "$ref": "#/components/schemas/End"
-                  }
-                ]
+                "$ref": "#/components/schemas/Action"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "A button instead of a message",
-            "title": "Action"
+            "description": "A button instead of a message"
           },
           "conversation_id": {
             "anyOf": [
@@ -144,9 +150,25 @@
         "title": "ConfirmPlaces",
         "type": "object"
       },
+      "ContinueTrip": {
+        "additionalProperties": false,
+        "description": "The trip screen's \"continue to ...\" on arrival: on to the remembered destination.",
+        "properties": {
+          "type": {
+            "const": "continue_trip",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "ContinueTrip",
+        "type": "object"
+      },
       "End": {
         "additionalProperties": false,
-        "description": "The conversation ends: the rider arrived, or asked for a fresh start.",
+        "description": "The rider arrived, or asked for a fresh start.",
         "properties": {
           "reason": {
             "enum": [
@@ -364,7 +386,7 @@
       },
       "StartTrip": {
         "additionalProperties": false,
-        "description": "\"התחלה\" on an option card: gate 2, approved only after a live check.",
+        "description": "\"התחלה\" on a route card: gate 2, approved only after a live check.",
         "properties": {
           "option_id": {
             "description": "The option's `id`",
@@ -417,7 +439,7 @@
     },
     "/v1/chat": {
       "post": {
-        "description": "One turn of a conversation, as server-sent events: `conversation` first, then any\nof `text`, `confirm_places`, `options`, `walk_suggestion`, `trip_started`, `error`, and\n`done` last. After the action `end` (or arriving) the conversation is gone (404).",
+        "description": "One turn of a conversation, as server-sent events: `conversation` first, then any\nof `text`, `confirm_places`, `options`, `walk_suggestion`, `open_route`, `trip_started`,\n`next_destination`, `error`, and `done` last. After the action `end` the conversation is\ngone (404), except on arriving at a stop on the way: then `continue_trip` goes on.",
         "operationId": "chat_v1_chat_post",
         "requestBody": {
           "content": {

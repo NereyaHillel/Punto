@@ -100,29 +100,12 @@ def test_chat_data_starts_empty():
     from assistant.state import ChatData
 
     d = ChatData()
-    assert (d.lang, d.asked, d.trip.sort, d.trip.time_type) == ("he", None, "fastest", "depart_at")
+    assert (d.lang, d.gate, d.trip.time, d.trip.sort) == ("he", None, "now", "fastest")
 
 
-def test_chat_data_round_trips_through_the_checkpointer():
-    from samples import JOURNEY
+def test_the_same_place_is_the_same_point_and_stop():
+    from assistant.state import Place
 
-    from assistant.graph import checkpointer
-    from assistant.places import Result
-    from assistant.state import ChatData, Place, PlaceQuestion, Trip
-
-    data = ChatData(
-        lang="en",
-        asked="origin",
-        trip=Trip(origin_text="ברקת", destination=Place("שוהם", 31.99, 34.94, 1234), time="now"),
-        confirmation="c1",
-        refused_gps=(48.8, 2.3),
-        shown=[JOURNEY],
-        chosen={"origin": Place("ברקת", 32.0, 34.9)},
-        place_question={
-            "destination": PlaceQuestion(
-                "שוהם", "איזה?", [Result("town", "שוהם", None, None, 31.99, 34.94, None)]
-            )
-        },
-    )
-    serde = checkpointer().serde
-    assert serde.loads_typed(serde.dumps_typed(data)) == data
+    a = Place("a", 32.0, 34.8)
+    assert a.same(Place("another name", 32.0, 34.8))
+    assert not a.same(Place("a", 32.0, 34.8, stop_code=1)) and not a.same(None)

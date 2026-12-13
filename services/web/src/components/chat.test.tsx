@@ -374,6 +374,23 @@ describe("the trip screen from the chat", () => {
     }
   });
 
+  it("arriving at a stop on the way keeps the conversation and offers to continue", async () => {
+    tracking.current_leg = null as unknown as number;
+    try {
+      const next = sse(frames(["conversation", { conversation_id: "c1" }], ["next_destination", { name: "עזריאלי" }],
+        ["trip_started", { option_id: journeyOption.id }], ["done", {}]));
+      const fetch = await shown(next, sse(reply("אלו המקומות? אשרו על המפה.")));
+      fireEvent.click(screen.getByRole("button", { name: "התחלה" }));
+      fireEvent.click(await screen.findByRole("button", { name: "להמשיך אל עזריאלי" }));
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "הודעה" })).toBeTruthy()); // back in the chat
+      expect(screen.getByText("אלו המקומות? אשרו על המפה.")).toBeTruthy();
+      expect(sentChats(fetch).at(-1)).toMatchObject({ conversation_id: "c1", action: { type: "continue_trip" } });
+      expect(sentChats(fetch).some((b) => b.action?.type === "end")).toBe(false);
+    } finally {
+      tracking.current_leg = 0;
+    }
+  });
+
   it("שיחה חדשה ends the conversation and clears the chat to the opening screen", async () => {
     const fetch = await shown(sse(frames(["conversation", { conversation_id: "c1" }], ["done", {}])));
     fireEvent.click(screen.getByRole("button", { name: "שיחה חדשה" }));

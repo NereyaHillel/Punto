@@ -1,5 +1,6 @@
-"""Every sentence the rider sees. The model writes none of them (step 9 design), so no
-time or line can be invented: the values come from transit's answers."""
+"""Every sentence with a number, a time or a line in it, and the cards' fixed sentences.
+The model never writes these: it places them in its reply by their marker (check.py), and
+their values come from transit's answers."""
 
 SENTENCES: dict[str, dict[str, str]] = {
     # A route with changes (transfers-chat design §1): the verdict, then the deciding fact.
@@ -60,12 +61,6 @@ SENTENCES: dict[str, dict[str, str]] = {
         "en": "I can help with bus trips",
         "he": "אני יכול לעזור בנסיעות באוטובוס",
     },
-    "ask_destination": {"en": "Where do you want to go?", "he": "לאן תרצו להגיע?"},
-    "ask_origin": {"en": "Where are you starting from?", "he": "מאיפה יוצאים?"},
-    "ask_time": {
-        "en": 'When? You can say "now", "leave at 8" or "be there by 9".',
-        "he": 'מתי? אפשר לכתוב "עכשיו", "לצאת ב-8" או "להגיע עד 9".',
-    },
     "confirm": {
         "en": "Are these the places? Confirm on the map.",
         "he": "אלו המקומות? אשרו על המפה.",
@@ -81,10 +76,6 @@ SENTENCES: dict[str, dict[str, str]] = {
     "start_gone": {
         "en": "That bus has left or the change won't work any more. Here are fresh options.",
         "he": "האוטובוס הזה כבר יצא או שההחלפה כבר לא תעבוד. הנה אפשרויות מעודכנות.",
-    },
-    "not_found": {
-        "en": 'I couldn\'t find "{place}". Where did you mean?',
-        "he": 'לא מצאתי את "{place}". לאן התכוונתם?',
     },
     "options_one": {
         "en": "I found one option: {lines}, leave at {time}.",
@@ -135,28 +126,38 @@ SENTENCES: dict[str, dict[str, str]] = {
         "he": "נתוני האוטובוסים לא זמינים כרגע. נסו שוב.",
     },
     "my_location": {"en": "My location", "he": "המיקום שלי"},
-    # Questions about a shown bus. The fixed explanation states facts and thresholds; it
-    # doesn't judge them, so transit's colour rule is not copied here.
-    "plan_first": {
-        "en": "Plan a trip first, then ask me about one of the buses.",
-        "he": "תכננו קודם נסיעה, ואז שאלו אותי על אחד האוטובוסים.",
+    "no_answer": {
+        "en": "I couldn't answer that. Could you put it another way?",
+        "he": "לא הצלחתי לענות על זה. אפשר לנסח אחרת?",
+    },
+    # The ready sentences of the route cards and of check_route.
+    "route": {
+        "en": "Option {n}: {lines}, leave at {leave}, arrive at {arrive}.",
+        "he": "אפשרות {n}: {lines}, יציאה ב-{leave}, הגעה ב-{arrive}.",
+    },
+    "bus_expected": {
+        "en": "Line {line} is expected at {stop} at {time}.",
+        "he": "קו {line} צפוי ב{stop} ב-{time}.",
+    },
+    "bus_planned": {
+        "en": "Line {line} is planned at {stop} at {time}.",
+        "he": "קו {line} מתוכנן ב{stop} ב-{time}.",
+    },
+    "usually_late": {
+        "en": "Line {line} is usually {typical} minutes late there, and {bad} on a bad day.",
+        "he": "קו {line} מאחר שם בדרך כלל {typical} דק', וביום רע {bad}.",
+    },
+    "change": {
+        "en": "You have {slack} minutes to change at {stop}.",
+        "he": "יש לכם {slack} דק' להחלפה ב{stop}.",
+    },
+    "change_fallback": {
+        "en": "If you miss the change at {stop}, the next bus comes {next} minutes later.",
+        "he": "אם תפספסו את ההחלפה ב{stop}, האוטובוס הבא מגיע {next} דק' אחר כך.",
     },
     "line_not_shown": {
         "en": "I can only explain buses I've shown, and line {line} isn't one of them.",
         "he": "אני יכול להסביר רק אוטובוסים שהצגתי, וקו {line} לא ביניהם.",
-    },
-    "explain_colour": {"en": "Line {line} is {colour}.", "he": "קו {line} מסומן ב{colour}."},
-    "colour_green": {"en": "green", "he": "ירוק"},
-    "colour_orange": {"en": "orange", "he": "כתום"},
-    "colour_red": {"en": "red", "he": "אדום"},
-    "explain_gps": {
-        "en": "Its GPS was seen {age} minutes ago (green needs {fresh} or less).",
-        "he": "ה-GPS שלו נראה לפני {age} דקות (לירוק צריך {fresh} או פחות).",
-    },
-    "explain_no_gps": {"en": "There is no recent GPS for it.", "he": "אין לו GPS עדכני."},
-    "explain_on_time": {
-        "en": "At this stop it is on time {pct}% of the time (green needs {green}% or more).",
-        "he": "בתחנה הזו הוא בזמן ב-{pct}% מהמקרים (לירוק צריך {green}% או יותר).",
     },
     "explain_no_figures": {
         "en": "There are no on-time figures for it yet.",

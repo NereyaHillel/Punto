@@ -10,12 +10,12 @@ from fastapi import FastAPI
 
 from assistant import api
 from assistant.graph import build_graph, checkpointer
+from assistant.model import BedrockModel, Model
 from assistant.problems import install_problem_handlers, install_problem_schema
 from assistant.settings import Settings, get_settings
 from assistant.state import ConversationStore
 from assistant.tracing import Tracer, tracer_from_settings
 from assistant.transit_tools import McpTransit, Transit
-from assistant.understand import BedrockModel, Model
 
 TZ = ZoneInfo("Asia/Jerusalem")
 
