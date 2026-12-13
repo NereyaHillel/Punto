@@ -183,3 +183,20 @@ Query layout; how the fixture trip is copied out of the Ministry file; dataclass
 - **Waiting at the terminal** is "within `live_terminal_radius_m` (50 m) of the first stop" (or projected behind it), not only exactly on it: a few metres of GPS jitter made a waiting bus read as "15 min early, already gone" and dropped it. It competes with the route segments on smallest delay, so a loop line ending at its start still reads as the end.
 - **Off-route points are not believed:** farther than `live_off_route_m` (300 m), or `live_off_route_share` (¼) of the gap between two distant stops, from every straight stop-to-stop line → no GPS (red, timetable). The six recorded line-40 rides were all within it.
 - **During an outage nobody waits twice:** once a fetch has failed and nothing usable is cached, requests answer from the timetable at once and the retry runs in the background. A request arriving while a refresh runs joins it instead of starting another.
+
+## Changed on 2026-12-13: a background job instead of asking per line
+
+Riders often saw "live data isn't available": the first request for a line took Stride 3-12 s, the planner waits 3 s, and a failure was remembered for 60 s, although the same request then took 0.2 s.
+
+Now `StrideClient.poll` fetches every bus once a minute (`live_poll`, `live_poll_seconds`, `live_poll_max_pages`) and `live_positions` answers from memory. The per-line path above is the fallback.
+
+| Real Stride, 2026-12-13 21:50 | |
+|---|---|
+| First poll (half an hour back, 8 requests) | 56 s, 5,592 buses |
+| Later polls | 1.9 s and 13.4 s, ~6,000 buses |
+| Reading a line | under 0.1 ms (was 0.2-12 s) |
+| Longest pause of other requests while a poll is read | 68 ms |
+| Against asking for the line itself, 4 lines | 21 of 22 buses the same; 1 newer than the last poll |
+
+- **A partial picture is never used:** a bus that isn't in memory counts as "not seen", which can turn a route red, so nothing is served before the look-back is complete.
+- **Load on Stride:** about 1,440 requests a day, also without riders. Tell its maintainers; `LIVE_POLL=false` turns the job off.

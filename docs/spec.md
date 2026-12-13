@@ -118,7 +118,7 @@ flowchart LR
 
 Each tool answers what its REST endpoint answers, from the same code. Errors carry the same codes (`VALIDATION`, `NOT_FOUND`, `UNAVAILABLE`). `/mcp` is reachable **from the same machine only** until the deploy step decides how outside AI clients (FR7) get in, since only `web`'s port is open (§7).
 
-**Stride in one place:** `transit/stride.py` is the only code that knows Stride's URLs and fields; it returns our own types and holds the timeout and retries. Changing provider later = replacing this one file.
+**Stride in one place:** `transit/stride.py` is the only code that knows Stride's URLs and fields; it returns our own types and holds the timeout and retries. Live positions don't wait for Stride: a background job fetches every bus's position once a minute (`live_poll_seconds`) into memory. For the first minute after a start, and when the job has failed for 5 minutes, a line is asked for when it is needed. Changing provider later = replacing this one file.
 
 **Why this split:** `transit` is the data and the rules; `assistant` is the AI and owns no data. Expanding a card, the map and tracking call `transit` directly, so they stay fast and work even when the LLM is down.
 

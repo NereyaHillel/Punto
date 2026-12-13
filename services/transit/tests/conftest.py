@@ -51,6 +51,7 @@ def _no_background_timetable(monkeypatch):
 def _never_the_real_stride(monkeypatch):
     """An unmocked Stride call fails to resolve instead of reaching the internet."""
     monkeypatch.setenv("STRIDE_URL", "http://stride.invalid")
+    monkeypatch.setenv("LIVE_POLL", "false")  # the background job: its own tests start it
 
 
 @pytest.fixture(autouse=True)
@@ -87,7 +88,9 @@ def make_client() -> Callable[[str], TestClient]:
 
     def _make(database_url: str) -> TestClient:
         settings = Settings(
-            _env_file=None, database_url=database_url, journey_store_autostart=False
+            _env_file=None,
+            database_url=database_url,
+            journey_store_autostart=False,
         )
         app = create_app(settings)
         return TestClient(app, raise_server_exceptions=False)

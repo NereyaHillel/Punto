@@ -115,3 +115,21 @@ test("three buses fit a narrow phone", async ({ page }) => {
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("the message box stays at the bottom, however long the chat", async ({ page }) => {
+  await setUp(page);
+  await toTheCards(page);
+  // Sorting shows a new list of cards each time: the chat grows far past the screen.
+  for (let lists = 2; lists <= 4; lists++) {
+    await page.getByRole("button", { name: "פחות הליכה" }).last().click();
+    await expect(page.getByRole("button", { name: "פחות הליכה" })).toHaveCount(lists);
+  }
+  const layout = await page.evaluate(() => ({
+    tooTall: document.documentElement.scrollHeight - window.innerHeight,
+    scrolled: window.scrollY,
+    box: window.innerHeight - document.querySelector("form")!.getBoundingClientRect().bottom,
+  }));
+  expect(layout.tooTall).toBe(0); // only the chat scrolls, never the page
+  expect(layout.scrolled).toBe(0);
+  expect(layout.box).toBeLessThan(30);
+});

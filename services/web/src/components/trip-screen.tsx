@@ -82,7 +82,7 @@ export function TripScreen({ data, onBack, onReplan, onContinue, next, onArrived
             <div className="absolute end-3 bottom-3 rounded-full bg-white px-3 py-1">{fresh}</div>
           </main>
         ) : (
-          <main className="min-h-0 flex-1 overflow-y-auto px-5 py-3 lg:px-7 lg:py-5">
+          <main className="relative min-h-0 flex-1 overflow-y-auto px-5 py-3 lg:px-7 lg:py-5">
             {tracking === undefined && <div role="status" aria-label={t.loading} className="h-40 animate-pulse rounded-[20px] bg-line" />}
             {tracking === null && (
               <p role="status" className="m-0 text-[15px] text-ink-soft">
