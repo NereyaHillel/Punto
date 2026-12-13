@@ -1,56 +1,62 @@
-"""Stand-ins for the model and (from task 4) transit: no test calls either."""
+"""Stand-ins for the model and transit: no test calls either."""
 
+import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from assistant.graph import ConfirmPlaces, TurnInput, build_graph, checkpointer, run_turn, services
+from assistant.model import Answer
 from assistant.state import ChatData, ConversationStore
 from assistant.tracing import Trace
 from assistant.transit_tools import TransitRefused
-from assistant.understand import Understanding
 
 NOW = datetime(2026, 12, 8, 14, 0, tzinfo=ZoneInfo("Asia/Jerusalem"))
 HERE = (32.0741, 34.7922)
-LATEST = "latest"
 
 
-def said(**fields) -> Understanding:
-    """An Understanding with only what the test cares about."""
-    nothing = dict.fromkeys(Understanding.model_fields)
-    return Understanding(**{**nothing, "intent": "plan_trip", "language": "en", **fields})
+def calls(name: str, **given) -> Answer:
+    """The model calls a tool."""
+    use = {"type": "tool_use", "id": f"t-{name}", "name": name, "input": given}
+    thinking = {"type": "thinking", "thinking": "", "signature": "x"}
+    return Answer([thinking, use], "", {k: use[k] for k in ("id", "name", "input")})
+
+
+def says(text: str) -> Answer:
+    return Answer([{"type": "text", "text": text}], text, None)
+
+
+def find(text: str) -> Answer:
+    return calls("find_places", text=text)
+
+
+def plan(origin=None, destination=None, time=None, time_type=None, changes=()) -> Answer:
+    return calls(
+        "plan_trip",
+        origin=origin,
+        destination=destination,
+        time=time,
+        time_type=time_type,
+        changes=list(changes),
+    )
+
+
+def check(option=None, line=None) -> Answer:
+    return calls("check_route", option=option, line=line)
 
 
 class FakeModel:
-    def __init__(self, *answers, explanations=(), choices=()) -> None:
-        self.answers = list(answers)
-        self.choices = list(choices)
-        self.choose_calls: list[dict] = []
+    """Plays a script: each step is an Answer or an exception."""
+
+    def __init__(self, *script) -> None:
+        self.script = list(script)
         self.calls: list[dict] = []
-        self.explanations = list(explanations)
-        self.explain_calls: list[dict] = []
 
-    async def explain(self, question, facts, *, lang, problem=None, trace=None):
-        self.explain_calls.append(
-            {"question": question, "facts": facts, "lang": lang, "problem": problem}
-        )
-        answer = self.explanations.pop(0)
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-    async def choose_places(self, context, *, may_ask, trace=None):
-        self.choose_calls.append({"context": context, "may_ask": may_ask})
-        answer = self.choices.pop(0) if self.choices else {}  # {}: each end's first result
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-    async def understand(self, message, *, now, asked, trip, trace=None):
-        self.calls.append({"message": message, "now": now, "asked": asked, "trip": trip})
-        answer = self.answers.pop(0)
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
+    async def reply(self, messages, *, tools, use_tools, trace=None):
+        self.calls.append({"messages": list(messages), "use_tools": use_tools})
+        step = self.script.pop(0)
+        if isinstance(step, Exception):
+            raise step
+        return step
 
 
 def stop(name_he: str, name_en: str | None = None, lat=32.07, lon=34.79) -> dict:
@@ -109,45 +115,35 @@ class Chat:
     """One conversation with fakes, on the real graph and checkpointer:
     `await chat.say(...)` returns the turn's events."""
 
-    def __init__(self, settings, transit, *answers, location=HERE) -> None:
+    def __init__(self, settings, transit, *script, location=HERE) -> None:
         self.settings, self.transit = settings, transit
-        self.model = FakeModel(*answers)
+        self.model = FakeModel(*script)
         self.location = location
+        self.trace = Trace()
         self.saver = checkpointer()
         self.graph = build_graph(self.saver)
         self.store = ConversationStore(ttl_s=3600, cap=5, on_drop=self.saver.delete_thread)
         self.entry = self.store.create()
-        self.entry.last_wait = {"chat": ChatData(), "waiting_at": "rider"}
-        self.entry.broken = True  # the first turn starts the run from these values
-        self.ended = False
 
     @property
-    def conversation(self) -> ChatData:
-        """What the conversation knows at its last pause. A test may change it: the next
-        turn then restarts the run from it."""
-        self.entry.broken = True
+    def data(self) -> ChatData:
+        """What the conversation knows after its last good turn."""
         return self.entry.last_wait["chat"]
 
-    def _config(self) -> dict:
-        return {"configurable": {"thread_id": self.entry.id}}
+    @property
+    def ended(self) -> bool:
+        return self.store.get(self.entry.id) is None
 
-    async def state(self) -> dict:
-        return (await self.graph.aget_state(self._config())).values
+    async def waiting(self) -> list[str]:
+        """The open gate, as LangGraph sees it."""
+        config = {"configurable": {"thread_id": self.entry.id}}
+        return [i.value for i in (await self.graph.aget_state(config)).interrupts]
 
-    async def waiting_at(self) -> str | None:
-        return (await self.state()).get("waiting_at")
+    def script(self, *steps) -> None:
+        self.model.script += steps
 
-    async def thread_exists(self) -> bool:
-        return bool(await self.state())
-
-    def _end(self, conversation_id: str) -> None:
-        self.store.drop(conversation_id)
-        self.ended = True
-
-    async def say(self, message="…", action=None, selected=None):
-        if isinstance(action, ConfirmPlaces) and action.confirmation == LATEST:
-            shown = self.entry.last_wait["chat"].confirmation or "none"
-            action = action.model_copy(update={"confirmation": shown})
+    async def say(self, message="hello", *steps, action=None, selected=None):
+        self.script(*steps)
         given = TurnInput(
             message=None if action else message,
             action=action,
@@ -155,11 +151,21 @@ class Chat:
             selected=selected,
             now=NOW,
         )
-        turn_services = services(self.model, self.transit, self.settings, Trace())
-        events = []
-        async for event in run_turn(self.graph, self.entry, given, turn_services, on_end=self._end):
-            events.append(event)
-        return events
+        self.trace = Trace()
+        turn = services(self.model, self.transit, self.settings, self.trace)
+        run = run_turn(self.graph, self.entry, given, turn, on_end=self.store.drop)
+        return [event async for event in run]
+
+    async def tap(self, action, *steps):
+        return await self.say("", *steps, action=action)
+
+    async def confirm(self, **moved):
+        """Taps Confirm on the open map card, with the places as shown or `moved`."""
+        card = self.data.card
+        ends = {"origin": card.trip.origin.shown(), "destination": card.trip.destination.shown()}
+        return await self.tap(
+            ConfirmPlaces(type="confirm_places", confirmation=card.id, **{**ends, **moved})
+        )
 
 
 def texts(events) -> list[str]:
@@ -168,3 +174,9 @@ def texts(events) -> list[str]:
 
 def names(events) -> list[str]:
     return [name for name, _ in events]
+
+
+def told(chat: Chat) -> dict:
+    """The last thing the model was given: a tool's result, or the rider's turn."""
+    content = chat.model.calls[-1]["messages"][-1]["content"]
+    return json.loads(content if isinstance(content, str) else content[0]["content"])

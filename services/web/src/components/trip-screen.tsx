@@ -19,13 +19,15 @@ type Props = {
   data: TripData;
   onBack: () => void;
   onReplan: () => void;
+  onContinue?: () => void; // on to the next destination
+  next?: string | null; // where the rider goes after this trip
   onArrived?: () => void; // once, when the rider is first seen to have arrived
   notice?: string; // something the trip screen must say (a failed re-plan)
 };
 
 /** Following the trip: what comes next, how far to trust it, and the whole route as one
  * line. On a phone a switch shows it on a map; a wide screen has the map beside it. */
-export function TripScreen({ data, onBack, onReplan, onArrived, notice }: Props) {
+export function TripScreen({ data, onBack, onReplan, onContinue, next, onArrived, notice }: Props) {
   const { journey, tracking, stale, map } = data;
   const wide = useWide();
   const [view, setView] = useState<"stops" | "map">("stops");
@@ -58,6 +60,13 @@ export function TripScreen({ data, onBack, onReplan, onArrived, notice }: Props)
             {missed.fallback_min !== null && <span className="text-sm text-ink-soft">{t.nextAfter(missed.fallback_min)}</span>}
             <button type="button" onClick={onReplan} className="h-[50px] rounded-full bg-road px-4 text-[17px] font-semibold text-white">
               {t.replan}
+            </button>
+          </div>
+        )}
+        {arrived && next && (
+          <div className="mx-4 mt-3 flex shrink-0 flex-col">
+            <button type="button" onClick={onContinue} className="min-h-[50px] rounded-full bg-road px-4 py-2 text-[17px] font-semibold text-white">
+              {t.continueTo(next)}
             </button>
           </div>
         )}

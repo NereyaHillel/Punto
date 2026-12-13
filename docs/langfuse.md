@@ -75,7 +75,7 @@ prices per token.
 ## What is recorded
 
 One trace per chat turn (grouped by conversation): the rider's message, the replies, each
-model call with its tokens, each transit tool call with its answer, and whether an
-explanation passed the number check (`passed`, `retried`, `fallback`, `fixed`).
+model call with its tokens, each transit tool call with its answer, and whether the
+reply passed the number check (`passed`, `retried`, `fallback`).
 **Not recorded: the rider's coordinates.** Trip answers do keep the boarding stop and the
 walking distance to it, so a rider's whereabouts can be roughly worked out from them.

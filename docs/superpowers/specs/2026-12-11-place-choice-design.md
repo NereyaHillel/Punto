@@ -1,5 +1,7 @@
 # Choosing the right place: design
 
+> **Partly replaced on 2026-12-13:** the model now picks a place inside the agent loop ([chat graph](../../chat-graph.md)), not in a call of its own. The search and `stop_code` parts still hold.
+
 Branch `fix/polish`. Changes spec §3 (user flow), §4 (agent, tools), §5 ("Several places match") and §9 (agent tests).
 
 ## Why

@@ -99,6 +99,7 @@ export const strings = {
     missedBus: "פספסתי את האוטובוס",
     replanFailed: "לא הצלחנו לתכנן מחדש. כתבו בצ'אט לאן נוסעים.",
     replan: "לתכנן מחדש מכאן",
+    continueTo: (place: string) => `להמשיך אל ${place}`,
     busGone: "האוטובוס כבר עבר",
     changeBroken: "ההחלפה כבר לא תצליח",
     nextAfter: (minutes: number) => `הבא אחריו בעוד ${minutes} דק'`,

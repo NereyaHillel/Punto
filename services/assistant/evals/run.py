@@ -12,11 +12,11 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from assistant.graph import ConfirmPlaces, run_turn
+from assistant.graph import ConfirmPlaces, TurnInput, build_graph, checkpointer, run_turn, services
+from assistant.model import BedrockModel
 from assistant.settings import get_settings
 from assistant.state import ConversationStore
 from assistant.tracing import Trace
-from assistant.understand import BedrockModel
 from evals.cases import CASES
 
 DATA = json.loads((Path(__file__).parent / "transit.json").read_text("utf-8"))
@@ -68,41 +68,42 @@ class Session:
     def __init__(self, model) -> None:
         self.model = model
         self.settings = get_settings()
-        self.conversation = ConversationStore(ttl_s=3600, cap=1).create()
+        saver = checkpointer()
+        self.graph = build_graph(saver)
+        self.store = ConversationStore(ttl_s=3600, cap=1, on_drop=saver.delete_thread)
+        self.conversation = self.store.create()
         self.location = HERE
         self.calls: list = []
         self.transit = ReplayTransit(self.calls)
         self.texts: list[str] = []
         self.events: dict = {}
-        self.explanation = None
+        self.reply = None  # how the model's words did in the check: passed, retried, fallback
         self.confirmation = None
 
     @property
-    def stop_name(self) -> str:
-        return self.conversation.shown[0].legs[0].stop_en or ""
+    def data(self):
+        return self.conversation.last_wait["chat"]
+
+    @property
+    def ready(self) -> list[str]:
+        """The ready sentences the model could use."""
+        return list(self.data.sentences.values())
 
     def called(self, name: str) -> list[dict]:
         return [args for called, args in self.calls if called == name]
 
+    async def tap(self, action) -> None:
+        await self._turn(action=action)
+
     async def _turn(self, message=None, action=None) -> None:
         trace = Trace()
-        events = [
-            event
-            async for event in run_turn(
-                self.conversation,
-                message=message,
-                action=action,
-                location=self.location,
-                model=self.model,
-                transit=self.transit,
-                settings=self.settings,
-                now=NOW,
-                trace=trace,
-            )
-        ]
+        given = TurnInput(message, action, self.location, None, NOW)
+        turn = services(self.model, self.transit, self.settings, trace)
+        run = run_turn(self.graph, self.conversation, given, turn, on_end=self.store.drop)
+        events = [event async for event in run]
         self.events = dict(events)
         self.texts = [data["text"] for name, data in events if name == "text"]
-        self.explanation = trace.metadata.get("explanation")
+        self.reply = trace.metadata.get("reply")
         self.confirmation = self.events.get("confirm_places")
 
     async def say(self, message: str) -> None:
@@ -122,7 +123,7 @@ class Session:
         await self.say(message)
         assert self.confirmation, ("no map to confirm", self.texts)
         await self.confirm()
-        assert self.conversation.shown, ("no options", self.texts)
+        assert self.data.shown, ("no options", self.texts)
 
 
 async def main() -> int:

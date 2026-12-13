@@ -2,30 +2,17 @@
 
 import json
 import logging
-import re
 from collections.abc import AsyncIterator
-from typing import Annotated
 
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from assistant.graph import (
-    ByBus,
-    ConfirmPlaces,
-    End,
-    Replan,
-    SetSort,
-    StartTrip,
-    TurnInput,
-    language,
-    run_turn,
-    services,
-)
+from assistant.graph import Action, TurnInput, language, run_turn, services
+from assistant.model import ModelUnavailable
 from assistant.problems import NOT_FOUND_RESPONSE, PROBLEM_RESPONSES, Problem
 from assistant.state import Conversation
 from assistant.transit_tools import TransitUnavailable
-from assistant.understand import ModelUnavailable
 from assistant.words import say
 
 log = logging.getLogger(__name__)
@@ -48,12 +35,7 @@ class ChatIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     conversation_id: str | None = Field(None, max_length=64, description="null starts one")
     message: str | None = Field(None, description="What the rider typed")
-    action: (
-        Annotated[
-            ConfirmPlaces | SetSort | ByBus | Replan | StartTrip | End, Field(discriminator="type")
-        ]
-        | None
-    ) = Field(None, description="A button instead of a message")
+    action: Action | None = Field(None, description="A button instead of a message")
     location: LocationIn | None = Field(None, description="The browser's GPS, if allowed")
     selected: SelectedIn | None = Field(
         None, description="The option card the rider has open, for questions about it"
@@ -70,15 +52,6 @@ class ChatIn(BaseModel):
 
 def _frame(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
-
-
-def _guess_language(message: str | None, otherwise: str) -> str:
-    """For an error before the model could say which language this is."""
-    if message and re.search("[א-ת]", message):
-        return "he"
-    if message and re.search("[A-Za-z]", message):
-        return "en"
-    return otherwise
 
 
 async def _turn(state, body: ChatIn, conversation: Conversation) -> AsyncIterator[str]:
@@ -105,16 +78,11 @@ async def _turn(state, body: ChatIn, conversation: Conversation) -> AsyncIterato
                 yield _frame(event, data)
         except Exception as exc:
             # The stream has begun, so every failure is an event, never a broken reply.
-            if isinstance(exc, TransitUnavailable):
-                # The message was understood by now: its language is known.
-                text = say("transit_down", await language(state.graph, conversation))
-            else:
-                if not isinstance(exc, ModelUnavailable):
-                    log.exception("Chat turn failed")  # our bug
-                text = say(
-                    "model_down",
-                    _guess_language(body.message, await language(state.graph, conversation)),
-                )
+            down = isinstance(exc, TransitUnavailable)
+            if not down and not isinstance(exc, ModelUnavailable):
+                log.exception("Chat turn failed")  # our bug
+            lang = language(conversation, body.message)
+            text = say("transit_down" if down else "model_down", lang)
             said.append(text)
             trace.note(error=type(exc).__name__)
             yield _frame("error", {"code": "UNAVAILABLE", "text": text})
@@ -143,8 +111,9 @@ class _Stream(StreamingResponse):
 )
 async def chat(body: ChatIn, request: Request) -> StreamingResponse:
     """One turn of a conversation, as server-sent events: `conversation` first, then any
-    of `text`, `confirm_places`, `options`, `walk_suggestion`, `trip_started`, `error`, and
-    `done` last. After the action `end` (or arriving) the conversation is gone (404)."""
+    of `text`, `confirm_places`, `options`, `walk_suggestion`, `open_route`, `trip_started`,
+    `next_destination`, `error`, and `done` last. After the action `end` the conversation is
+    gone (404), except on arriving at a stop on the way: then `continue_trip` goes on."""
     state = request.app.state
     limit = state.settings.message_max_chars
     if body.message and len(body.message) > limit:

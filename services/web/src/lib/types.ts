@@ -197,4 +197,5 @@ export type Action =
   | { type: "by_bus" }
   | { type: "start_trip"; option_id: string }
   | { type: "end"; reason: "arrived" | "fresh_start" }
-  | { type: "replan" };
+  | { type: "replan" }
+  | { type: "continue_trip" };

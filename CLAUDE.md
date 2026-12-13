@@ -10,7 +10,7 @@ A web app for bus riders in Israel. Other apps say when the bus is scheduled; Pu
 ```
 services/
   transit/      Python (uv). All bus data and rules, REST + MCP server, owns Postgres
-  assistant/    Python (uv). LangGraph chat agent: one run per conversation (docs/chat-graph.md), owns no data
+  assistant/    Python (uv). LangGraph chat agent: a tool loop with two approval gates (docs/chat-graph.md), owns no data
   web/          Next.js + shadcn/ui + react-leaflet. The only API the browser calls
 contracts/openapi/   OpenAPI files per service, generated, checked in CI
 deploy/              systemd units (step 14)
@@ -55,7 +55,7 @@ npx playwright test                       # from step 13
 - Only `services/transit/.../stride.py` knows Stride's URLs and fields. It returns our own types and owns timeouts and retries. Nothing else imports `httpx` for Stride.
 - Only `services/transit/.../walking.py` knows OSRM (our walking-routes engine): its paths, parameters and answers. When it doesn't answer, walks are the straight-line estimate.
 - Only `services/transit/.../gtfs_feed.py` knows the Ministry of Transport GTFS URL and file format. Outside the `gtfs` schema a stop is identified by its sign `code` (not unique: a station's platforms share it), never by GTFS `stop_id`.
-- `transit` is the data and the rules. `assistant` only calls transit's MCP tools and owns no data (conversation state in memory, 1 h). `web` renders and forwards, it computes nothing.
+- `transit` is the data and the rules. `assistant` only calls transit's MCP tools and owns no data (conversation state in memory, 4 h). `web` renders and forwards, it computes nothing.
 - The browser only calls `web`'s `/api/v1/*` route handlers, never `transit` or `assistant` directly.
 - Expanded cards, the map and tracking call `transit` directly, never through the LLM, so they work when the LLM is down.
 
@@ -68,7 +68,8 @@ npx playwright test                       # from step 13
 - `tests/test_api_conventions.py` enforces `/v1/` paths, lowercase kebab-case segments and problem+json errors for every endpoint.
 
 **Behaviour**
-- Any number in a chat reply must come from a tool result. Otherwise retry once, then use a template sentence.
+- The model never writes a number: code writes every sentence that has one and the model places it by its marker. Otherwise retry once, then use the ready sentences alone.
+- Only the rider's tap confirms places or starts a trip; never give the model a tool for either.
 - Colour thresholds, walking radius, reliability window, cache age and similar values are settings, not constants in code.
 - Off-topic messages get *"I can help with bus trips"*.
 
@@ -88,4 +89,4 @@ Use the project skills in `.claude/skills/` when the task matches:
 |---|---|
 | `add-mcp-tool` | Adding or changing an MCP tool |
 | `stride-api` | Writing or debugging code that calls the Stride API, or recording a Stride test fixture |
-| `agent-node` | Adding or changing a LangGraph node in `assistant` |
+| `agent-node` | Adding or changing a tool, gate, button, event or prompt in `assistant`'s LangGraph chat |

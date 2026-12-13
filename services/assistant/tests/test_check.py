@@ -1,83 +1,69 @@
 import pytest
-from samples import BUS, OPTION, arrivals, reliability
 
-from assistant.check import problem
-from assistant.facts import facts_for
+from assistant.check import fill, language_of
 
-FACTS = facts_for(OPTION, arrivals(BUS), reliability(), "en")
+READY = {"s1": "Line 40 is expected at Allenby at 14:10.", "s2": "קו 40 בזמן ב-62%."}
 
 
-def check(reply, lang="en"):
-    return problem(reply, FACTS, lang=lang, max_chars=500)
+def check(reply, lang="en", names=()):
+    return fill(reply, READY, lang=lang, max_chars=200, names=list(names))
 
 
 @pytest.mark.parametrize(
-    "reply",
+    ("reply", "shown"),
     [
-        "Line 40 is orange: on time 62% over the last 30 days, and green needs 70%.",
-        "It should be at Menahem Begin Road/Allenby at 14:10, 2 minutes early.",
-        "The bus is due in 7 minutes. Its GPS is 12 minutes old.",
-        "Usually 3 minutes late, 11 on a bad day (84 buses).",
-        "You board at 14:12.",
+        ("Good news! [s1] Anything else?", f"Good news! {READY['s1']} Anything else?"),
+        ("[s1]", READY["s1"]),
+        ("Where do you want to go?", "Where do you want to go?"),
+        ("How many minutes do you need?", "How many minutes do you need?"),
     ],
 )
-def test_accepts(reply):
-    assert check(reply) is None
+def test_accepts(reply, shown):
+    assert check(reply) == (shown, None)
 
 
 def test_accepts_hebrew():
-    assert check("קו 40 כתום: בזמן ב-62% מהמקרים, וצפוי ב-14:10.", "he") is None
+    assert check("יש חדשות טובות. [s2]", "he")[1] is None
 
 
 @pytest.mark.parametrize(
-    "reply",
+    ("reply", "lang", "why"),
     [
-        "It is on time 85% of the time.",
-        "It arrives at 14:13.",
-        "About 1.5 minutes late.",
-        "Due in 8 minutes.",
-        "קו 40 כתום.",
-        "",
-        "very long " * 60,
+        ("It comes in 5 minutes.", "en", "number"),
+        ("It comes in five minutes. [s1]", "en", "number"),
+        ("In half an hour.", "en", "number"),
+        ("הוא מגיע בעוד חמש דקות.", "he", "number"),
+        ("בעוד חצי שעה.", "he", "number"),
+        ("קו 40 מגיע.", "he", "number"),
+        ("[s7] is it.", "en", r"\[s7\]"),
+        ("  ", "en", "empty"),
+        ("very long " * 60, "en", "longer"),
+        ("קו טוב.", "en", "English"),
+        ("A good line.", "he", "Hebrew"),
+        ("Автобус опаздывает.", "en", "English"),
     ],
-    ids=["percent", "time", "decimal", "minutes", "wrong-language", "empty", "too-long"],
 )
-def test_rejects(reply):
-    assert check(reply)
+def test_rejects(reply, lang, why):
+    import re
+
+    _, wrong = check(reply, lang)
+    assert wrong and re.search(why, wrong)
 
 
-def test_rejects_english_when_hebrew_was_asked():
-    assert check("Line 40 is orange.", "he")
-
-
-def test_says_which_number():
-    assert "85" in check("On time 85% of the time.")
-
-
-HEBREW_FACTS = facts_for(OPTION, arrivals(BUS), reliability(), "he")
+def test_place_names_are_not_the_models_words():
+    assert check("Is it רחוב הרצל 5?", names=["רחוב הרצל 5"])[1] is None
+    assert check("Is it רחוב הרצל 5?")[1]
 
 
 @pytest.mark.parametrize(
-    ("reply", "lang"),
+    ("message", "lang"),
     [
-        (f"Line 40 should be at {OPTION.stop_he} soon.", "he"),  # English around a name
-        ("Автобус номер 40 опаздывает.", "en"),
-        ("Автобус номер 40 опаздывает.", "he"),
+        ("take me to דיזנגוף", "en"),
+        ("לעזריאלי עכשיו", "he"),
+        ("אל Azrieli", "he"),  # a tie: the first word
+        ("8:30", "he"),  # no words: as before
     ],
 )
-def test_rejects_another_language(reply, lang):
-    assert problem(reply, HEBREW_FACTS, lang=lang, max_chars=500)
-
-
-def test_hebrew_with_gps_and_an_english_stop_name_is_hebrew():
-    reply = "קו 40 עוצר ב-Menahem Begin Road/Allenby, וה-GPS שלו מלפני 12 דקות."
-    assert problem(reply, FACTS, lang="he", max_chars=500) is None
-
-
-def test_check_allows_change_numbers():
-    facts = {"changes": [{"slack_min": 4, "next_bus_in_min": 55}], "catchable": True}
-    assert (
-        problem("You have 4 minutes; the next is in 55.", facts, lang="en", max_chars=500) is None
-    )
-    wrong = problem("You have 1 minute.", facts, lang="en", max_chars=500)
-    assert wrong and "1" in wrong  # True is not the number 1
+def test_language(message, lang):
+    assert language_of(message, "he") == lang
+    assert language_of("8:30", "en") == "en"

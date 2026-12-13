@@ -5,13 +5,13 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from fakes import FakeModel, FakeTransit, place, said
+from fakes import FakeModel, FakeTransit, find, place, plan, says
 from fastapi.testclient import TestClient
 from test_problems import assert_problem
 
 from assistant.main import create_app
+from assistant.model import ModelUnavailable
 from assistant.transit_tools import TransitUnavailable
-from assistant.understand import ModelUnavailable
 from assistant.words import say
 
 HERE = {"lat": 32.0741, "lon": 34.7922}
@@ -38,7 +38,7 @@ def post(c: TestClient, **body):
 
 def test_stream(settings):
     transit = FakeTransit({"עזריאלי": [place("עזריאלי")]})
-    model = FakeModel(said(language="he", destination="עזריאלי", time="now"))
+    model = FakeModel(find("עזריאלי"), plan(destination="p1"))
     with client(settings, model, transit) as c:
         r = post(c, message="  לעזריאלי עכשיו  ")
     assert r.headers["content-type"].startswith("text/event-stream")
@@ -46,27 +46,26 @@ def test_stream(settings):
     got = events(r)
     assert [name for name, _ in got] == ["conversation", "text", "confirm_places", "done"]
     assert "עזריאלי" in r.text and "\\u05" not in r.text
-    assert model.calls[0]["message"] == "לעזריאלי עכשיו"
+    heard = json.loads(model.calls[0]["messages"][-1]["content"])
+    assert heard["message"] == "לעזריאלי עכשיו"
 
 
 def test_continues_the_conversation(settings):
-    model = FakeModel(said(destination="Azrieli"), said(intent="change_trip"))
+    model = FakeModel(says("When?"), says("Sure."))
     with client(settings, model) as c:
-        first = events(post(c, message="to Azrieli"))
-        conversation = first[0][1]["conversation_id"]
-        events(post(c, conversation_id=conversation, message="hm"))
-    assert model.calls[1]["trip"].destination_text == "Azrieli"
-    assert model.calls[1]["asked"] == "time"
+        conversation = events(post(c, message="to Azrieli"))[0][1]["conversation_id"]
+        events(post(c, conversation_id=conversation, message="now"))
+    assert "to Azrieli" in str(model.calls[1]["messages"])
 
 
 SORT = {"type": "set_sort", "sort": "fastest"}
 
 
 def test_button(settings):
-    with client(settings, FakeModel(said(language="he"))) as c:
+    with client(settings, FakeModel(says("לאן נוסעים?"))) as c:
         conversation = events(post(c, message="היי"))[0][1]["conversation_id"]
         got = events(post(c, conversation_id=conversation, action=SORT))
-    # The first wait takes messages only: the button changes nothing (chat-graph design).
+    # No card is open: the button changes nothing.
     assert [name for name, _ in got] == ["conversation", "done"]
 
 
@@ -111,16 +110,14 @@ def test_model_down_answers_in_the_messages_language(settings, message, lang):
 
 def test_transit_down(settings):
     transit = FakeTransit({"Azrieli": TransitUnavailable("down")})
-    model = FakeModel(said(destination="Azrieli", time="now"))
-    with client(settings, model, transit) as c:
+    with client(settings, FakeModel(find("Azrieli")), transit) as c:
         got = events(post(c, message="to Azrieli now"))
     assert got[1] == ("error", {"code": "UNAVAILABLE", "text": say("transit_down", "en")})
 
 
 def test_transit_down_after_a_mixed_message_keeps_its_language(settings):
     transit = FakeTransit({"דיזנגוף": TransitUnavailable("down")})
-    model = FakeModel(said(language="en", destination="דיזנגוף", time="now"))
-    with client(settings, model, transit) as c:
+    with client(settings, FakeModel(find("דיזנגוף")), transit) as c:
         got = events(post(c, message="take me to דיזנגוף now"))
     assert got[1][1]["text"] == say("transit_down", "en")
 
@@ -169,18 +166,18 @@ def test_one_turn_at_a_time_per_conversation(settings):
     log: list[str] = []
 
     class SlowModel:
-        async def understand(self, message, **_):
-            log.append(f"start {message}")
+        async def reply(self, messages, **_):
+            log.append("start")
             await asyncio.sleep(0.2)
-            log.append(f"end {message}")
-            return said()
+            log.append("end")
+            return says("Yes?")
 
     with client(settings, SlowModel()) as c:
         conversation = events(post(c, message="a"))[0][1]["conversation_id"]
         log.clear()
         with ThreadPoolExecutor(2) as pool:
             list(pool.map(lambda m: post(c, conversation_id=conversation, message=m), "bc"))
-    assert [entry.split()[0] for entry in log] == ["start", "end", "start", "end"]
+    assert log == ["start", "end", "start", "end"]
 
 
 def test_v1_routes_declare_problem_errors(settings):
@@ -225,18 +222,19 @@ def test_the_by_bus_button_is_an_action():
     assert body.action.type == "by_bus"
 
 
-def test_the_replan_button_is_an_action():
+@pytest.mark.parametrize("kind", ["replan", "continue_trip"])
+def test_the_trip_screens_buttons_are_actions(kind):
     from assistant.api import ChatIn
 
-    body = ChatIn.model_validate({"conversation_id": "c1", "action": {"type": "replan"}})
-    assert body.action.type == "replan"
+    body = ChatIn.model_validate({"conversation_id": "c1", "action": {"type": kind}})
+    assert body.action.type == kind
 
 
 # --- the chat graph's actions and endings (chat-graph design) ---------------------------
 
 
 def test_end_ends_the_conversation_and_later_requests_404(settings):
-    with client(settings, FakeModel(said(language="he"))) as c:
+    with client(settings, FakeModel(says("לאן נוסעים?"))) as c:
         conversation = events(post(c, message="היי"))[0][1]["conversation_id"]
         got = events(
             post(c, conversation_id=conversation, action={"type": "end", "reason": "fresh_start"})
@@ -261,7 +259,7 @@ def test_start_trip_and_end_are_actions():
 
 
 def test_an_expired_conversation_is_404_and_its_thread_is_deleted(settings):
-    with client(settings, FakeModel(said(language="he"))) as c:
+    with client(settings, FakeModel(says("לאן נוסעים?"))) as c:
         store = c.app.state.store
         clock = [0.0]
         store._clock = lambda: clock[0]
@@ -273,7 +271,8 @@ def test_an_expired_conversation_is_404_and_its_thread_is_deleted(settings):
         assert not c.app.state.graph.checkpointer.get_tuple(config)
 
 
-def test_the_chat_description_lists_trip_started(settings):
+def test_the_chat_description_lists_the_events(settings):
     with client(settings, FakeModel()) as c:
         description = c.app.openapi()["paths"]["/v1/chat"]["post"]["description"]
-    assert "trip_started" in description
+    for event in ("trip_started", "open_route", "next_destination"):
+        assert event in description
