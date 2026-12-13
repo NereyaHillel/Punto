@@ -149,6 +149,25 @@ describe("sending", () => {
     await waitFor(() => expect(input().disabled).toBe(false));
   });
 
+  it("shows that an answer is on its way, until it is here", async () => {
+    let end = () => {};
+    const stream = new ReadableStream<Uint8Array>({
+      start: (c) => {
+        end = () => {
+          c.enqueue(new TextEncoder().encode(reply("שלום")));
+          c.close();
+        };
+      },
+    });
+    stubFetch(sse(stream));
+    render(<Chat />);
+    ask(EXAMPLE);
+    expect(await screen.findByRole("status", { name: "טוען" })).toBeTruthy();
+    end();
+    await screen.findByText("שלום");
+    await waitFor(() => expect(screen.queryByRole("status", { name: "טוען" })).toBeNull());
+  });
+
   it("sends nothing for a blank message", () => {
     const fetch = stubFetch();
     render(<Chat />);

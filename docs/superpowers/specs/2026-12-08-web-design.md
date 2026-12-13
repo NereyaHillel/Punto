@@ -1,5 +1,7 @@
 # The web app (design for steps 11-13)
 
+> The look described here is replaced by the [redesign](2026-12-13-redesign-design.md) (2026-12-13). The behaviour still holds where that design does not change it.
+
 Workflow steps 11 (shell), 12 (chat flow) and 13 (tracking + Playwright). Spec: [§2](../../spec.md#2-the-solution), [§3](../../spec.md#3-user-flow), §4 (`web`). **Screens (approved mockup):** [Punto mockup](https://claude.ai/artifact/CKnDesD8bUbURVMfvYxtpG).
 
 ## Intent

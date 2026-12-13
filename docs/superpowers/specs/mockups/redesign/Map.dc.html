@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="he">
+<head>
+<meta charset="utf-8">
+<title>מפת המסלול</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&family=Secular+One&display=swap">
+<style>
+body{margin:0}
+a{color:#1B4FD1}a:hover{color:#142038}
+</style>
+</helmet>
+<div dir="rtl" style="position: relative; display: flex; flex-direction: column; width: 390px; height: 844px; box-sizing: border-box; overflow: hidden; background: #F2F4F7; color: #142038; font-family: 'IBM Plex Sans Hebrew', sans-serif">
+  <header style="flex: none; display: flex; flex-direction: column; padding: 8px 20px 18px; background: #142038; color: #FFFFFF">
+    <div style="display: flex; align-items: center; justify-content: space-between">
+      <a href="Options.dc.html" style="display: flex; align-items: center; gap: 6px; height: 44px; color: #FFFFFF; font-size: 15px; text-decoration: none"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg>לצ'אט</a>
+      <span style="font-size: 15px">שוהם מרכז · מגיעים <b style="font-weight: 600">13:00</b></span>
+    </div>
+    <div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-top: 10px">
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <h1 style="margin: 0; font-family: 'Secular One', sans-serif; font-weight: 400; font-size: 30px; line-height: 1.1; white-space: nowrap">עוד 2 תחנות</h1>
+        <span style="font-size: 16px; line-height: 1.4">עד ההחלפה בצומת חבל מודיעין</span>
+      </div>
+      <span style="font-family: 'Secular One', sans-serif; font-size: 34px; line-height: 1.1">12:45</span>
+    </div>
+  </header>
+  <div style="flex: none; display: flex; align-items: center; gap: 9px; padding: 9px 20px; background: #FFF4E5; color: #9A5300">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" style="flex: none"><circle cx="9" cy="9" r="7.5" stroke="#9A5300" stroke-width="2"></circle><path d="M9 1.5A7.5 7.5 0 0 1 9 16.5Z" fill="#9A5300"></path></svg>
+    <span style="font-size: 14px; line-height: 1.45"><b style="font-weight: 600">כדאי לשים לב.</b> חיבור צפוף: יש לכם 3 דק'.</span>
+  </div>
+  <main style="flex: 1; min-height: 0; position: relative; overflow: hidden; background: #E3E8EF">
+    <svg role="img" aria-label="מפת המסלול: קו 173 ואחריו קו 444" width="390" height="640" viewBox="0 0 390 640" fill="none" style="display: block">
+      <path d="M0 0H150L120 130L0 170ZM230 250L390 210V420L250 440ZM0 420L130 400L110 640H0Z" fill="#F2F4F7"></path>
+      <path d="M-10 60L400 20M-10 210L400 160M-10 330L400 292M-10 470L400 420M-10 590L400 560" stroke="#FFFFFF" stroke-width="7"></path>
+      <path d="M50 -10L20 650M150 -10L120 650M248 -10L262 650M350 -10L362 650" stroke="#FFFFFF" stroke-width="7"></path>
+      <path d="M-10 420C90 360 120 250 200 230S340 120 400 40" stroke="#C5CCD8" stroke-width="20"></path><path d="M-10 420C90 360 120 250 200 230S340 120 400 40" stroke="#FFFFFF" stroke-width="16"></path>
+      <g stroke-linecap="round" stroke-linejoin="round">
+        <path d="M336 50L339 102Q340 118 326 130L286 164" stroke="#FFFFFF" stroke-width="13"></path><path d="M286 164L236 208Q222 222 204 229L176 240" stroke="#FFFFFF" stroke-width="13"></path><path d="M152 268L112 322Q100 338 82 354L66 400" stroke="#FFFFFF" stroke-width="13"></path>
+        <path d="M336 50L339 102Q340 118 326 130L286 164" stroke="#9AA5B5" stroke-width="8"></path>
+        <path d="M286 164L236 208Q222 222 204 229L176 240" stroke="#1B4FD1" stroke-width="8"></path>
+        <path d="M176 240L152 268" stroke="#9AA5B5" stroke-width="7" stroke-dasharray="0 10"></path>
+        <path d="M152 268L112 322Q100 338 82 354L66 400" stroke="#6F8FDC" stroke-width="8"></path>
+        <path d="M66 400L98 420" stroke="#9AA5B5" stroke-width="7" stroke-dasharray="0 10"></path>
+      </g>
+      <circle cx="336" cy="50" r="8" fill="#FFFFFF" stroke="#9AA5B5" stroke-width="4"></circle>
+      <circle cx="334" cy="122" r="4" fill="#FFFFFF"></circle><circle cx="236" cy="208" r="4" fill="#FFFFFF"></circle><circle cx="107" cy="329" r="4" fill="#FFFFFF"></circle>
+      <circle cx="176" cy="240" r="9" fill="#FFFFFF" stroke="#1B4FD1" stroke-width="5"></circle>
+      <circle cx="152" cy="268" r="8" fill="#FFFFFF" stroke="#6F8FDC" stroke-width="4"></circle>
+      <circle cx="66" cy="400" r="8" fill="#FFFFFF" stroke="#6F8FDC" stroke-width="4"></circle>
+      <rect x="92" y="412" width="18" height="18" rx="4" fill="#142038" stroke="#FFFFFF" stroke-width="3"></rect>
+      <circle cx="286" cy="164" r="21" fill="#1B4FD1" stroke="#FFFFFF" stroke-width="4"></circle><path d="M278 155H294V169H278ZM278 162H294M281 169V173M291 169V173" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+    </svg>
+    <span style="position: absolute; left: 262px; top: 82px; padding: 0 8px; border-radius: 7px; background: #FFC928; border: 2px solid #FFFFFF; font-family: 'Secular One', sans-serif; font-size: 18px; line-height: 28px">173</span><span style="position: absolute; left: 50px; top: 282px; padding: 0 8px; border-radius: 7px; background: #FFC928; border: 2px solid #FFFFFF; font-family: 'Secular One', sans-serif; font-size: 18px; line-height: 28px">444</span><span style="position: absolute; left: 188px; top: 18px; width: 132px; box-sizing: border-box; padding: 4px 9px; border-radius: 9px; background: #FFFFFF; border: 1px solid #DDE2EA; font-size: 14px; line-height: 1.35; font-weight: 600">ברקת<br><span style="font-size: 13px; font-weight: 400; color: #4A5568">עליתם כאן 12:36</span></span><span style="position: absolute; left: 194px; top: 244px; width: 156px; box-sizing: border-box; padding: 4px 9px; border-radius: 9px; background: #FFFFFF; border: 1px solid #DDE2EA; font-size: 14px; line-height: 1.35; font-weight: 600">צומת חבל מודיעין<br><span style="font-size: 13px; font-weight: 400; color: #4A5568">יורדים כאן 12:45</span></span><span style="position: absolute; left: 120px; top: 396px; width: 112px; box-sizing: border-box; padding: 4px 9px; border-radius: 9px; background: #FFFFFF; border: 1px solid #DDE2EA; font-size: 14px; line-height: 1.35; font-weight: 600">שוהם מרכז<br><span style="font-size: 13px; font-weight: 400; color: #4A5568">מגיעים 13:00</span></span>
+    <span dir="ltr" style="position: absolute; left: 8px; bottom: 8px; padding: 1px 5px; border-radius: 4px; background: #FFFFFF; font-size: 11px; color: #4A5568">© OpenStreetMap</span>
+    <span style="position: absolute; right: 12px; bottom: 8px; padding: 3px 9px; border-radius: 12px; background: #FFFFFF; font-size: 13px; color: #4A5568">עודכן 12:40</span>
+  </main>
+  <nav aria-label="תצוגה" style="flex: none; display: flex; gap: 4px; margin: 10px 16px 18px; padding: 4px; border-radius: 30px; background: #FFFFFF; border: 2px solid #142038">
+    <a href="Stops.dc.html" style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; height: 48px; border-radius: 24px; background: transparent; color: #142038; font-size: 16px; font-weight: 600; text-decoration: none"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#142038" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2.5"></circle><circle cx="6" cy="19" r="2.5"></circle><path d="M6 7.5V16.5M12 5H21M12 19H21"></path></svg>תחנות</a>
+    <a href="Map.dc.html" aria-current="page" style="flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; height: 48px; border-radius: 24px; background: #142038; color: #FFFFFF; font-size: 16px; font-weight: 600; text-decoration: none"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6L9 3L15 6L21 3V18L15 21L9 18L3 21ZM9 3V18M15 6V21"></path></svg>מפה</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -20,7 +20,11 @@ export const metadata: Metadata = {
   description: "האם האוטובוס באמת בדרך, וכמה לסמוך על הדקות.",
 };
 
-export const viewport: Viewport = { themeColor: "#ffffff" };
+export const viewport: Viewport = {
+  themeColor: "#f2f4f7",
+  // An open keyboard makes the page shorter instead of covering the message box.
+  interactiveWidget: "resizes-content",
+};
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

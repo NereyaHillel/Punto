@@ -28,7 +28,7 @@ export function Composer({
         if (!message || disabled) return;
         if (onSend(message) !== false) setText("");
       }}
-      className="flex items-center gap-2.5 border-t bg-white px-4 pt-3 pb-[max(1.125rem,env(safe-area-inset-bottom))]"
+      className="on-light mx-4 mt-2.5 mb-[max(1.125rem,env(safe-area-inset-bottom))] flex h-[60px] shrink-0 items-center gap-2 rounded-full border-2 border-ink bg-white ps-4 pe-[5px] text-ink focus-within:border-road lg:mx-6 lg:mb-6"
     >
       <label htmlFor="message" className="sr-only">
         {strings.composer.label}
@@ -43,13 +43,13 @@ export function Composer({
         disabled={disabled}
         onChange={(event) => setText(event.target.value)}
         placeholder={placeholder}
-        className="h-12 flex-1 rounded-full bg-[#f8f9fb] px-[1.125rem] text-base md:text-base"
+        className="h-11 flex-1 border-0 bg-transparent px-1 text-base focus-visible:ring-0 disabled:bg-transparent md:text-base"
       />
       <Button
         type="submit"
         aria-label={strings.composer.send}
         disabled={disabled}
-        className="size-12 rounded-full"
+        className="size-[46px] rounded-full"
       >
         {/* The arrow points the way Hebrew reads. */}
         <SendHorizontal className="size-5 -scale-x-100" aria-hidden="true" />

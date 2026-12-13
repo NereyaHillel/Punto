@@ -32,9 +32,9 @@ describe("trip map lines", () => {
   it("buses are solid whatever their state; only walks are dotted, in grey", () => {
     for (const state of ["done", "riding", "waiting"] as const) expect(lineStyle[state]).not.toHaveProperty("dash");
     expect(lineStyle).toEqual({
-      done: { color: "#9aa5b5", width: 6 },
-      riding: { color: "#1b4fd1", width: 6 },
-      waiting: { color: "#6f8fdc", width: 5 },
+      done: { color: "#9aa5b5", width: 8 },
+      riding: { color: "#1b4fd1", width: 8 },
+      waiting: { color: "#6f8fdc", width: 8 },
     });
     expect(WALK).toMatchObject({ color: "#9aa5b5", cap: "round" });
     expect(WALK.dash.length).toBeGreaterThan(0);
@@ -78,6 +78,34 @@ describe("the trip map", () => {
     const classes = FakeMarker.all.map((m) => m.getElement().innerHTML);
     expect(classes.some((c) => c.includes("punto-bus punto-bus-estimated"))).toBe(true);
     expect(classes.some((c) => c.includes("punto-pin-origin"))).toBe(true);
+  });
+
+  const plates = () => FakeMarker.all.filter((m) => !m.removed && "plate" in m.getElement().dataset);
+
+  it("a plate halfway along each bus's line", () => {
+    show({ shapes: [[[32, 34.9], [32.01, 34.9], [32.04, 34.9]], null] });
+    expect(plates().map((m) => m.getElement().textContent)).toEqual(["173", "444"]);
+    expect(plates()[0].lngLat[0]).toBeCloseTo(34.9);
+    expect(plates()[0].lngLat[1]).toBeCloseTo(32.02);
+  });
+
+  it("a refresh adds no plate and moves none", () => {
+    const { rerender, all } = show();
+    const before = plates();
+    rerender(<TripMap {...all} legs={[{ ...RIDING_173, stops_to_go: 1 }, WAITING_444]} />);
+    expect(plates()).toEqual(before);
+  });
+
+  it("a line's name is text, never HTML", () => {
+    show({ legs: [{ ...RIDING_173, line: { ...RIDING_173.line, short_name: "<b>1</b>" } }], shapes: [null] });
+    expect(plates()[0].getElement().querySelector("b")).toBeNull();
+  });
+
+  it("names the stops where the rider boards or gets off, not those between", () => {
+    const { map } = show();
+    const names = data(map, "trip-names").features.map((f) => f.properties.name);
+    expect(names).toEqual(["ברקת", "צומת חבל מודיעין", "חבל מודיעין", "שוהם מרכז"]);
+    expect(layer(map, "trip-names").layout).toMatchObject({ "text-field": ["get", "name"] });
   });
 
   it("frames the trip once, not on every refresh", () => {

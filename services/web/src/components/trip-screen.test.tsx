@@ -2,9 +2,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AppFrame } from "@/components/app-frame";
+import { TripMap } from "@/components/trip-map-loader";
 import { TripScreen } from "@/components/trip-screen";
 import { JOURNEY, RIDING, RIDING_173, WAITING_444 } from "@/lib/trip-samples";
 import type { JourneyTracking } from "@/lib/types";
+import { useTripData } from "@/lib/use-trip-data";
+import { stubWidth } from "@/test/width";
 
 // The real map needs a browser; this stand-in lists what it was given.
 vi.mock("@/components/trip-map-loader", () => ({
@@ -16,14 +20,10 @@ vi.mock("@/components/trip-map-loader", () => ({
 }));
 
 let answers: (JourneyTracking | null)[] = [];
-let wide = false;
+let resizeTo: (wide: boolean) => void;
 beforeEach(() => {
   answers = [RIDING];
-  wide = false;
-  vi.stubGlobal("matchMedia", (q: string) => ({
-    matches: wide && q.includes("1024"), media: q,
-    addEventListener: () => {}, removeEventListener: () => {},
-  }));
+  resizeTo = stubWidth(false);
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
@@ -39,54 +39,106 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const show = (props: Partial<Parameters<typeof TripScreen>[0]> = {}) =>
-  render(<TripScreen journey={JOURNEY} startedAt="2026-12-09T12:34:00+02:00" onBack={vi.fn()} onReplan={vi.fn()} {...props} />);
+const TRIP = { journey: JOURNEY, startedAt: "2026-12-09T12:34:00+02:00" };
+type Shown = Partial<Omit<Parameters<typeof TripScreen>[0], "data">> & { destination?: [number, number] };
+
+/** The trip as the chat shows it: in the sidebar, with its map beside it when there is room. */
+function Trip({ destination, ...props }: Shown) {
+  const data = useTripData(TRIP, destination)!;
+  return (
+    <AppFrame
+      sidebar={<TripScreen data={data} onBack={vi.fn()} onReplan={vi.fn()} {...props} />}
+      map={data.map && <TripMap {...data.map} />}
+    />
+  );
+}
+const show = (props: Shown = {}) => render(<Trip {...props} />);
+const riding = () => screen.findByRole("region", { name: "קו 173 · אתם עליו" });
+/** A stop's row, by its name. */
+const row = (region: HTMLElement, name: string) => within(region).getByText(name).closest("li")!;
 const leg = (n: number) => screen.getAllByRole("region")[n];
 
 describe("the trip screen", () => {
   it("lists each bus's stops with marks, the dot and the walk", async () => {
     show();
-    await screen.findByText("אתם עליו");
+    await riding();
     const first = within(leg(0));
-    expect(first.getByText("ברקת · עליתם כאן")).toBeTruthy();
-    expect(first.getByText("צומת חבל מודיעין · יורדים כאן")).toBeTruthy();
+    expect(first.getByText("האוטובוס כאן")).toBeTruthy();
+    expect(row(leg(0), "ברקת").textContent).toContain("עליתם כאן");
+    expect(row(leg(0), "ברקת").textContent).toMatch(/12:35.*12:36/); // the timetable's, then expected
+    expect(row(leg(0), "צומת חבל מודיעין").textContent).toContain("יורדים כאן");
     // The dot after the second stop (bus_after 1).
     const items = leg(0).querySelectorAll("li");
     expect(items[2].getAttribute("data-bus")).toBe("here");
     expect(screen.getByText("הולכים 116 מ' (2 דק') לחבל מודיעין")).toBeTruthy();
     expect(screen.getByText("3 דק' לפני ה-444 · אם תפספסו: הבא בעוד 55 דק'")).toBeTruthy();
     expect(screen.getByText("הולכים 2 דק' ליעד · מגיעים 13:00")).toBeTruthy();
-    expect(screen.getByText("שוהם מרכז")).toBeTruthy(); // the destination in the header
+    expect(within(screen.getByRole("banner")).getByText("שוהם מרכז")).toBeTruthy(); // the destination
   });
 
-  it("one solid line runs through every dot: no gaps, no dashes", async () => {
-    answers = [{ ...RIDING, legs: [{ ...RIDING_173, bus: { ...RIDING_173.bus, source: "estimated", gps_age_min: null } }, WAITING_444] }];
-    const { container } = show();
-    await screen.findByText("אתם עליו");
-    for (const n of [0, 1]) {
-      const rows = [...leg(n).querySelectorAll("li")];
-      const rails = rows.map((li) => li.querySelector<HTMLElement>("[data-rail]"));
-      expect(rails.every(Boolean)).toBe(true); // the bus's own row too
-      expect(rails[0]!.style.top).not.toBe("0px"); // starts at the first dot
-      expect(rails.at(-1)!.style.height).not.toBe(""); // ends at the last dot
-      for (const rail of rails.slice(1, -1)) expect([rail!.style.top, rail!.style.bottom]).toEqual(["0px", "0px"]);
-    }
-    expect(container.querySelector("[class*=dashed], [class*=dotted]")).toBeNull();
+  it("one line runs through the whole trip: buses, the change and the last walk", async () => {
+    show();
+    await riding();
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-row]")];
+    expect(rows.map((el) => el.dataset.row)).toEqual(["stop", "stop", "bus", "stop", "stop", "walk", "stop", "stop", "stop", "end"]);
+    const halves = rows.map((el) => [...el.querySelectorAll<HTMLElement>("[data-stretch]")].map((h) => h.dataset.stretch));
+    expect(halves).toEqual([
+      ["passed"], ["passed", "passed"], ["passed", "ahead"], ["ahead", "ahead"], ["ahead", "walk"],
+      ["walk", "walk"],
+      ["walk", "later"], ["later", "later"], ["later", "walk"], ["walk"],
+    ]);
+  });
+
+  it("each bus's plate is where it is boarded", async () => {
+    show();
+    await riding();
+    const plates = [...document.querySelectorAll("[data-row=stop] [data-plate]")];
+    expect(plates.map((p) => p.textContent)).toEqual(["173", "444"]);
+    expect(plates.map((p) => /ברקת|חבל מודיעין/.test(p.closest("li")!.textContent!))).toEqual([true, true]);
+  });
+
+  it("the trust and its reason are under the header, until the rider arrives", async () => {
+    show();
+    await riding();
+    expect(screen.getByText("כדאי לשים לב")).toBeTruthy();
+    expect(screen.getByText("חיבור צפוף בצומת חבל מודיעין: יש לכם 4 דק'.")).toBeTruthy();
+    cleanup();
+    answers = [{ ...RIDING, current_leg: null }];
+    show();
+    await screen.findByRole("heading", { name: "הגעתם" });
+    expect(document.querySelector("[data-trust]")).toBeNull();
+  });
+
+  it("long names in the header wrap, they are never cut", async () => {
+    show();
+    const header = (await screen.findByRole("heading", { name: "עוד 2 תחנות" })).closest("header")!;
+    expect(header.innerHTML).not.toMatch(/truncate|line-clamp|whitespace-nowrap/);
+  });
+
+  it("crossing 1024 px keeps one map and doesn't load the trip again", async () => {
+    show();
+    await riding();
+    const loads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("journey-trackings")).length;
+    const before = loads();
+    act(() => resizeTo(true));
+    expect(screen.getAllByTestId("map")).toHaveLength(1);
+    expect(loads()).toBe(before);
+    expect(await riding()).toBeTruthy();
   });
 
   it("waiting and done legs look different", async () => {
     answers = [{ ...RIDING, current_leg: 1, legs: [{ ...RIDING_173, state: "done" }, { ...WAITING_444, state: "riding", bus_after: 0 }] }];
     show();
-    await screen.findByText("ירדתם");
+    await screen.findByRole("region", { name: "קו 173 · ירדתם" });
     expect(leg(0).getAttribute("data-state")).toBe("done");
     expect(leg(1).getAttribute("data-state")).toBe("riding");
   });
 
   it("a later bus is waiting", async () => {
     show();
-    await screen.findByText("אחר כך");
+    await screen.findByRole("region", { name: "קו 444 · אחר כך" });
     expect(leg(1).getAttribute("data-state")).toBe("waiting");
-    expect(within(leg(1)).getByText("חבל מודיעין · עולים כאן")).toBeTruthy();
+    expect(row(leg(1), "חבל מודיעין").textContent).toContain("עולים כאן");
   });
 
   it("an estimated bus says so", async () => {
@@ -104,18 +156,20 @@ describe("the trip screen", () => {
     const banner = await screen.findByRole("alert");
     expect(within(banner).getByText("האוטובוס כבר עבר")).toBeTruthy();
     expect(document.querySelector('[data-bus="here"]')).toBeNull();
-    expect(screen.queryByText("אתם עליו")).toBeNull();
+    expect(screen.queryByRole("region", { name: /אתם עליו/ })).toBeNull();
+    expect(screen.queryByText("עולים בברקת")).toBeNull();
     fireEvent.click(within(banner).getByRole("button", { name: "לתכנן מחדש מכאן" }));
     expect(onReplan).toHaveBeenCalledOnce();
   });
 
-  it("waiting for the first bus: no bus on the map, the next stop is where you board", async () => {
+  it("waiting for the first bus: no bus on the map, the header says where you board", async () => {
     const waiting = { ...RIDING_173, state: "waiting" as const, bus_after: -1, stops_to_go: 4 };
     answers = [{ ...RIDING, legs: [waiting, WAITING_444] }];
     show();
     fireEvent.click(await screen.findByRole("button", { name: "מפה" }));
     expect((await screen.findByTestId("map")).dataset.bus).toBe("no");
-    expect(screen.getByText("ברקת")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "קו 173" })).toBeTruthy();
+    expect(screen.getByText("עולים בברקת")).toBeTruthy();
     expect(screen.queryByText(/עוד \d+ תחנות/)).toBeNull();
   });
 
@@ -158,17 +212,17 @@ describe("the trip screen", () => {
     expect(screen.queryByRole("button", { name: "פספסתי את האוטובוס" })).toBeNull();
   });
 
-  it("the switch shows the map with shapes, walks and the next-stop card", async () => {
+  it("the switch shows the map with shapes and walks, under the same header", async () => {
     show();
-    await screen.findByText("אתם עליו");
+    await riding();
     fireEvent.click(screen.getByRole("button", { name: "מפה" }));
     const map = await screen.findByTestId("map");
     expect(map.dataset.legs).toBe("riding,waiting");
     expect(map.dataset.walks).toBe("1");
     await waitFor(() => expect(screen.getByTestId("map").dataset.shapes).toBe("2"));
-    expect(screen.getByText("התחנה הבאה")).toBeTruthy();
-    expect(screen.getByText("הזית")).toBeTruthy();
-    expect(screen.getByText("עוד 2 תחנות עד ההחלפה")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "עוד 2 תחנות" })).toBeTruthy();
+    expect(screen.getByText("עד ההחלפה בצומת חבל מודיעין")).toBeTruthy();
+    expect(screen.getByText(/12:40$/)).toBeTruthy(); // how fresh it is
   });
 
   it("draws the walks along their real paths, and the walk to the destination", async () => {
@@ -185,7 +239,7 @@ describe("the trip screen", () => {
       return base(input, init);
     });
     show({ destination: [32.05, 34.96] });
-    await screen.findByText("אתם עליו");
+    await riding();
     fireEvent.click(screen.getByRole("button", { name: "מפה" }));
     const map = await screen.findByTestId("map");
     expect(map.dataset.walks).toBe("2"); // the change, and from the last stop to the destination
@@ -195,23 +249,23 @@ describe("the trip screen", () => {
   });
 
   it("desktop shows both without the switch", async () => {
-    wide = true;
+    stubWidth(true);
     show();
-    await screen.findByText("אתם עליו");
+    await riding();
     expect(screen.getByTestId("map")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "מפה" })).toBeNull();
+    expect(screen.getAllByTestId("map")).toHaveLength(1);
   });
 
   it("a failed poll keeps the screen and shows the stale line", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-09T12:40:00+02:00") });
     answers = [RIDING, null];
     show();
-    await screen.findByText("אתם עליו");
+    await riding();
     expect(screen.getByText("מתעדכן כל 30 שניות · עודכן 12:40")).toBeTruthy();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(150_000);
     });
-    expect(screen.getByText("אתם עליו")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "קו 173 · אתם עליו" })).toBeTruthy();
     expect(screen.getByText("אין עדכון מאז 12:40")).toBeTruthy();
   });
 
@@ -224,7 +278,7 @@ describe("the trip screen", () => {
 
   it("asks only for /api/v1/*", async () => {
     show();
-    await screen.findByText("אתם עליו");
+    await riding();
     const urls = (fetch as unknown as { mock: { calls: [RequestInfo][] } }).mock.calls.map((c) => String(c[0]));
     expect(urls.every((u) => u.startsWith("/api/v1/"))).toBe(true);
   });

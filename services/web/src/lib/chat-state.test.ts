@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { initial, lastDestination, reduce, type State, type Update } from "@/lib/chat-state";
+import { initial, lastDestination, reduce, shownPlaces, type State, type Update } from "@/lib/chat-state";
 import type { ConfirmData, OptionsData, Place } from "@/lib/types";
 
 const place = (name: string): Place => ({ name, lat: 32, lon: 34.8 });
@@ -128,4 +128,24 @@ describe("the walk suggestion", () => {
     const used = reduce(state, { type: "walked", id: state.items[0].id });
     expect(used.items[0]).toMatchObject({ kind: "walk", used: true });
   });
+});
+
+describe("the places in view", () => {
+  const asked = (id: string): Update => ({ type: "event", event: { event: "confirm_places", data: confirm(id) } });
+  const done: Update = { type: "event", event: { event: "done", data: {} } };
+  const [A, B, C, D] = ["א", "ב", "ג", "ד"].map(place);
+  const first: Update[] = [asked("m1"), { type: "confirmed", id: 1, chosen: { origin: A, destination: B } }, done];
+
+  it("none before a confirmation", () => expect(shownPlaces(initial)).toBeNull());
+  it("the confirmed ones", () => expect(shownPlaces(run(...first))).toEqual({ origin: A, destination: B }));
+  it("none while a newer map waits", () => expect(shownPlaces(run(...first, asked("m2")))).toBeNull());
+  it("a confirmation that failed doesn't count", () =>
+    expect(shownPlaces(run(first[0], first[1], { type: "failed" }))).toBeNull());
+  it("after planning again only the destination is known", () =>
+    expect(shownPlaces(run(...first, { type: "replanned" }))).toEqual({ origin: null, destination: B }));
+  it("a new confirmation brings both back", () =>
+    expect(
+      shownPlaces(run(...first, { type: "replanned" }, asked("m2"), { type: "confirmed", id: 2, chosen: { origin: C, destination: D } })),
+    ).toEqual({ origin: C, destination: D }));
+  it("a fresh start clears them", () => expect(shownPlaces(run(...first, { type: "reset" }))).toBeNull());
 });

@@ -90,7 +90,10 @@ export class FakeMarker {
   getElement() {
     return this.options.element!;
   }
-  remove() {}
+  removed = false;
+  remove() {
+    this.removed = true;
+  }
 }
 
 export class FakePopup {

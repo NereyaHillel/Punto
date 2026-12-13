@@ -38,41 +38,57 @@ export function ConfirmCard({ item, busy = false, onConfirm, onChange }: Props) 
       stop_code: stop.code,
     });
 
+  // Confirmed: the places stay in view above the conversation (PlacesStrip).
+  if (item.status === "confirmed")
+    return (
+      <p data-kind="confirm" className="m-0 self-center rounded-full bg-sure-bg px-4 py-1.5 text-sm font-semibold text-sure">
+        {strings.confirm.confirmed}
+      </p>
+    );
+
   const row = (label: string, place: Place) => (
-    <div className="flex gap-2">
-      <span className="text-ink-soft">{label}</span>
-      <span className="font-medium">{place.name}</span>
+    <div className="flex min-h-10 flex-col justify-center">
+      <span className="text-[13px] leading-tight text-ink-soft">{label}</span>
+      <span className="text-[17px] leading-tight font-semibold">{place.name}</span>
     </div>
   );
 
   return (
     <div
       data-kind="confirm"
-      className={cn("flex w-full max-w-[22rem] flex-col gap-2.5 self-start rounded-2xl border bg-white p-3", !open && "opacity-80")}
+      className={cn("on-light flex w-full shrink-0 flex-col gap-3.5 overflow-hidden rounded-[20px] border bg-white p-4 text-ink", !open && "opacity-80")}
     >
+      {open && <h2 className="m-0 font-heading text-[26px] leading-tight">{strings.confirm.heading}</h2>}
       {open && (
         <div role="group" aria-label={strings.confirm.mapLabel}>
           <PlaceMap origin={from} destination={to} onMove={move} onStop={tapStop} />
-          <p className="mt-1 text-sm text-ink-soft">{strings.confirm.hint}</p>
+          <p className="m-0 mt-2 text-sm text-ink-soft">{strings.confirm.hint}</p>
         </div>
       )}
-      {row(strings.confirm.origin, from)}
-      {row(strings.confirm.destination, to)}
+      <div className="relative flex flex-col gap-3 ps-9">
+        <svg aria-hidden="true" width="20" height="72" viewBox="0 0 20 72" className="absolute start-0 top-1/2 -translate-y-1/2">
+          <path d="M10 10V62" stroke="var(--color-passed)" strokeWidth="5" strokeLinecap="round" strokeDasharray="0 10" />
+          <circle cx="10" cy="10" r="7" fill="#fff" stroke="var(--color-ink)" strokeWidth="5" />
+          <circle cx="10" cy="62" r="7" fill="#fff" stroke="var(--color-road)" strokeWidth="5" />
+        </svg>
+        {row(strings.confirm.origin, from)}
+        {row(strings.confirm.destination, to)}
+      </div>
       {open && (
         <div className="flex gap-2">
           <Button
             type="button"
             disabled={busy}
+            className="h-[50px] flex-2 rounded-full text-[17px] font-semibold"
             onClick={() => onConfirm({ origin: from, destination: to })}
           >
             {strings.confirm.confirm}
           </Button>
-          <Button type="button" variant="outline" onClick={onChange}>
+          <Button type="button" variant="outline" onClick={onChange} className="h-[50px] flex-1 rounded-full border-2 border-ink bg-white text-[17px]">
             {strings.confirm.change}
           </Button>
         </div>
       )}
-      {item.status === "confirmed" && <span className="text-sm text-sure">{strings.confirm.confirmed}</span>}
     </div>
   );
 }

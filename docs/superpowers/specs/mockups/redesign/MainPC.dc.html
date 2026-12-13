@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="he">
+<head>
+<meta charset="utf-8">
+<title>פתיחה במחשב</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&family=Secular+One&display=swap">
+<style>
+body{margin:0}
+a{color:#1B4FD1}a:hover{color:#142038}
+</style>
+</helmet>
+<div dir="rtl" style="display: flex; flex-wrap: wrap; min-height: 100vh; background: #E3E8EF; color: #142038; font-family: 'IBM Plex Sans Hebrew', sans-serif">
+  <aside style="flex: 1 1 440px; min-width: 0; height: 100vh; min-height: 740px; box-sizing: border-box; position: relative; display: flex; flex-direction: column; overflow: hidden; background: #142038; color: #FFFFFF">
+    <header style="flex: none; display: flex; align-items: center; justify-content: space-between; height: 84px; box-sizing: border-box; padding: 0 28px">
+      <div style="display: flex; align-items: center; gap: 11px">
+        <svg aria-hidden="true" width="40" height="40" viewBox="0 0 48 48"><rect width="48" height="48" rx="13" fill="#FFC928"></rect><rect x="11" y="9" width="8" height="31" rx="4" fill="#142038"></rect><circle cx="26" cy="20" r="12" fill="#142038"></circle><circle cx="26" cy="20" r="4.5" fill="#FFC928"></circle></svg>
+        <span dir="ltr" style="font-family: 'Secular One', sans-serif; font-weight: 400; font-size: 26px; line-height: 1">Punto</span>
+      </div>
+    </header>
+    <svg aria-hidden="true" width="440" height="220" viewBox="0 0 440 220" fill="none" style="position: absolute; left: 0; top: calc(50% - 170px)"><path d="M-10 20H196Q210 20 220 30L296 106" stroke="#FFFFFF" stroke-width="20" stroke-linejoin="round"></path><path d="M-10 20H196Q210 20 220 30L300 110" stroke="#1B4FD1" stroke-width="14" stroke-linejoin="round"></path><path d="M324 134L352 162" stroke="#9AA5B5" stroke-width="8" stroke-linecap="round" stroke-dasharray="0 15"></path><circle cx="300" cy="110" r="13" fill="#FFFFFF" stroke="#142038" stroke-width="6"></circle><circle cx="384" cy="186" r="19" fill="#142038" stroke="#FFFFFF" stroke-width="7"></circle></svg>
+    <div style="position: absolute; top: calc(50% + 56px); right: 28px; left: 28px; display: flex; flex-direction: column; gap: 10px">
+      <h1 style="margin: 0; font-family: 'Secular One', sans-serif; font-weight: 400; font-size: 62px; line-height: 1.1; white-space: nowrap">לאן נוסעים?</h1>
+      <p style="margin: 0; font-size: 17px; line-height: 1.5">כתבו לאן ומתי. Punto יגיד אם האוטובוס באמת בדרך, וכמה לסמוך על הדקות.</p>
+      <p style="margin: 0; font-size: 14px; line-height: 1.5; color: #DDE2EA">אם תאשרו מיקום, נצא ממנו. אחרת נשאל מאיפה.</p>
+    </div>
+    <div style="flex: 1"></div>
+    <div style="flex: none; position: relative; display: flex; align-items: center; gap: 8px; height: 64px; margin: 14px 24px 24px; box-sizing: border-box; padding: 8px 24px 8px 8px; border-radius: 32px; background: #FFFFFF">
+      <label for="ask" style="position: absolute; width: 1px; height: 1px; overflow: hidden">הודעה</label>
+      <input id="ask" type="text" placeholder="מאיפה, לאן ומתי" style="flex: 1; min-width: 0; height: 46px; border: 0; background: transparent; font-family: inherit; font-size: 17px; color: #142038">
+      <a href="ConfirmPC.dc.html" aria-label="שליחה" style="flex: none; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 24px; background: #1B4FD1"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></a>
+    </div>
+  </aside>
+  <main style="flex: 999 1 560px; min-width: 0; height: 100vh; min-height: 740px; position: relative; overflow: hidden; background: #E3E8EF">
+    <div style="position: absolute; left: 50%; top: 50%; width: 1600px; height: 1200px; margin: -600px 0 0 -800px"><svg aria-hidden="true" width="1600" height="1200" viewBox="0 0 1600 1200" fill="none" style="position: absolute; top: 0; left: 0; overflow: visible">
+      <path d="M-800 -200H520L470 260L-800 420ZM1130 620L2400 420V980L1180 1040ZM-800 880L430 740L390 1400H-800ZM1080 -200H1440L1370 190L1060 240Z" fill="#F2F4F7"></path>
+      <path d="M-800 190L2400 -50M-800 395L2400 136M-800 620L2400 381M-800 845L2400 626M-800 1034L2400 856M-800 1180L2400 1060" stroke="#FFFFFF" stroke-width="9"></path>
+      <path d="M-300 -200L-360 1400M-60 -200L-110 1400M178 -200L112 1400M380 -200L314 1400M572 -200L488 1400M754 -200L716 1400M896 -200L934 1400M1126 -200L1154 1400M1334 -200L1388 1400M1493 -200L1547 1400M1760 -200L1800 1400M2040 -200L2100 1400" stroke="#FFFFFF" stroke-width="9"></path>
+      <path d="M-800 1100C420 960 560 720 800 600S1200 330 2400 -260" stroke="#C5CCD8" stroke-width="26"></path><path d="M-800 1100C420 960 560 720 800 600S1200 330 2400 -260" stroke="#FFFFFF" stroke-width="21"></path>
+    </svg>
+<svg aria-hidden="true" width="1600" height="1200" viewBox="0 0 1600 1200" fill="none" style="position: absolute; top: 0; left: 0; overflow: visible"><g stroke-linecap="round" stroke-linejoin="round"><path d="M1080 -300V1500" stroke="#FFFFFF" stroke-width="14"></path><path d="M1080 -300V1500" stroke="#9AA5B5" stroke-width="8"></path><path d="M-800 300H420Q440 300 454 314L1000 860Q1014 874 1034 874H2400" stroke="#FFFFFF" stroke-width="16"></path><path d="M-800 300H420Q440 300 454 314L1000 860Q1014 874 1034 874H2400" stroke="#6F8FDC" stroke-width="10"></path><path d="M300 1500V980Q300 960 314 946L796 464Q810 450 830 450H2400" stroke="#FFFFFF" stroke-width="20"></path><path d="M300 1500V980Q300 960 314 946L796 464Q810 450 830 450H2400" stroke="#1B4FD1" stroke-width="14"></path></g><circle cx="608" cy="652" r="11" fill="#FFFFFF" stroke="#142038" stroke-width="5"></circle><circle cx="1080" cy="450" r="11" fill="#FFFFFF" stroke="#142038" stroke-width="5"></circle><circle cx="1080" cy="874" r="11" fill="#FFFFFF" stroke="#142038" stroke-width="5"></circle><circle cx="700" cy="560" r="4" fill="#FFFFFF"></circle><circle cx="930" cy="450" r="4" fill="#FFFFFF"></circle><circle cx="1200" cy="450" r="4" fill="#FFFFFF"></circle><circle cx="1290" cy="450" r="4" fill="#FFFFFF"></circle><circle cx="420" cy="840" r="4" fill="#FFFFFF"></circle><circle cx="520" cy="380" r="4" fill="#FFFFFF"></circle><circle cx="800" cy="660" r="4" fill="#FFFFFF"></circle><circle cx="900" cy="760" r="4" fill="#FFFFFF"></circle><circle cx="1180" cy="874" r="4" fill="#FFFFFF"></circle><circle cx="300" cy="1060" r="4" fill="#FFFFFF"></circle></svg>
+    </div>
+    <span dir="ltr" style="position: absolute; left: 12px; bottom: 12px; padding: 2px 7px; border-radius: 5px; background: #FFFFFF; font-size: 12px; color: #4A5568">© OpenStreetMap</span>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

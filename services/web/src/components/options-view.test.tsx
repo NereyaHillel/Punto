@@ -81,7 +81,8 @@ describe("journey cards", () => {
     const two = within(card(0));
     expect(two.getByText("173")).toBeTruthy();
     expect(two.getByText("444")).toBeTruthy();
-    expect(two.getByText("2 דק'")).toBeTruthy(); // the walk between them
+    // The bar's walks and waits, in words.
+    expect(two.getByText("הליכה 4 דקות, קו 173, הליכה 2 דקות, המתנה 4 דקות, קו 444, הליכה 2 דקות")).toBeTruthy();
     expect(two.getByText("כדאי לשים לב")).toBeTruthy();
     expect(card(0).querySelector('[data-trust="orange"]')).toBeTruthy();
     expect(within(card(1)).getByText("אפשר לסמוך")).toBeTruthy();
@@ -173,19 +174,28 @@ describe("journey cards", () => {
     await waitFor(() => expect(open.getAllByText("בזמן ב-78% מהנסיעות")).toHaveLength(2));
   });
 
-  it("one blue line through every dot: solid for buses, dotted where the rider walks", () => {
-    view(item([journey([L173, L444, L500], { connections: [change(), change({ walk_m: 0, walk_min: 0 })] })]));
-    const rails = [...card(0).querySelectorAll<HTMLElement>("[data-line]")];
-    // 173 | down to where it stops, then the walk | the walk's last bit, 444 | same-stop change | 500 | to the end
-    expect(rails.map((el) => el.getAttribute("data-line"))).toEqual(["bus", "bus", "walk", "walk", "bus", "bus", "bus", "bus"]);
-    expect(rails[0].style.top).not.toBe("0px"); // starts at the first dot
-    expect([rails[1].style.top, rails[1].style.height]).toEqual(["0px", "10px"]); // the ride reaches the get-off dot
-    expect([rails[2].style.top, rails[2].style.bottom]).toEqual(["10px", "0px"]); // the walk leaves from it
-    expect([rails[3].style.top, rails[3].style.height]).toEqual(["0px", "10px"]); // and reaches the 444's dot
-    for (const rail of rails) expect(rail.className).toMatch(rail.dataset.line === "walk" ? /punto-walk-dots/ : /bg-road/);
-    // a dot where the rider gets off each bus before a change
-    expect(card(0).querySelectorAll('[data-dot="get-off"]')).toHaveLength(2);
-    expect(card(0).querySelector("[class*=dashed]")).toBeNull();
+  it("three buses and a long line number keep whole plates", () => {
+    const L480 = leg("480א", [35526, "בן גוריון/השקד", "12:51"], [40010, "צומת", "13:20"]);
+    view(item([journey([L173, L480, L500], { connections: [change(), change()] })]));
+    const buses = [...card(0).querySelectorAll('[data-part="bus"]')];
+    expect(buses.map((b) => b.textContent)).toEqual(["173", "480א", "500"]);
+    for (const bus of buses) expect(bus.className).toContain("min-w-fit");
+  });
+
+  it("the open card keeps the change, and where to get off at the end", () => {
+    view(item([TWO]));
+    const open = within(card(0));
+    expect(open.getByText("יורדים בבן גוריון/האלה (12:45)")).toBeTruthy();
+    expect(open.getByText("4 דק' לפני האוטובוס הבא")).toBeTruthy();
+    expect(open.getByText("יורדים בשוהם מרכז. מגיעים 12:56.")).toBeTruthy();
+  });
+
+  it("says how many options there are", () => {
+    const { unmount } = view(item([TWO, ONE, THREE]));
+    expect(screen.getByRole("heading", { name: "3 אפשרויות" })).toBeTruthy();
+    unmount();
+    view(item([ONE]));
+    expect(screen.getByRole("heading", { name: "אפשרות אחת" })).toBeTruthy();
   });
 
   it("the walking line shows when walk_line is set", () => {
