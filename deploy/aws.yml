@@ -23,6 +23,17 @@ Parameters:
     Description: >-
       The addresses CloudFront calls from (com.amazonaws.global.cloudfront.origin-facing), as
       eu-north-1 names the list. Another region has another id.
+  SiteDomain:
+    Type: String
+    Default: ""
+    Description: The site's own name (punto.oz-ai.click); empty = only the cloudfront.net address.
+  SiteCertificateArn:
+    Type: String
+    Default: ""
+    Description: Its certificate, in us-east-1 (CloudFront takes it from nowhere else).
+
+Conditions:
+  HasSiteDomain: !Not [!Equals [!Ref SiteDomain, ""]]
 
 Resources:
   PuntoSecurityGroup:
@@ -161,9 +172,20 @@ Resources:
   # live data always come from the machine.
   PuntoWebCdn:
     Type: AWS::CloudFront::Distribution
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks: [W1030] # the empty default certificate is used only without a SiteDomain
     Properties:
       DistributionConfig:
         Comment: Punto web
+        Aliases: !If [HasSiteDomain, [!Ref SiteDomain], !Ref "AWS::NoValue"]
+        ViewerCertificate: !If
+          - HasSiteDomain
+          - AcmCertificateArn: !Ref SiteCertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
         Enabled: true
         HttpVersion: http2and3
         IPV6Enabled: true
@@ -242,7 +264,10 @@ Resources:
 Outputs:
   SiteUrl:
     Description: The site
-    Value: !Sub "https://${PuntoWebCdn.DomainName}"
+    Value: !If [HasSiteDomain, !Sub "https://${SiteDomain}", !Sub "https://${PuntoWebCdn.DomainName}"]
+  SiteCloudFrontName:
+    Description: What the SiteDomain record points at
+    Value: !GetAtt PuntoWebCdn.DomainName
   LangfuseUrl:
     Description: Langfuse; also its NEXTAUTH_URL in /opt/langfuse/.env (deploy/README.md)
     Value: !Sub "https://${PuntoLangfuseCdn.DomainName}"

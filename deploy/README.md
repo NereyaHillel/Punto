@@ -13,7 +13,7 @@ CloudFront gives riders HTTPS and keeps the map near them. Behind it, one AWS ma
 | `check.sh` | The checks CI runs: shellcheck, cfn-lint, systemd, the workflows |
 | `test-setup.sh` | Runs `setup.sh` twice in a fresh Ubuntu container (by hand; several minutes) |
 
-The site is `https://….cloudfront.net` (the stack's `SiteUrl`); the machine's own address answers only SSH. CloudFront keeps built files, map tiles, fonts and icons, and passes everything else (pages, the chat, live data) straight to the machine. Between CloudFront and the machine it's plain HTTP.
+The site is https://punto.oz-ai.click (the stack's `SiteUrl`; its `cloudfront.net` address works too); the machine's own address answers only SSH. CloudFront keeps built files, map tiles, fonts and icons, and passes everything else (pages, the chat, live data) straight to the machine. Between CloudFront and the machine it's plain HTTP.
 
 ## 1. Create the server (once)
 
@@ -92,6 +92,14 @@ aws cloudformation deploy --region eu-north-1 --stack-name punto \
 ```
 
 It prints the `describe-change-set` command; `aws cloudformation execute-change-set --region eu-north-1 --change-set-name <its ARN>` applies it. Leave out `Branch`: a new value changes the machine's first-boot script and restarts it.
+
+## The site's name (once; done for punto.oz-ai.click)
+
+The stack doesn't hold the name's certificate or DNS records: CloudFront needs the certificate in `us-east-1`, and other projects share the `oz-ai.click` zone.
+
+1. Request a certificate for the name in ACM, region **us-east-1**, and add the CNAME it asks for to the zone. Leave that record there: renewals need it.
+2. Change the stack (above) with `SiteDomain=<name>` and `SiteCertificateArn=<its ARN>` among the parameters. Later changes keep both values.
+3. Point the name at CloudFront in Route 53: an A and an AAAA alias to the stack's `SiteCloudFrontName`.
 
 ## After merging the CloudFront PR (once)
 
