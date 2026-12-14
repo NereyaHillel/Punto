@@ -75,9 +75,12 @@ export function Chat() {
     end.current?.scrollIntoView?.({ block: "end" });
   }, [state.items.length, state.busy]);
 
-  // After an answer the rider can type at once.
+  // After an answer the rider can type at once, on a computer. On a phone the cursor opens
+  // the keyboard over the answer: there it closes on sending, and opens when the box is tapped.
   useEffect(() => {
-    if (wasBusy.current && !state.busy) field.current?.focus();
+    const mouse = window.matchMedia?.("(pointer: fine)").matches ?? false;
+    if (state.busy && !mouse) field.current?.blur();
+    if (wasBusy.current && !state.busy && mouse) field.current?.focus();
     wasBusy.current = state.busy;
   }, [state.busy]);
 

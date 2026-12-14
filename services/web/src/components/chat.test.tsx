@@ -100,6 +100,35 @@ describe("sending", () => {
     expect(body(fetch, 1)).toMatchObject({ conversation_id: "c1", message: "עכשיו" });
   });
 
+  describe("the cursor after an answer", () => {
+    const pointer = (kind: "fine" | "coarse") =>
+      vi.stubGlobal("matchMedia", (media: string) => ({
+        matches: media === `(pointer: ${kind})`,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+    const answered = async () => {
+      stubFetch(sse(reply("שלום")));
+      render(<Chat />);
+      input().focus();
+      ask(EXAMPLE);
+      await screen.findByText("שלום");
+      await waitFor(() => expect(input().disabled).toBe(false));
+    };
+
+    it("on a phone it stays out of the box: the keyboard would cover the answer", async () => {
+      pointer("coarse");
+      await answered();
+      expect(document.activeElement).not.toBe(input());
+    });
+
+    it("with a mouse it is back in the box, to type at once", async () => {
+      pointer("fine");
+      await answered();
+      expect(document.activeElement).toBe(input());
+    });
+  });
+
   it("sends the position when it is given", async () => {
     const fetch = stubFetch(sse(reply("x")));
     render(<Chat />);
