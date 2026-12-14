@@ -32,31 +32,18 @@ Resources:
       GroupDescription: >-
         Punto: web on 80; SSH on 22, key-only (GitHub Actions deploys from changing addresses)
       SecurityGroupIngress:
-        # Only CloudFront: its list counts as 55 of a group's 60 rules, so one per group.
+        # Web (80) and Langfuse (3001), from CloudFront only; nothing else between them listens
+        # outside 127.0.0.1. One rule, because CloudFront's list counts as 55 of a group's 60.
+        # Not a second group: changing PuntoInstance's groups replaces the machine.
         - IpProtocol: tcp
           FromPort: 80
-          ToPort: 80
+          ToPort: 3001
           SourcePrefixListId: !Ref CloudFrontPrefixList
-          Description: web, from CloudFront
+          Description: web and langfuse, from CloudFront
         - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: 0.0.0.0/0, Description: "ssh, key-only"}
         - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIpv6: "::/0", Description: "ssh, key-only"}
       Tags:
         - {Key: Name, Value: punto-sg}
-        - {Key: Project, Value: Punto}
-
-  PuntoLangfuseSecurityGroup:
-    Type: AWS::EC2::SecurityGroup
-    Properties:
-      GroupName: punto-langfuse-sg
-      GroupDescription: "Punto: Langfuse on 3001, from CloudFront only"
-      SecurityGroupIngress:
-        - IpProtocol: tcp
-          FromPort: 3001
-          ToPort: 3001
-          SourcePrefixListId: !Ref CloudFrontPrefixList
-          Description: langfuse, from CloudFront
-      Tags:
-        - {Key: Name, Value: punto-langfuse-sg}
         - {Key: Project, Value: Punto}
 
   PuntoRole:
@@ -119,7 +106,7 @@ Resources:
       InstanceType: !Ref InstanceType
       KeyName: !Ref PuntoKeyPair
       IamInstanceProfile: !Ref PuntoInstanceProfile
-      SecurityGroupIds: [!GetAtt PuntoSecurityGroup.GroupId, !GetAtt PuntoLangfuseSecurityGroup.GroupId]
+      SecurityGroupIds: [!GetAtt PuntoSecurityGroup.GroupId]
       MetadataOptions:
         HttpTokens: required
       CreditSpecification:

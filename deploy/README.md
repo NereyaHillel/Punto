@@ -75,7 +75,14 @@ SSH in (`ssh -i punto-key.pem ubuntu@<PublicIp>`), or use the AWS console's Sess
 
 ## Changing the stack
 
-**Look before you apply.** Some changes replace the machine, and its database goes with it. Make a change set, and don't run it if `PuntoInstance` says `Replacement: True`:
+**Look before you apply.** Some changes replace the machine, and its database goes with it. Make a change set, and don't run it if `PuntoInstance` is in it with `Replacement: True` or `Conditional` (changing its security groups is one of those). A stack policy on the live stack also refuses to replace or delete `PuntoInstance`: such an update fails and rolls back. A new stack doesn't have it until you set it:
+
+```bash
+aws cloudformation set-stack-policy --region eu-north-1 --stack-name punto --stack-policy-body \
+  '{"Statement":[{"Effect":"Deny","Action":["Update:Replace","Update:Delete"],"Principal":"*","Resource":"LogicalResourceId/PuntoInstance"},{"Effect":"Allow","Action":"Update:*","Principal":"*","Resource":"*"}]}'
+```
+
+The change set:
 
 ```bash
 aws cloudformation deploy --region eu-north-1 --stack-name punto \
