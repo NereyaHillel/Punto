@@ -23,6 +23,17 @@ Parameters:
     Description: >-
       The addresses CloudFront calls from (com.amazonaws.global.cloudfront.origin-facing), as
       eu-north-1 names the list. Another region has another id.
+  SiteDomain:
+    Type: String
+    Default: ""
+    Description: The site's own name (punto.oz-ai.click); empty = only the cloudfront.net address.
+  SiteCertificateArn:
+    Type: String
+    Default: ""
+    Description: Its certificate, in us-east-1 (CloudFront takes it from nowhere else).
+
+Conditions:
+  HasSiteDomain: !Not [!Equals [!Ref SiteDomain, ""]]
 
 Resources:
   PuntoSecurityGroup:
@@ -32,31 +43,18 @@ Resources:
       GroupDescription: >-
         Punto: web on 80; SSH on 22, key-only (GitHub Actions deploys from changing addresses)
       SecurityGroupIngress:
-        # Only CloudFront: its list counts as 55 of a group's 60 rules, so one per group.
+        # Web (80) and Langfuse (3001), from CloudFront only; nothing else between them listens
+        # outside 127.0.0.1. One rule, because CloudFront's list counts as 55 of a group's 60.
+        # Not a second group: changing PuntoInstance's groups replaces the machine.
         - IpProtocol: tcp
           FromPort: 80
-          ToPort: 80
+          ToPort: 3001
           SourcePrefixListId: !Ref CloudFrontPrefixList
-          Description: web, from CloudFront
+          Description: web and langfuse, from CloudFront
         - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: 0.0.0.0/0, Description: "ssh, key-only"}
         - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIpv6: "::/0", Description: "ssh, key-only"}
       Tags:
         - {Key: Name, Value: punto-sg}
-        - {Key: Project, Value: Punto}
-
-  PuntoLangfuseSecurityGroup:
-    Type: AWS::EC2::SecurityGroup
-    Properties:
-      GroupName: punto-langfuse-sg
-      GroupDescription: "Punto: Langfuse on 3001, from CloudFront only"
-      SecurityGroupIngress:
-        - IpProtocol: tcp
-          FromPort: 3001
-          ToPort: 3001
-          SourcePrefixListId: !Ref CloudFrontPrefixList
-          Description: langfuse, from CloudFront
-      Tags:
-        - {Key: Name, Value: punto-langfuse-sg}
         - {Key: Project, Value: Punto}
 
   PuntoRole:
@@ -119,7 +117,7 @@ Resources:
       InstanceType: !Ref InstanceType
       KeyName: !Ref PuntoKeyPair
       IamInstanceProfile: !Ref PuntoInstanceProfile
-      SecurityGroupIds: [!GetAtt PuntoSecurityGroup.GroupId, !GetAtt PuntoLangfuseSecurityGroup.GroupId]
+      SecurityGroupIds: [!GetAtt PuntoSecurityGroup.GroupId]
       MetadataOptions:
         HttpTokens: required
       CreditSpecification:
@@ -174,9 +172,20 @@ Resources:
   # live data always come from the machine.
   PuntoWebCdn:
     Type: AWS::CloudFront::Distribution
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks: [W1030] # the empty default certificate is used only without a SiteDomain
     Properties:
       DistributionConfig:
         Comment: Punto web
+        Aliases: !If [HasSiteDomain, [!Ref SiteDomain], !Ref "AWS::NoValue"]
+        ViewerCertificate: !If
+          - HasSiteDomain
+          - AcmCertificateArn: !Ref SiteCertificateArn
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          - CloudFrontDefaultCertificate: true
         Enabled: true
         HttpVersion: http2and3
         IPV6Enabled: true
@@ -255,7 +264,10 @@ Resources:
 Outputs:
   SiteUrl:
     Description: The site
-    Value: !Sub "https://${PuntoWebCdn.DomainName}"
+    Value: !If [HasSiteDomain, !Sub "https://${SiteDomain}", !Sub "https://${PuntoWebCdn.DomainName}"]
+  SiteCloudFrontName:
+    Description: What the SiteDomain record points at
+    Value: !GetAtt PuntoWebCdn.DomainName
   LangfuseUrl:
     Description: Langfuse; also its NEXTAUTH_URL in /opt/langfuse/.env (deploy/README.md)
     Value: !Sub "https://${PuntoLangfuseCdn.DomainName}"
