@@ -17,3 +17,16 @@ test("on a PC the chat and the trip sit beside the map", async ({ page }) => {
   await page.getByRole("button", { name: "לצ'אט" }).click();
   await expect(page.getByRole("button", { name: "התחלה" })).toBeVisible();
 });
+
+test("the map is really drawn from our tiles, gzipped and kept by caches", async ({ page }) => {
+  const tile = page.waitForResponse((r) => r.url().includes("/api/v1/map-tiles/") && r.status() === 200);
+  // Fonts are asked for only once a tile was read and has names to write.
+  const font = page.waitForResponse((r) => r.url().includes("/api/v1/map-files/fonts/"));
+  await setUp(page);
+  await page.goto("/");
+  for (const response of [await tile, await font]) {
+    expect(response.status()).toBe(200);
+    expect(response.headers()["content-encoding"]).toBe("gzip");
+    expect(response.headers()["cache-control"]).toContain("max-age=604800");
+  }
+});

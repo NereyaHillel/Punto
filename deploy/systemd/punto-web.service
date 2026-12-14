@@ -1,4 +1,4 @@
-# Punto web: the only public service, on port 80.
+# Punto web, on port 80. Riders reach it through CloudFront (deploy/aws.yml).
 [Unit]
 Description=Punto web
 After=network-online.target punto-assistant.service
@@ -8,9 +8,11 @@ Wants=network-online.target
 User=ubuntu
 WorkingDirectory=/opt/punto/services/web
 Environment=NODE_ENV=production
-# Punto's own map files, served at /api/v1/map-files/ (punto-map.timer refreshes them).
+# Punto's own map, served at /api/v1/map-tiles/ and /api/v1/map-files/ (punto-map.timer refreshes them).
 Environment=MAP_DIR=/var/lib/punto/map
-ExecStart=/usr/bin/npx next start -p 80 -H 0.0.0.0
+# Idle connections stay open longer than CloudFront keeps them (60 s): closed first from this
+# side, a request already on its way would fail.
+ExecStart=/usr/bin/npx next start -p 80 -H 0.0.0.0 --keepAliveTimeout 65000
 # Port 80 without running as root.
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 Restart=on-failure

@@ -93,7 +93,7 @@ flowchart LR
 
 | Service | Responsibility | Interface | Owns |
 |---|---|---|---|
-| **web** (Next.js) | The Hebrew, right-to-left page: chat first, the confirm map and option cards inside it, a trip screen with map and stop list. The **only API the browser calls** (`/api/v1/*` route handlers forward to the services). shadcn/ui: Input + ScrollArea for the chat, Card + Accordion for options, Skeleton while loading, Toggle Group for sorting; maps drawn with MapLibre GL JS from Punto's own map (Protomaps' light style, Hebrew names; [map-tiles design](superpowers/specs/2026-12-12-map-tiles-design.md)), nothing loaded from other hosts | `/api/v1/chat`, `/api/v1/map-files/{path}` (the map's tiles, fonts and icons, with byte ranges), `/api/v1/stops`, `/api/v1/reliability`, `/api/v1/arrivals`, `/api/v1/tracking/{id}`, `/api/v1/shapes/{id}`, `/api/v1/walk-paths` | nothing |
+| **web** (Next.js) | The Hebrew, right-to-left page: chat first, the confirm map and option cards inside it, a trip screen with map and stop list. The **only API the browser calls** (`/api/v1/*` route handlers forward to the services). shadcn/ui: Input + ScrollArea for the chat, Card + Accordion for options, Skeleton while loading, Toggle Group for sorting; maps drawn with MapLibre GL JS from Punto's own map (Protomaps' light style, Hebrew names; [map-tiles design](superpowers/specs/2026-12-12-map-tiles-design.md)), nothing loaded from other hosts | `/api/v1/chat`, `/api/v1/map-tiles/{z}/{x}/{y}` (the map's tiles), `/api/v1/map-files/{path}` (its fonts and icons), `/api/v1/stops`, `/api/v1/reliability`, `/api/v1/arrivals`, `/api/v1/tracking/{id}`, `/api/v1/shapes/{id}`, `/api/v1/walk-paths` | nothing |
 | **assistant** | The chat agent: a model that understands the rider and picks a tool, in a loop, until it can reply; two gates only the rider can pass ([chat graph](chat-graph.md)). Streams text plus **UI events** (`confirm_places`, `options`, …) that `web` renders as the map card and the option cards | `POST /v1/chat` (server-sent events) | conversation state in memory (LangGraph's checkpointer, 4 h; deleted when the rider arrives with nowhere else to go, or starts afresh) |
 | **transit** | All bus data: schedule, planning, reliability, live positions, ETA and colour. The **only service that talks to Stride**. Runs the **Stride MCP server** for the assistant and outside AI clients | REST (below) + `/mcp` | Postgres |
 
@@ -137,12 +137,12 @@ Each tool answers what its REST endpoint answers, from the same code. Errors car
 | FR3 | Up to 5 options as cards; refine by chat (*less walking*, *later*) | assistant, transit |
 | FR4 | Expanded card: reliability at the boarding stop (now and per hour), coloured minutes to the next bus | transit |
 | FR5 | *Why this colour?* answered in the chat from tool results only | assistant |
-| FR6 | *Start*: stops along the way and the bus on the map, refreshed every 30 s | transit |
+| FR6 | *Start*: stops along the way and the bus on the map, refreshed every 30 s (the bus glides along its line to each new place, so it is drawn up to 30 s behind; the minutes are not) | transit |
 | FR7 | MCP tools for outside AI clients | transit |
 
 | Edge case | Behaviour |
 |---|---|
-| GPS denied, or the app is on plain HTTP (the deployed EC2) | The assistant asks *"Where are you starting from?"* |
+| GPS denied, or the app is on plain HTTP | The assistant asks *"Where are you starting from?"* |
 | Several places match | The agent picks the likeliest; when two are about equally likely it asks one short question. The map shows the bus stops around the pins: a tapped stop is where the trip boards or gets off |
 | No route / no service (night, Shabbat) | The assistant suggests a later time or more walking, or says *"No service"* + next departure |
 | Reliability not stored yet | The card shows a loading skeleton while transit fetches from Stride |
@@ -175,7 +175,8 @@ flowchart LR
 
 | AWS | Used for |
 |---|---|
-| EC2 (`t3.xlarge`, 50 GiB) + Elastic IP, created by the CloudFormation template `deploy/aws.yml` ([deploy/README.md](../deploy/README.md)) | `web` on port 80 (Node), `assistant` and `transit` (uv), one systemd unit each, plus a timer that loads the timetable at 05:30 Israel time and one that refreshes the map (Israel from Protomaps' daily build, about 190 MB, in `/var/lib/punto/map`) on the 1st of each month, and one that rebuilds the walking routes on the 2nd (OSRM in Docker as `punto-osrm`, on 127.0.0.1:5000, from Geofabrik's Israel extract, in `/var/lib/punto/walking`; then `punto-footpaths` writes the real walks between stops); PostgreSQL installed on the instance (apt); self-hosted Langfuse with Docker Compose from its repository (a pinned release), its web on port 3001 open to everyone by the owner's choice (sign-up off after the first account), its other ports on 127.0.0.1 ([langfuse.md](langfuse.md)). `deploy/setup.sh` sets it all up on first boot and can be re-run. Open ports: 80 (web), 3001 (Langfuse) and 22 (SSH, key-only); everything else listens on 127.0.0.1. Plain HTTP for now; HTTPS later through CloudFront |
+| EC2 (`t3.xlarge`, 50 GiB) + Elastic IP, created by the CloudFormation template `deploy/aws.yml` ([deploy/README.md](../deploy/README.md)) | `web` on port 80 (Node), `assistant` and `transit` (uv), one systemd unit each, plus a timer that loads the timetable at 05:30 Israel time and one that refreshes the map (Israel from Protomaps' daily build, about 190 MB, in `/var/lib/punto/map`) on the 1st of each month, and one that rebuilds the walking routes on the 2nd (OSRM in Docker as `punto-osrm`, on 127.0.0.1:5000, from Geofabrik's Israel extract, in `/var/lib/punto/walking`; then `punto-footpaths` writes the real walks between stops); PostgreSQL installed on the instance (apt); self-hosted Langfuse with Docker Compose from its repository (a pinned release), its web on port 3001, public through its own CloudFront address by the owner's choice (sign-up off after the first account), its other ports on 127.0.0.1 ([langfuse.md](langfuse.md)). `deploy/setup.sh` sets it all up on first boot and can be re-run. Open ports: 22 (SSH, key-only), and 80 (web) and 3001 (Langfuse) to CloudFront only; everything else listens on 127.0.0.1 |
+| CloudFront, in the same template | HTTPS on a free `https://….cloudfront.net` address, so browsers give the rider's location, with a second address for Langfuse. It caches only what is the same for everyone: built files, map tiles, fonts and icons. Pages, the chat and live data always come from the machine |
 
 **Secrets** (Langfuse keys, DB password, SSH key; the model needs no key: Bedrock uses AWS credentials, an instance role on the EC2) live in GitHub Secrets and in a `.env` file on the EC2, never in git.
 

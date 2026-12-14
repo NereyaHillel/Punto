@@ -1,10 +1,10 @@
 # Deploying Punto
 
-One AWS machine in `eu-north-1` runs everything: web on port 80, the assistant, transit, PostgreSQL and Langfuse ([deploy design](../docs/superpowers/specs/2026-12-12-deploy-design.md)).
+CloudFront gives riders HTTPS and keeps the map near them. Behind it, one AWS machine in `eu-north-1` runs everything: web on port 80, the assistant, transit, PostgreSQL and Langfuse ([deploy design](../docs/superpowers/specs/2026-12-12-deploy-design.md)).
 
 | File | What it does |
 |---|---|
-| `aws.yml` | CloudFormation: the machine (`t3.xlarge`, 50 GiB), its fixed IP, the firewall (80 and 22 open), the Bedrock role and the SSH key. Every resource is tagged `Project=Punto` |
+| `aws.yml` | CloudFormation: the machine (`t3.xlarge`, 50 GiB), its fixed IP, the firewall (22 open; 80 and 3001 to CloudFront only), the two CloudFront addresses (the site, Langfuse), the Bedrock role and the SSH key. Every resource is tagged `Project=Punto` |
 | `setup.sh` | Runs on first boot and can be run again by hand. It installs everything, creates the database and `.env` files, installs the services and the 05:30 timetable timer, and starts Langfuse |
 | `systemd/` | `punto-transit`, `punto-assistant`, `punto-web`, `punto-timetable` (+ `.timer`), `punto-map` (+ `.timer`, monthly), `punto-osrm` (the walking-routes engine), `punto-walking` (+ `.timer`, monthly) and `punto-footpaths` |
 | `map-refresh.sh` | Fetches Punto's own map into `MAP_DIR` (the monthly timer; `npm run map:fetch` for development) |
@@ -13,7 +13,7 @@ One AWS machine in `eu-north-1` runs everything: web on port 80, the assistant, 
 | `check.sh` | The checks CI runs: shellcheck, cfn-lint, systemd, the workflows |
 | `test-setup.sh` | Runs `setup.sh` twice in a fresh Ubuntu container (by hand; several minutes) |
 
-The site is plain HTTP for now, so browsers give it no location. HTTPS comes later through CloudFront.
+The site is `https://….cloudfront.net` (the stack's `SiteUrl`); the machine's own address answers only SSH. CloudFront keeps built files, map tiles, fonts and icons, and passes everything else (pages, the chat, live data) straight to the machine. Between CloudFront and the machine it's plain HTTP.
 
 ## 1. Create the server (once)
 
@@ -57,8 +57,8 @@ SSH in (`ssh -i punto-key.pem ubuntu@<PublicIp>`), or use the AWS console's Sess
 
 1. **Nominatim contact:** in `/opt/punto/services/transit/.env`, set `NOMINATIM_USER_AGENT` to `Punto/0.1 (<your email>)` (Nominatim's usage policy). Then `sudo systemctl restart punto-transit`.
 2. **Langfuse:**
-   - Set its address first, so logins work: `echo "NEXTAUTH_URL=http://<PublicIp>:3001" | sudo tee -a /opt/langfuse/.env`, then `cd /opt/langfuse && sudo docker compose up -d`.
-   - Open http://<PublicIp>:3001. It's **public, over plain HTTP** (the owner's choice): create your account right away, then turn sign-up off (below) before anyone else finds the page.
+   - Set its address first (the stack's `LangfuseUrl`), so logins work: `echo "NEXTAUTH_URL=<LangfuseUrl>" | sudo tee -a /opt/langfuse/.env`, then `cd /opt/langfuse && sudo docker compose up -d`.
+   - Open `LangfuseUrl`. Its login page is **public** (the owner's choice): create your account right away, then turn sign-up off (below) before anyone else finds the page.
    - Create your account, an organisation and a project, then the project's API keys.
    - Put the keys in `/opt/punto/services/assistant/.env` (`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`), then `sudo systemctl restart punto-assistant`.
    - Turn off sign-up: add `AUTH_DISABLE_SIGNUP=true` to `/opt/langfuse/.env`, then `cd /opt/langfuse && sudo docker compose up -d`.
@@ -66,11 +66,31 @@ SSH in (`ssh -i punto-key.pem ubuntu@<PublicIp>`), or use the AWS console's Sess
 
 ## 4. Check it
 
-- `http://<PublicIp>/` opens the chat, and a trip can be planned (it asks where you start from: no GPS on plain HTTP).
+- `SiteUrl` opens the chat; the browser asks for your location on the first message, and a trip can be planned from there.
+- The map is kept: `curl -sI <SiteUrl>/api/v1/map-files/sprites/light.png`, twice: the second says `x-cache: Hit from cloudfront`.
 - `systemctl status punto-transit punto-assistant punto-web`
 - `systemctl list-timers punto-timetable.timer` shows the next run at 05:30 Israel time.
 - Logs: `journalctl -u punto-transit -n 100`; the map refresh: `journalctl -u punto-map -n 30`, next run: `systemctl list-timers punto-map.timer`
 - Walking routes: `journalctl -u punto-walking -u punto-osrm -u punto-footpaths -n 50`; `curl -s 'http://127.0.0.1:5000/nearest/v1/foot/34.7818,32.0853'` on the machine answers `"code":"Ok"` once the engine is up. Until then (and whenever it's down) every walk is the straight-line estimate.
+
+## Changing the stack
+
+**Look before you apply.** Some changes replace the machine, and its database goes with it. Make a change set, and don't run it if `PuntoInstance` says `Replacement: True`:
+
+```bash
+aws cloudformation deploy --region eu-north-1 --stack-name punto \
+  --template-file deploy/aws.yml --capabilities CAPABILITY_NAMED_IAM \
+  --parameter-overrides UbuntuAmi=/aws/service/canonical/ubuntu/server/24.04/stable/20261211/amd64/hvm/ebs-gp3/ami-id \
+  --no-execute-changeset
+```
+
+It prints the `describe-change-set` command; `aws cloudformation execute-change-set --region eu-north-1 --change-set-name <its ARN>` applies it. Leave out `Branch`: a new value changes the machine's first-boot script and restarts it.
+
+## After merging the CloudFront PR (once)
+
+1. Wait for the merge's deploy to finish, then change the stack as above. The old `http://<PublicIp>` address stops working as soon as it's applied; `SiteUrl` takes a few minutes to come up.
+2. On the machine, replace `NEXTAUTH_URL` in `/opt/langfuse/.env` with `LangfuseUrl`, then `cd /opt/langfuse && sudo docker compose up -d`.
+3. Langfuse's password travelled over plain HTTP until now: change it.
 
 ## After merging the map PR (once)
 

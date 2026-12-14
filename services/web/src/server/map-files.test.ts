@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { mapDir, serveMapFile } from "@/server/map-files";
@@ -12,14 +13,14 @@ const BYTES = Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 256));
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "map-"));
   outside = fs.mkdtempSync(path.join(os.tmpdir(), "outside-"));
-  fs.writeFileSync(path.join(dir, "a.pmtiles"), BYTES);
+  fs.writeFileSync(path.join(dir, "a.png"), BYTES);
   fs.mkdirSync(path.join(dir, "fonts", "Noto Sans Regular"), { recursive: true });
   fs.writeFileSync(path.join(dir, "fonts", "Noto Sans Regular", "0-255.pbf"), "glyphs");
   fs.writeFileSync(path.join(dir, "style.json"), "{}");
   fs.writeFileSync(path.join(dir, "light.png"), "png");
   fs.writeFileSync(path.join(dir, "rtl.js"), "js");
   fs.writeFileSync(path.join(dir, "bad.txt"), "no");
-  fs.writeFileSync(path.join(outside, "secret.pmtiles"), "secret");
+  fs.writeFileSync(path.join(outside, "secret.png"), "secret");
 });
 afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
@@ -29,98 +30,83 @@ afterEach(() => {
 
 const get = (parts: string[], headers: Record<string, string> = {}) =>
   serveMapFile(dir, parts, new Headers(headers), "/api/v1/map-files/x");
+const json = async (r: Response) => {
+  const body = await bytes(r);
+  return JSON.parse((r.headers.get("content-encoding") === "gzip" ? zlib.gunzipSync(body) : body).toString());
+};
 const bytes = async (r: Response) => Buffer.from(await r.arrayBuffer());
 
 describe("serving map files", () => {
   it("serves the whole file with its type, length, ETag and cache", async () => {
-    const r = await get(["a.pmtiles"]);
+    const r = await get(["a.png"]);
     expect(r.status).toBe(200);
-    expect(r.headers.get("content-type")).toBe("application/octet-stream");
-    expect(r.headers.get("content-length")).toBe("1000");
-    expect(r.headers.get("accept-ranges")).toBe("bytes");
+    expect(r.headers.get("content-type")).toBe("image/png");
     expect(r.headers.get("etag")).toMatch(/^"1000-\d+"$/);
-    expect(r.headers.get("cache-control")).toBe("public, max-age=86400");
+    expect(r.headers.get("cache-control")).toBe("public, max-age=604800, stale-while-revalidate=2592000");
     expect((await bytes(r)).equals(BYTES)).toBe(true);
   });
 
-  it.each([
-    ["bytes=0-99", 0, 99],
-    ["bytes=900-", 900, 999],
-    ["bytes=-100", 900, 999],
-    ["bytes=990-5000", 990, 999], // an end past the file is cut to the file
-  ])("serves the range %s", async (range, start, end) => {
-    const r = await get(["a.pmtiles"], { range });
-    expect(r.status).toBe(206);
-    expect(r.headers.get("content-range")).toBe(`bytes ${start}-${end}/1000`);
-    expect(r.headers.get("content-length")).toBe(String(end - start + 1));
-    expect((await bytes(r)).equals(BYTES.subarray(start, end + 1))).toBe(true);
+  it("sends everything under fonts/ gzipped, errors too, as next.config.ts says", async () => {
+    for (const [name, status, text] of [["0-255.pbf", 200, "glyphs"], ["9-9.pbf", 404, "NOT_FOUND"]] as const) {
+      const r = await get(["fonts", "Noto Sans Regular", name]);
+      expect(r.status).toBe(status);
+      expect(r.headers.get("content-encoding")).toBe("gzip");
+      expect(zlib.gunzipSync(await bytes(r)).toString()).toContain(text);
+    }
+    expect((await get(["light.png"])).headers.get("content-encoding")).toBeNull();
   });
 
-  it.each(["bytes=5-2", "bytes=1000-", "bytes=-0", "bytes=0-1,5-6", "chars=0-1", "bytes=x-y"])(
-    "refuses the range %s with 416",
-    async (range) => {
-      const r = await get(["a.pmtiles"], { range });
-      expect(r.status).toBe(416);
-      expect(r.headers.get("content-range")).toBe("bytes */1000");
-    },
-  );
+  it("never hands out the tile archive: tiles have their own route", async () => {
+    fs.writeFileSync(path.join(dir, "israel.pmtiles"), "tiles");
+    expect((await get(["israel.pmtiles"])).status).toBe(404);
+  });
 
   it("answers If-None-Match with 304", async () => {
-    const etag = (await get(["a.pmtiles"])).headers.get("etag")!;
-    const r = await get(["a.pmtiles"], { "if-none-match": etag });
+    const etag = (await get(["a.png"])).headers.get("etag")!;
+    const r = await get(["a.png"], { "if-none-match": etag });
     expect(r.status).toBe(304);
   });
 
   it("changes the ETag when the file changes", async () => {
-    const before = (await get(["a.pmtiles"])).headers.get("etag");
-    fs.writeFileSync(path.join(dir, "a.pmtiles"), Buffer.concat([BYTES, BYTES]));
-    const after = (await get(["a.pmtiles"])).headers.get("etag");
+    const before = (await get(["a.png"])).headers.get("etag");
+    fs.writeFileSync(path.join(dir, "a.png"), Buffer.concat([BYTES, BYTES]));
+    const after = (await get(["a.png"])).headers.get("etag");
     expect(after).not.toBe(before);
   });
 
   // OUT stands for the outside folder's name, ABS for its absolute path (made per test).
   it.each([
-    [["..", "OUT", "secret.pmtiles"]],
-    [["%2e%2e", "OUT", "secret.pmtiles"]],
+    [["..", "OUT", "secret.png"]],
+    [["%2e%2e", "OUT", "secret.png"]],
     [["ABS"]],
-    [["fonts", "..", "..", "OUT", "secret.pmtiles"]],
-    [["a.pmtiles\u0000.png"]],
+    [["fonts", "..", "..", "OUT", "secret.png"]],
+    [["a.png\u0000.png"]],
   ])("never leaves the folder: %j", async (parts) => {
     const real = parts.map((p) =>
-      p === "OUT" ? path.basename(outside) : p === "ABS" ? path.join(outside, "secret.pmtiles") : p,
+      p === "OUT" ? path.basename(outside) : p === "ABS" ? path.join(outside, "secret.png") : p,
     );
     const r = await get(real);
     expect(r.status).toBe(404);
     expect(r.headers.get("content-type")).toBe("application/problem+json");
-    expect((await r.json()).code).toBe("NOT_FOUND");
+    expect((await json(r)).code).toBe("NOT_FOUND");
   });
 
   it("refuses a symlink pointing out", async () => {
-    fs.symlinkSync(path.join(outside, "secret.pmtiles"), path.join(dir, "link.pmtiles"));
-    expect((await get(["link.pmtiles"])).status).toBe(404);
+    fs.symlinkSync(path.join(outside, "secret.png"), path.join(dir, "link.png"));
+    expect((await get(["link.png"])).status).toBe(404);
   });
 
   it("refuses other extensions, folders and missing files with 404 problem+json", async () => {
-    for (const parts of [["bad.txt"], ["fonts"], ["nope.pmtiles"], []]) {
+    for (const parts of [["bad.txt"], ["fonts"], ["nope.png"], []]) {
       const r = await get(parts);
       expect(r.status).toBe(404);
-      expect((await r.json()).code).toBe("NOT_FOUND");
+      expect((await json(r)).code).toBe("NOT_FOUND");
     }
   });
 
   it("refuses everything when the folder doesn't exist", async () => {
-    const r = await serveMapFile(path.join(dir, "missing"), ["a.pmtiles"], new Headers(), "/x");
+    const r = await serveMapFile(path.join(dir, "missing"), ["a.png"], new Headers(), "/x");
     expect(r.status).toBe(404);
-  });
-
-  it("streams from disk instead of reading the file into memory", async () => {
-    const read = vi.spyOn(fs.promises, "readFile");
-    const stream = vi.spyOn(fs, "createReadStream");
-    const r = await get(["a.pmtiles"], { range: "bytes=0-9" });
-    expect(r.body).toBeInstanceOf(ReadableStream);
-    await bytes(r);
-    expect(stream).toHaveBeenCalledWith(expect.stringMatching(/a\.pmtiles$/), { start: 0, end: 9 });
-    expect(read).not.toHaveBeenCalled();
   });
 
   it.each([
