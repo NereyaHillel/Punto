@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { getShape, trackJourney } from "@/lib/api";
 import type { Journey, JourneyTracking } from "@/lib/types";
 
-const EVERY_MS = 30_000;
+/** How often the trip is refreshed, and so how long the bus glides to its new place. */
+export const EVERY_MS = 30_000;
 /** An answer older than this is said to be old ("אין עדכון מאז"). */
 export const STALE_MS = 120_000;
 const visible = () => typeof document === "undefined" || document.visibilityState === "visible";

@@ -1,9 +1,8 @@
 "use client";
 
-// One MapLibre map per mounted component (map-tiles design): our style, our protocols,
+// One MapLibre map per mounted component (map-tiles design): our style, our worker,
 // the credit; removed on unmount (safe under React's strict-mode double mount).
-import { addProtocol, getRTLTextPluginStatus, Map, setRTLTextPlugin, setWorkerUrl } from "maplibre-gl";
-import { Protocol } from "pmtiles";
+import { getRTLTextPluginStatus, getVersion, Map, setRTLTextPlugin, setWorkerUrl } from "maplibre-gl";
 import { type RefObject, useEffect, useState } from "react";
 
 import { addCredit } from "@/lib/map-credit";
@@ -13,13 +12,13 @@ import "maplibre-gl/dist/maplibre-gl.css";
 
 let registered = false;
 
-/** MapLibre's worker, the pmtiles:// protocol and the right-to-left text plugin, once per page. */
-export function registerMapProtocols(origin: string): void {
+/** MapLibre's worker and the right-to-left text plugin, once per page. */
+export function setUpMapLibre(origin: string): void {
   if (registered) return;
   registered = true;
-  // The worker that draws tiles: copied into public/ at build (scripts/copy-maplibre-worker.mjs).
-  setWorkerUrl(`${origin}/maplibre/maplibre-gl-worker.mjs`);
-  addProtocol("pmtiles", new Protocol().tile);
+  // The worker that draws tiles: copied into public/ at build (scripts/copy-maplibre-worker.mjs),
+  // under its version, so browsers may keep it for good (next.config.ts).
+  setWorkerUrl(`${origin}/maplibre/${getVersion()}/maplibre-gl-worker.mjs`);
   if (getRTLTextPluginStatus() === "unavailable") {
     void setRTLTextPlugin(`${mapFiles(origin)}/mapbox-gl-rtl-text.js`, true);
   }
@@ -45,7 +44,7 @@ export function useMapLibre(
     const origin = window.location.origin;
     let created: Map;
     try {
-      registerMapProtocols(origin);
+      setUpMapLibre(origin);
       created = new Map({
         container: element,
         style: mapStyle(origin),

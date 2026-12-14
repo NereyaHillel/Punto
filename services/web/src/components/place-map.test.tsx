@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("maplibre-gl", async () => (await import("@/test/fake-maplibre")).fakeMaplibre);
 vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
-vi.mock("pmtiles", () => ({ Protocol: class { tile = vi.fn(); } }));
 
 import PlaceMap from "@/components/place-map";
 import { FakeMap, FakeMarker, resetFakes } from "@/test/fake-maplibre";
@@ -82,7 +81,7 @@ describe("the confirm map", () => {
 
   it("without a map file, the pins and the stops still work", async () => {
     const { map, onStop } = show();
-    expect(() => act(() => map.fire("error", { error: new Error("404 israel.pmtiles") }))).not.toThrow();
+    expect(() => act(() => map.fire("error", { error: new Error("404 map-tiles") }))).not.toThrow();
     expect(FakeMarker.all.filter((m) => m.options.draggable)).toHaveLength(2);
     map.zoom = 15;
     act(() => map.fire("moveend"));

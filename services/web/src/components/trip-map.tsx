@@ -4,8 +4,10 @@ import { type GeoJSONSource, type Map, Marker } from "maplibre-gl";
 import { useEffect, useRef } from "react";
 
 import type { TrackBus, TrackedLeg } from "@/lib/types";
+import { glidePath, pointAlong } from "@/lib/glide";
 import { strings } from "@/lib/strings";
 import { useMapLibre } from "@/lib/use-maplibre";
+import { EVERY_MS } from "@/lib/use-trip";
 
 type Point = [number, number]; // [lat, lon], as the trip screen gives them
 
@@ -122,7 +124,8 @@ export default function TripMap({ legs, shapes, walks, destination, bus }: TripM
   const box = useRef<HTMLDivElement>(null);
   const { map, failed } = useMapLibre(box, { center: lonLat(destination), zoom: 12 });
   const framed = useRef(false);
-  const markers = useRef<{ bus: Marker | null; destination: Marker | null }>({ bus: null, destination: null });
+  const destinationPin = useRef<Marker | null>(null);
+  const drawnBus = useRef<DrawnBus | null>(null);
 
   // The layers, once the map is ready.
   useEffect(() => {
@@ -184,7 +187,12 @@ export default function TripMap({ legs, shapes, walks, destination, bus }: TripM
     set("trip-walks", walksOf(walks));
     set("trip-stops", stopsOf(legs));
     set("trip-names", namesOf(legs));
-    updateMarkers(map, markers.current, bus, destination);
+    destinationPin.current ??= new Marker({ element: markerElement('<span class="punto-pin punto-pin-origin"></span>') })
+      .setLngLat(lonLat(destination))
+      .addTo(map);
+    destinationPin.current.setLngLat(lonLat(destination));
+    const on = legs.findIndex((leg) => leg.state === "riding");
+    drawnBus.current = moveBus(map, drawnBus.current, bus, on, on < 0 ? [] : lineOf(legs[on], shapes[on]));
     const points = [...legs.flatMap((l) => l.stops.map((s) => [s.lon, s.lat])), lonLat(destination)];
     if (!framed.current && points.length > 1) {
       framed.current = true; // once the trip's points are known, not on every refresh
@@ -199,6 +207,9 @@ export default function TripMap({ legs, shapes, walks, destination, bus }: TripM
       );
     }
   }, [map, legs, shapes, walks, destination, bus]);
+
+  // Leaving the screen stops the bus.
+  useEffect(() => () => cancelAnimationFrame(drawnBus.current?.frame ?? 0), []);
 
   // The plates: placed again only when a line changes, not on every refresh.
   const plates = JSON.stringify(legs.map((leg, i) => [leg.line.short_name, middle(lineOf(leg, shapes[i]))]));
@@ -218,23 +229,54 @@ export default function TripMap({ legs, shapes, walks, destination, bus }: TripM
   return <div ref={box} className="size-full" />;
 }
 
-function updateMarkers(
-  map: Map,
-  current: { bus: Marker | null; destination: Marker | null },
-  bus: TrackBus | null,
-  destination: Point,
-) {
-  if (!current.destination) {
-    current.destination = new Marker({ element: markerElement('<span class="punto-pin punto-pin-origin"></span>') })
-      .setLngLat(lonLat(destination))
+type DrawnBus = {
+  marker: Marker;
+  leg: number; // which of the trip's buses it is
+  target: Point; // where it is, or is gliding to
+  frame: number; // the glide's next frame
+};
+
+const busLook = (bus: TrackBus) => `punto-bus${bus.source === "estimated" ? " punto-bus-estimated" : ""}`;
+
+/** The bus at its new place: it glides there along its line until the next refresh. It jumps
+ * after a long gap, when it is another bus, and for a rider who asked for less motion. */
+function moveBus(map: Map, drawn: DrawnBus | null, bus: TrackBus | null, leg: number, line: Point[]): DrawnBus | null {
+  if (!bus || (drawn && drawn.leg !== leg)) {
+    if (drawn) {
+      cancelAnimationFrame(drawn.frame);
+      drawn.marker.remove();
+    }
+    if (!bus) return null;
+    drawn = null;
+  }
+  const target: Point = [bus.lat, bus.lon];
+  if (!drawn) {
+    const marker = new Marker({
+      element: markerElement(`<span class="${busLook(bus)}"></span>`),
+      subpixelPositioning: true, // a slow glide would step from pixel to pixel
+    })
+      .setLngLat(lonLat(target))
       .addTo(map);
-  } else current.destination.setLngLat(lonLat(destination));
-  current.bus?.remove();
-  current.bus = bus
-    ? new Marker({
-        element: markerElement(`<span class="punto-bus${bus.source === "estimated" ? " punto-bus-estimated" : ""}"></span>`),
-      })
-        .setLngLat([bus.lon, bus.lat])
-        .addTo(map)
-    : null;
+    return { marker, leg, target, frame: 0 };
+  }
+  const { marker } = drawn;
+  marker.getElement().firstElementChild!.className = busLook(bus);
+  if (drawn.target[0] === target[0] && drawn.target[1] === target[1]) return drawn; // let it arrive
+  cancelAnimationFrame(drawn.frame);
+  const now = marker.getLngLat();
+  const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const way = still ? null : glidePath(line, [now.lat, now.lng], target);
+  const next: DrawnBus = { marker, leg, target, frame: 0 };
+  if (!way) {
+    marker.setLngLat(lonLat(target));
+    return next;
+  }
+  const start = performance.now();
+  const step = () => {
+    const part = (performance.now() - start) / EVERY_MS;
+    marker.setLngLat(lonLat(pointAlong(way, part)));
+    if (part < 1) next.frame = requestAnimationFrame(step);
+  };
+  next.frame = requestAnimationFrame(step);
+  return next;
 }

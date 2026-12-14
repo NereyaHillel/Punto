@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Punto (deploy-design): one Ubuntu machine running web, assistant, transit, PostgreSQL and
-  Langfuse, set up on first boot by deploy/setup.sh. Every resource is tagged Project=Punto.
+  Langfuse, set up on first boot by deploy/setup.sh, behind CloudFront for HTTPS. Every resource is tagged Project=Punto.
 
 Parameters:
   InstanceType:
@@ -14,7 +14,15 @@ Parameters:
     Description: The branch first boot clones (feat/deploy before this PR is merged).
   UbuntuAmi:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+    # A dated image, never `current`: a newer image would make the next stack update replace
+    # the machine, and its database with it.
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/20261211/amd64/hvm/ebs-gp3/ami-id
+  CloudFrontPrefixList:
+    Type: String
+    Default: pl-fab65393
+    Description: >-
+      The addresses CloudFront calls from (com.amazonaws.global.cloudfront.origin-facing), as
+      eu-north-1 names the list. Another region has another id.
 
 Resources:
   PuntoSecurityGroup:
@@ -24,15 +32,31 @@ Resources:
       GroupDescription: >-
         Punto: web on 80; SSH on 22, key-only (GitHub Actions deploys from changing addresses)
       SecurityGroupIngress:
-        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: web}
-        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIpv6: "::/0", Description: web}
+        # Only CloudFront: its list counts as 55 of a group's 60 rules, so one per group.
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourcePrefixListId: !Ref CloudFrontPrefixList
+          Description: web, from CloudFront
         - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: 0.0.0.0/0, Description: "ssh, key-only"}
         - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIpv6: "::/0", Description: "ssh, key-only"}
-        # Langfuse, public by the owner's choice (plain HTTP; sign-up off after the first account).
-        - {IpProtocol: tcp, FromPort: 3001, ToPort: 3001, CidrIp: 0.0.0.0/0, Description: langfuse}
-        - {IpProtocol: tcp, FromPort: 3001, ToPort: 3001, CidrIpv6: "::/0", Description: langfuse}
       Tags:
         - {Key: Name, Value: punto-sg}
+        - {Key: Project, Value: Punto}
+
+  PuntoLangfuseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: punto-langfuse-sg
+      GroupDescription: "Punto: Langfuse on 3001, from CloudFront only"
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3001
+          ToPort: 3001
+          SourcePrefixListId: !Ref CloudFrontPrefixList
+          Description: langfuse, from CloudFront
+      Tags:
+        - {Key: Name, Value: punto-langfuse-sg}
         - {Key: Project, Value: Punto}
 
   PuntoRole:
@@ -95,7 +119,7 @@ Resources:
       InstanceType: !Ref InstanceType
       KeyName: !Ref PuntoKeyPair
       IamInstanceProfile: !Ref PuntoInstanceProfile
-      SecurityGroupIds: [!GetAtt PuntoSecurityGroup.GroupId]
+      SecurityGroupIds: [!GetAtt PuntoSecurityGroup.GroupId, !GetAtt PuntoLangfuseSecurityGroup.GroupId]
       MetadataOptions:
         HttpTokens: required
       CreditSpecification:
@@ -145,9 +169,98 @@ Resources:
       AllocationId: !GetAtt PuntoEip.AllocationId
       InstanceId: !Ref PuntoInstance
 
+  # HTTPS for the site (browsers give a location only to a secure page), and the map kept
+  # near the rider. Only files that are the same for everyone are cached; pages, the chat and
+  # live data always come from the machine.
+  PuntoWebCdn:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: Punto web
+        Enabled: true
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100 # the cheapest, and it has Tel Aviv
+        Origins:
+          - Id: web
+            # CloudFront wants a name, not an address: the one AWS gives the fixed IP.
+            DomainName: !Sub
+              - "ec2-${Ip}.${AWS::Region}.compute.amazonaws.com"
+              - Ip: !Join ["-", !Split [".", !Ref PuntoEip]]
+            CustomOriginConfig:
+              OriginProtocolPolicy: http-only
+              HTTPPort: 80
+              OriginReadTimeout: 60 # the chat may be silent this long (CHAT_IDLE_TIMEOUT_MS)
+              OriginKeepaliveTimeout: 60 # web keeps its side open longer (punto-web.service)
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          # Next marks the home page cacheable for a year: cached, it would outlive deploys.
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # CachingDisabled
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3 # AllViewer
+        CacheBehaviors:
+          - PathPattern: /_next/static/*
+            TargetOriginId: web
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # CachingOptimized
+          - PathPattern: /maplibre/*
+            TargetOriginId: web
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # CachingOptimized
+          - PathPattern: /api/v1/map-tiles/*
+            TargetOriginId: web
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # CachingOptimized
+          - PathPattern: /api/v1/map-files/*
+            TargetOriginId: web
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # CachingOptimized
+      Tags:
+        - {Key: Project, Value: Punto}
+
+  # Langfuse's login over HTTPS. Nothing is cached.
+  PuntoLangfuseCdn:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: Punto Langfuse
+        Enabled: true
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: langfuse
+            # CloudFront wants a name, not an address: the one AWS gives the fixed IP.
+            DomainName: !Sub
+              - "ec2-${Ip}.${AWS::Region}.compute.amazonaws.com"
+              - Ip: !Join ["-", !Split [".", !Ref PuntoEip]]
+            CustomOriginConfig:
+              OriginProtocolPolicy: http-only
+              HTTPPort: 3001
+              OriginReadTimeout: 60
+        DefaultCacheBehavior:
+          TargetOriginId: langfuse
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # CachingDisabled
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3 # AllViewer
+      Tags:
+        - {Key: Project, Value: Punto}
+
 Outputs:
+  SiteUrl:
+    Description: The site
+    Value: !Sub "https://${PuntoWebCdn.DomainName}"
+  LangfuseUrl:
+    Description: Langfuse; also its NEXTAUTH_URL in /opt/langfuse/.env (deploy/README.md)
+    Value: !Sub "https://${PuntoLangfuseCdn.DomainName}"
   PublicIp:
-    Description: The site is http://<this address>/
+    Description: For SSH; the site answers only through CloudFront
     Value: !Ref PuntoEip
   InstanceId:
     Value: !Ref PuntoInstance

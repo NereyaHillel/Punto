@@ -1,6 +1,6 @@
 import { mapDir, serveMapFile } from "@/server/map-files";
 
-/** Punto's own map files (tiles, fonts, icons, the RTL plugin), with byte ranges. */
+/** Punto's own map files (fonts, icons, the RTL plugin). */
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ path: string[] }> },

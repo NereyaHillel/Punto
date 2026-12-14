@@ -114,7 +114,7 @@ const named = {
   Marker: FakeMarker,
   Popup: FakePopup,
   AttributionControl: class {},
-  addProtocol: vi.fn(),
+  getVersion: () => "0.0.0",
   getRTLTextPluginStatus: () => "loaded",
   setRTLTextPlugin: vi.fn(),
   setWorkerUrl: vi.fn(),

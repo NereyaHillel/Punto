@@ -199,7 +199,7 @@ Two PRs: **PR 1, the deploy** (`feat/deploy`: [design](superpowers/specs/2026-12
 - Turn on `deploy.yml` for pushes to `main`.
 - Langfuse on the same `t3.xlarge`: Docker, its repository cloned, ports moved to 3001 / 5433 ([langfuse.md](langfuse.md)); keys in the assistant's `.env`; the model price added in Langfuse.
 - **Our own map tiles** instead of `tile.openstreetmap.org` (its usage policy allows only light use), PR 2 (`feat/map-tiles`, [design](superpowers/specs/2026-12-12-map-tiles-design.md)):
-  - Israel cut from the Protomaps daily build with `pmtiles extract` (a bounding box) into one `.pmtiles` file (188 MB), served from the EC2 by web's `/api/v1/map-files/` route with HTTP `Range` requests. Move it to S3 + CloudFront later if traffic grows (CORS must allow `Range`).
+  - Israel cut from the Protomaps daily build with `pmtiles extract` (a bounding box) into one `.pmtiles` file (188 MB), served from the EC2 by web (since step 14c tile by tile, through CloudFront).
   - Refreshed monthly by a systemd timer on the server (`punto-map.timer`, `deploy/map-refresh.sh`), not GitHub Actions: the server is often off.
   - Drawn with **MapLibre GL JS** (decided 2026-12-11; `protomaps-leaflet` is in maintenance mode). Both maps move off react-leaflet: the confirm map (pins to drag, bus stops to tap, framed once) and the trip map (bus lines, walks as grey dots, stops, the bus, the destination), with their tests. Protomaps' basemap style with Hebrew labels; MapLibre's right-to-left text plugin so Hebrew reads correctly; check it in a browser before switching.
   - Credit: "© OpenStreetMap" linked to openstreetmap.org/copyright, small, in a corner. It may fade after 5 s or on the first pan or zoom, leaving an (i) button that shows it again (OSMF attribution guidelines). No "Leaflet" prefix.
@@ -215,6 +215,17 @@ Two PRs: **PR 1, the deploy** (`feat/deploy`: [design](superpowers/specs/2026-12
 - PR 2 (`feat/stage-map`): that map follows the chat: the places to confirm, then the open route, then the trip.
 
 **Done when:** the design's tests pass, on a phone-sized and a PC-sized Playwright run.
+
+## Step 14c: HTTPS and a faster map (CloudFront)
+
+**Goal:** the live site can use the rider's location, and the map opens fast and moves smoothly. One PR (`feat/cloudfront`).
+
+- CloudFront in `deploy/aws.yml`, for the site and for Langfuse; ports 80 and 3001 open to CloudFront only. Pages, the chat and live data are never cached.
+- Map tiles one by one from `/api/v1/map-tiles/{z}/{x}/{y}`, instead of byte ranges of one big file: no index to read first, and the monthly refresh can't mix two maps in a cache.
+- The bus glides along its line from refresh to refresh instead of jumping. It jumps after a gap of more than 3 km, and for riders who asked for less motion.
+- The machine's Ubuntu image is pinned: a newer one would make a stack update replace the machine and its database.
+
+**Done when:** on `SiteUrl` the browser asks for a location, a second load takes the map from CloudFront (`x-cache: Hit from cloudfront`), and the chat still streams.
 
 ## Step 15: Non-functional (spec §10)
 

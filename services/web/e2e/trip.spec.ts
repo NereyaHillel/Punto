@@ -54,7 +54,7 @@ test("maps come only from our own server", async ({ page }) => {
     if (!r.url().startsWith(APP) && !r.url().startsWith("data:") && !r.url().startsWith("blob:")) elsewhere.push(r.url());
   });
   page.on("response", (r) => {
-    if (r.url().includes("/api/v1/map-files/israel.pmtiles")) tiles.push(r.status());
+    if (r.url().includes("/api/v1/map-tiles/")) tiles.push(r.status());
   });
   await setUp(page);
   await page.goto("/");
@@ -68,12 +68,13 @@ test("maps come only from our own server", async ({ page }) => {
   await page.getByRole("button", { name: "מפה" }).click();
   await expect(page.locator("canvas.maplibregl-canvas").filter({ visible: true })).toBeVisible();
   await expect(page.locator(".maplibregl-marker .punto-pin-origin").filter({ visible: true })).toHaveCount(1); // the destination
-  await expect.poll(() => tiles.includes(206)).toBe(true); // byte ranges of our own tile file
+  await expect.poll(() => tiles.length).toBeGreaterThan(0); // our own (204 here: the test map stops at zoom 12)
+  expect(tiles.filter((status) => status !== 200 && status !== 204)).toEqual([]);
   expect(elsewhere).toEqual([]);
 });
 
 test("no map file: the trip screen still works", async ({ page }) => {
-  await page.route("**/api/v1/map-files/**", (route) =>
+  await page.route(/\/api\/v1\/map-(files|tiles)\//, (route) =>
     route.fulfill({ status: 404, contentType: "application/problem+json", body: '{"code":"NOT_FOUND"}' }),
   );
   await setUp(page);

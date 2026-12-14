@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("maplibre-gl", async () => (await import("@/test/fake-maplibre")).fakeMaplibre);
 vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
-vi.mock("pmtiles", () => ({ Protocol: class { tile = vi.fn(); } }));
 
 import TripMap, { lineStyle, WALK } from "@/components/trip-map";
 import { FakeMap, FakeMarker, resetFakes } from "@/test/fake-maplibre";
@@ -78,6 +77,69 @@ describe("the trip map", () => {
     const classes = FakeMarker.all.map((m) => m.getElement().innerHTML);
     expect(classes.some((c) => c.includes("punto-bus punto-bus-estimated"))).toBe(true);
     expect(classes.some((c) => c.includes("punto-pin-origin"))).toBe(true);
+  });
+
+  describe("the bus between refreshes", () => {
+    const buses = () => FakeMarker.all.filter((m) => !m.removed && m.getElement().innerHTML.includes("punto-bus"));
+    const line: [number, number][] = [[32, 34.9], [32.01, 34.9]];
+    const at = (lat: number) => ({ ...BUS, lat, lon: 34.9 });
+    let reduced = false;
+    beforeEach(() => {
+      reduced = false;
+      vi.stubGlobal("matchMedia", () => ({ matches: reduced }));
+      vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance", "Date", "setTimeout", "clearTimeout"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+    const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+    it("glides to its new place until the next refresh, as the same marker", () => {
+      const { rerender, all } = show({ shapes: [line, null], bus: at(32.002) });
+      const [marker] = buses();
+      rerender(<TripMap {...all} bus={at(32.006)} />);
+      expect(marker.lngLat[1]).toBeCloseTo(32.002);
+      pass(15_000);
+      expect(marker.lngLat[1]).toBeCloseTo(32.004, 4);
+      rerender(<TripMap {...all} bus={at(32.006)} />); // the same place again: it doesn't start over
+      pass(15_100);
+      expect(marker.lngLat).toEqual([34.9, 32.006]);
+      expect(buses()).toEqual([marker]);
+    });
+
+    it("a new place on the way: it goes on from where it is drawn", () => {
+      const { rerender, all } = show({ shapes: [line, null], bus: at(32.002) });
+      rerender(<TripMap {...all} bus={at(32.006)} />);
+      pass(15_000);
+      rerender(<TripMap {...all} bus={at(32.008)} />);
+      pass(20);
+      expect(buses()[0].lngLat[1]).toBeCloseTo(32.004, 4);
+    });
+
+    it("jumps after a long gap, and for a rider who asked for less motion", () => {
+      const { rerender, all } = show({ shapes: [line, null], bus: at(32.002) });
+      rerender(<TripMap {...all} bus={at(32.1)} />);
+      expect(buses()[0].lngLat).toEqual([34.9, 32.1]);
+      reduced = true;
+      rerender(<TripMap {...all} bus={at(32.101)} />);
+      expect(buses()[0].lngLat).toEqual([34.9, 32.101]);
+    });
+
+    it("another bus doesn't glide from the last one, and live looks live", () => {
+      const { rerender, all } = show({ shapes: [line, null], bus: at(32.002) });
+      const legs = [{ ...RIDING_173, state: "done" as const }, { ...WAITING_444, state: "riding" as const }];
+      rerender(<TripMap {...all} legs={legs} bus={{ ...at(32.004), source: "live" }} />);
+      expect(buses()).toHaveLength(1);
+      expect(buses()[0].lngLat).toEqual([34.9, 32.004]);
+      expect(buses()[0].getElement().innerHTML).not.toContain("punto-bus-estimated");
+    });
+
+    it("no bus any more: no marker", () => {
+      const { rerender, all } = show({ shapes: [line, null], bus: at(32.002) });
+      rerender(<TripMap {...all} bus={null} />);
+      expect(buses()).toEqual([]);
+    });
   });
 
   const plates = () => FakeMarker.all.filter((m) => !m.removed && "plate" in m.getElement().dataset);

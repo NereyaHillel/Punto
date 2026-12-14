@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Fetches Punto's own map into MAP_DIR (map-tiles design): Israel cut from Protomaps' daily
 # build, the fonts and icons its light style uses, and MapLibre's right-to-left plugin.
-# web serves the folder at /api/v1/map-files/. Safe to re-run: it skips when nothing
+# web serves the tiles one by one at /api/v1/map-tiles/ and the rest at /api/v1/map-files/.
+# Safe to re-run: it skips when nothing
 # changed, and a failure keeps the previous map whole.
 #
-# Knobs: MAP_DIR (required); MAP_BBOX (default: Israel); MAP_MAXZOOM (default 15);
+# Knobs: MAP_DIR (required); MAP_BBOX (default: Israel); MAP_MAXZOOM (default 15). The map
+# style has the same two defaults (services/web/src/lib/map-style.ts): change both together.
 # PMTILES (the pmtiles CLI; default: on PATH, else v1.31.2 downloaded into MAP_DIR/.bin).
 set -euo pipefail
 
