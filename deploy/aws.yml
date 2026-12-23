@@ -89,6 +89,12 @@ Resources:
               - Effect: Allow
                 Action: cloudformation:SignalResource # setup.sh tells the stack how first boot went
                 Resource: !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AWS::StackName}/*"
+        - PolicyName: punto-history-read
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: s3:ListBucket, Resource: !GetAtt PuntoHistoryBucket.Arn}
+              - {Effect: Allow, Action: s3:GetObject, Resource: !Sub "${PuntoHistoryBucket.Arn}/*"}
       Tags:
         - {Key: Project, Value: Punto}
 
@@ -166,6 +172,63 @@ Resources:
     Properties:
       AllocationId: !GetAtt PuntoEip.AllocationId
       InstanceId: !Ref PuntoInstance
+
+  # The ride history (ride-history design): GitHub Actions writes a file per day at night,
+  # also when the machine is off; the machine reads the days it lacks.
+  PuntoHistoryBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain # it takes many hours to download again
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "punto-history-${AWS::AccountId}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules: # the figures use 30 days
+          - {Id: old-days, Status: Enabled, Prefix: days/, ExpirationInDays: 40}
+          - {Id: old-parts, Status: Enabled, Prefix: parts/, ExpirationInDays: 40}
+      Tags:
+        - {Key: Project, Value: Punto}
+
+  PuntoHistoryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: punto-history-github
+      Description: Punto's nightly history workflow - write the ride history to its bucket.
+      MaxSessionDuration: 21600 # the workflow runs for up to 5 hours
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              # The account's GitHub provider, shared with other projects: used, never changed.
+              Federated: !Sub "arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              # Only main. GitHub writes owner@id/repo@id; a name can't hold an "@".
+              StringLike:
+                token.actions.githubusercontent.com:sub:
+                  - repo:NereyaHillel@*/Punto@*:ref:refs/heads/main
+                  - repo:NereyaHillel/Punto:ref:refs/heads/main
+      Policies:
+        - PolicyName: punto-history-write
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: s3:ListBucket, Resource: !GetAtt PuntoHistoryBucket.Arn}
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub "${PuntoHistoryBucket.Arn}/*"
+      Tags:
+        - {Key: Project, Value: Punto}
 
   # HTTPS for the site (browsers give a location only to a secure page), and the map kept
   # near the rider. Only files that are the same for everyone are cached; pages, the chat and
@@ -276,6 +339,12 @@ Outputs:
     Value: !Ref PuntoEip
   InstanceId:
     Value: !Ref PuntoInstance
+  HistoryBucketName:
+    Description: The repository variable HISTORY_BUCKET
+    Value: !Ref PuntoHistoryBucket
+  HistoryRoleArn:
+    Description: The repository variable HISTORY_ROLE_ARN
+    Value: !GetAtt PuntoHistoryRole.Arn
   KeyPairId:
     Description: The SSH private key is in SSM Parameter Store at /ec2/keypair/<this id>
     Value: !GetAtt PuntoKeyPair.KeyPairId

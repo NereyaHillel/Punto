@@ -1,0 +1,70 @@
+# The ride history, every night (docs/superpowers/specs/2026-12-22-ride-history-design.md).
+#
+# Downloads what each bus did yesterday from Stride and saves it to S3, one file per day,
+# whether or not the server is on. Days that are missing are made up, newest first.
+#
+# Repository variables (Settings → Secrets and variables → Actions → Variables), both from
+# the stack's outputs; until they exist the job skips with a notice:
+#   HISTORY_BUCKET    HistoryBucketName
+#   HISTORY_ROLE_ARN  HistoryRoleArn (taken through GitHub's identity provider: no AWS keys)
+
+name: Ride history
+
+on:
+  schedule:
+    - cron: "30 4 * * *" # 06:30 or 07:30 in Israel: yesterday's last buses are in
+  workflow_dispatch:
+    inputs:
+      day:
+        description: One day (YYYY-MM-DD); empty = everything missing
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write # the AWS role
+
+# One run at a time: Stride is a free service, and two runs would fetch the same day.
+concurrency:
+  group: ride-history
+  cancel-in-progress: false
+
+jobs:
+  download:
+    name: Download the missing days
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350 # the command stops by itself after 5 hours
+    steps:
+      - name: Is the bucket set up?
+        id: gate
+        env:
+          BUCKET: ${{ vars.HISTORY_BUCKET }}
+          ROLE: ${{ vars.HISTORY_ROLE_ARN }}
+        run: |
+          if [ -n "$BUCKET" ] && [ -n "$ROLE" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::HISTORY_BUCKET or HISTORY_ROLE_ARN isn't set (deploy/README.md)."
+          fi
+
+      - uses: actions/checkout@v5
+        if: steps.gate.outputs.configured == 'true'
+      - uses: astral-sh/setup-uv@v6
+        if: steps.gate.outputs.configured == 'true'
+        with:
+          enable-cache: true
+      - uses: aws-actions/configure-aws-credentials@v5
+        if: steps.gate.outputs.configured == 'true'
+        with:
+          role-to-assume: ${{ vars.HISTORY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 21600 # as long as a job can run
+
+      - name: Download
+        if: steps.gate.outputs.configured == 'true'
+        working-directory: services/transit
+        env:
+          HISTORY_BUCKET: ${{ vars.HISTORY_BUCKET }}
+          DAY: ${{ inputs.day }}
+        run: uv run --locked --no-dev python -m transit.download_history ${DAY:+--day "$DAY"}
