@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo "== shellcheck"
-uvx --quiet --from shellcheck-py shellcheck deploy/*.sh
+# Pinned: a new release brings new warnings, which would fail every open PR at once.
+uvx --quiet --from shellcheck-py==0.11.0.1 shellcheck deploy/*.sh
 
 if [ -f deploy/aws.yml ]; then
   echo "== cfn-lint"

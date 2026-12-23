@@ -1,5 +1,6 @@
 """The deploy workflow deploys every merge to main, skips until the server is set up,
-waits for transit's warm-up, and checks web on its public port; CI runs the deploy checks."""
+waits for transit's warm-up, and checks web on its public port; CI runs the deploy checks.
+The history workflow runs nightly on main with AWS access that outlasts it."""
 
 import sys
 from pathlib import Path
@@ -51,6 +52,17 @@ def main() -> int:
     for unit in ("punto-map.timer", "punto-walking.timer", "punto-osrm"):
         if unit not in script:
             problems.append(f"deploy.yml must enable {unit}")
+    history = load("history.yml")
+    on = history.get(True) or history.get("on")
+    job = history["jobs"]["download"]
+    if not on.get("schedule") or "workflow_dispatch" not in on:
+        problems.append("history.yml must run nightly, and by hand")
+    if history.get("concurrency", {}).get("cancel-in-progress") is not False:
+        problems.append("history.yml: one run at a time, never cancelled half-way")
+    if job.get("if") != "github.ref == 'refs/heads/main'":
+        problems.append("history.yml must run on main only (the AWS role trusts nothing else)")
+    if "21600" not in str(job["steps"]) or "MaxSessionDuration: 21600" not in template:
+        problems.append("history.yml and aws.yml: AWS access must outlast the 5-hour download")
     pr = load("pr.yml")
     if "bash deploy/check.sh" not in str(pr):
         problems.append("pr.yml must run bash deploy/check.sh")

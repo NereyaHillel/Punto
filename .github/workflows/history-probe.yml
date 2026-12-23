@@ -1,0 +1,41 @@
+# TEMPORARY, for the branch only: delete this file before merging the PR.
+#
+# Do Stride and the Ministry's timetable answer GitHub's machines, and how long does one
+# real day take there? Needs no AWS: the files are kept as a build artifact.
+
+name: Ride history probe
+
+on:
+  push:
+    branches: [feat/ride-history]
+    paths: [.github/workflows/history-probe.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ride-history
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: One real day
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Download the day before yesterday
+        working-directory: services/transit
+        run: |
+          day=$(TZ=Asia/Jerusalem date -d '2 days ago' +%F)
+          uv run --locked --no-dev python -m transit.download_history \
+            --day "$day" --dir "$RUNNER_TEMP/history" --max-hours 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: history
+          path: ${{ runner.temp }}/history
+          retention-days: 7

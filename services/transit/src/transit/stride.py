@@ -64,6 +64,10 @@ class StrideUnavailable(Exception):
     pass
 
 
+class StrideTooWide(StrideUnavailable):
+    """One request asked for too much: Stride gave up on it, or cut its answer short."""
+
+
 @dataclass
 class _Entry:
     positions: list[LivePosition] | None = None
@@ -338,6 +342,8 @@ class StrideClient:
             response = await self._get_with_retry(path, params, self._history_timeout)
         except httpx.HTTPError as exc:
             raise StrideUnavailable(f"{path}: {type(exc).__name__}") from exc
+        if response.status_code == 500 and "timeout" in response.text:
+            raise StrideTooWide(f"{path}: statement timeout")
         if response.status_code != 200:
             raise StrideUnavailable(f"{path}: HTTP {response.status_code}")
         try:
@@ -359,7 +365,7 @@ class StrideClient:
     async def _ride_ids(self, line_ref: int, since: datetime, until: datetime) -> list[int]:
         ids: list[int] = []
         while True:
-            page = await self._list(
+            rows = await self._list(
                 "/siri_rides/list",
                 {
                     "siri_route__line_refs": line_ref,
@@ -370,8 +376,8 @@ class StrideClient:
                     "offset": len(ids),
                 },
             )
-            ids += [row["id"] for row in page]
-            if len(page) < PAGE_LIMIT:
+            ids += [row["id"] for row in rows]
+            if len(rows) < PAGE_LIMIT:
                 return ids
 
     async def stop_history(
@@ -407,11 +413,48 @@ class StrideClient:
         rows = [row for task in tasks for row in task.result()]
         return [p for p in map(_passage, rows) if p is not None]
 
+    # --- the whole country's history (the nightly download) --------------------------
+
+    async def positions_between(
+        self, since: datetime, until: datetime, *, starting: tuple[datetime, datetime]
+    ) -> list[tuple]:
+        """(ride id, line_ref, scheduled start, recorded at, lat, lon) of every position in
+        [since, until] of the rides scheduled in `starting`, times in Unix seconds. In rush
+        hour ask for a minute at a time: more than one answer holds is StrideTooWide."""
+        first, last = starting
+        rows = await self._list(
+            "/siri_vehicle_locations/list",
+            {
+                "recorded_at_time_from": since.isoformat(),
+                "recorded_at_time_to": until.isoformat(),
+                "siri_rides__scheduled_start_time_from": first.isoformat(),
+                "siri_rides__scheduled_start_time_to": last.isoformat(),
+                "limit": PAGE_LIMIT,
+            },
+        )
+        if len(rows) >= PAGE_LIMIT:
+            raise StrideTooWide("siri_vehicle_locations: more rows than one answer holds")
+        return [p for p in map(_past_position, rows) if p is not None]
+
 
 def _optional(parse: Callable, value):
     try:
         return None if value is None else parse(value)
     except TypeError, ValueError:
+        return None
+
+
+def _past_position(row: dict) -> tuple | None:
+    try:
+        return (
+            int(row["siri_ride__id"]),
+            int(row["siri_route__line_ref"]),
+            int(_aware(row["siri_ride__scheduled_start_time"]).timestamp()),
+            int(_aware(row["recorded_at_time"]).timestamp()),
+            float(row["lat"]),
+            float(row["lon"]),
+        )
+    except KeyError, TypeError, ValueError:
         return None
 
 

@@ -227,6 +227,16 @@ Two PRs: **PR 1, the deploy** (`feat/deploy`: [design](superpowers/specs/2026-12
 
 **Done when:** on `SiteUrl` the browser asks for a location, a second load takes the map from CloudFront (`x-cache: Hit from cloudfront`), and the chat still streams.
 
+## Step 14d: Ride history
+
+**Goal:** a card shows the line's percentage in milliseconds, for every line. Design: [2026-12-22-ride-history-design.md](superpowers/specs/2026-12-22-ride-history-design.md).
+
+- PR 1 (`feat/ride-history`): every night GitHub Actions downloads the day's raw bus positions from Stride, works out when each bus was at each stop, and saves it to S3.
+- Then the last 30 days are filled (deploy/README.md).
+- PR 2 (`feat/ride-history-cards`): the server imports the days at every startup and every 30 minutes, the cards read them, and the grey placeholder goes.
+
+**Done when:** PR 1: one night's file lands in S3 by itself. PR 2: the design's tests pass, and cards on the live site show their percentage at once.
+
 ## Step 15: Non-functional (spec §10)
 
 - Chat reply starts < 3 s; reliability < 1 s stored, < 10 s first time.

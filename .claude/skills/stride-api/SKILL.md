@@ -48,6 +48,8 @@ Each row of step 3 already has everything: planned `gtfs_ride_stop__arrival_time
 
 What fails: `siri_ride_stops` filtered by stop only (stop id or a lat/lon box) is 27–80 s **per day** at a busy stop and times out for 7+ days; `siri_ride_stops` has no `line_ref` filter.
 
+**The whole country's past day (the nightly history, `StrideClient.positions_between`).** `siri_vehicle_locations/list` without `line_ref`, both `recorded_at_time` bounds a minute apart (up to 10 minutes at night) **and** `siri_rides__scheduled_start_time_from/to`. Measured 2026-12-22: 7,300-11,000 rows a minute in rush hour, four at once 8-11 s. A full answer (15,000 rows) is cut short: ask for less time, don't page. Don't use `siri_ride_stops` for this: its nearest-point fields are missing for whole days (below), while the raw positions are there. We work out the time at each stop ourselves (`history.py`): within a minute of Stride's for 98.5% of buses after the first stop. A whole day: 36 minutes, about 6 million positions.
+
 **Nightly schedule download.** `gtfs_stops/list?date_from=D&date_to=D` (~30,000 stops, page by 15000). Same for `gtfs_routes`. `gtfs_ride_stops` **requires** `gtfs_ride_ids` or an `arrival_time_from/to` window: page through the day in short time windows. Key rows by `code` / `line_ref`, not Stride ids.
 
 ## Data quality
@@ -55,11 +57,12 @@ What fails: `siri_ride_stops` filtered by stop only (stop id or a lat/lon box) i
 | You will see | Do |
 |---|---|
 | `nearest_siri_vehicle_location__*` null (no GPS near the stop; ~3% on a busy line, more elsewhere) | Exclude from on-time %, count separately |
+| `nearest_siri_vehicle_location__*` null for a **whole day** of a line (2026-12: 10 of 31 days on line 40) | Stride's calculation is missing, not the GPS: `siri_vehicle_locations` has that day |
 | `gtfs_ride_stop__arrival_time` null (ride not linked to GTFS) | Exclude |
 | Nearest point far from the stop | Ignore > 200 m (a setting) |
 | Absurd `recorded_at_time` (seen: year 2038) | Always bound time filters on both sides; drop points in the future |
 | No rows on Saturday / at night | Normal: no service, not an error |
-| Yesterday's SIRI not linked yet | Stride fills it in by the next day; reliability ends at yesterday |
+| Yesterday's SIRI not linked yet | It can take days, or never happen; raw positions are there at once |
 
 ## Errors and retries
 
@@ -87,5 +90,6 @@ Mock at the HTTP layer (e.g. `respx`), not by patching `stride.py`'s functions, 
 - `limit=-1` or `limit=50000` from the docs (500 error).
 - Storing `gtfs_stops.id` as our stop id (changes daily).
 - Hour/day type from the UTC timestamp (2–3 h off; Friday evening becomes Saturday).
+- Taking an odd HTTP 500 without `timeout` in its text for a wide query: it passes within seconds, so try again after a pause.
 - Waiting for `gtfs_ride_id` to match a live bus (null until tomorrow).
 - Guessing a param name (`code` vs `codes`, `line_ref` vs `line_refs`): Stride ignores it and returns unfiltered rows.
