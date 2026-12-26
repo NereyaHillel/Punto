@@ -89,6 +89,22 @@ describe("the trip screen", () => {
     ]);
   });
 
+  it("the walk to the first stop is there until the rider has boarded", async () => {
+    show();
+    await riding();
+    expect(screen.queryByText("הולכים 300 מ' (4 דק') לברקת")).toBeNull();
+    cleanup();
+    const stops = RIDING_173.stops.map((stop) => ({ ...stop, passed: false }));
+    answers = [{ ...RIDING, legs: [{ ...RIDING_173, bus_after: -1, stops }, WAITING_444] }];
+    show();
+    await riding();
+    expect(screen.getByText("הולכים 300 מ' (4 דק') לברקת")).toBeTruthy();
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-row]")];
+    const halves = rows.slice(0, 2).map((el) => [...el.querySelectorAll<HTMLElement>("[data-stretch]")].map((h) => h.dataset.stretch));
+    expect(rows[0].dataset.row).toBe("walk");
+    expect(halves).toEqual([["walk"], ["walk", "ahead"]]);
+  });
+
   it("each bus's plate is where it is boarded", async () => {
     show();
     await riding();

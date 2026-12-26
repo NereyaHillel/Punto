@@ -74,8 +74,16 @@ function BusHere({ leg, below }: { leg: TrackedLeg; below: Stretch }) {
 /** The whole trip on one line: each bus's stops (only the rider's) and the walks between. */
 export function TripStops({ journey, tracking }: { journey: Journey; tracking: JourneyTracking }) {
   const { legs, check, current_leg: current } = tracking;
+  // The walk from where the rider starts, until the first bus has left their stop.
+  const first = legs[0]?.stops[0];
+  const toFirst = first && !first.passed && journey.access_walk.walk_m > 0 ? journey.access_walk : null;
   return (
     <div className="flex flex-col">
+      {toFirst && (
+        <Row kind="walk" above={null} below="walk" mark={walker} clear={14} className="min-h-14">
+          <span className="text-sm">{t.walkTo(toFirst.walk_m, toFirst.walk_min, first.name_he)}</span>
+        </Row>
+      )}
       {legs.map((leg, i) => {
         const ahead = leg.state === "waiting" && i !== current ? "later" : "ahead";
         const change = check.connections[i];
@@ -95,7 +103,7 @@ export function TripStops({ journey, tracking }: { journey: Journey; tracking: J
                       <Stop
                         stop={stop}
                         leg={leg}
-                        above={k === 0 ? (i === 0 ? null : link(i - 1)) : stop.passed ? "passed" : ahead}
+                        above={k === 0 ? (i > 0 ? link(i - 1) : toFirst ? "walk" : null) : stop.passed ? "passed" : ahead}
                         below={busHere ? "passed" : onward}
                         colour={stop.passed ? "passed" : ahead}
                       />

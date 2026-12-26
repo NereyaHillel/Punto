@@ -26,14 +26,20 @@ function OnTime({ value }: { value: Reliability | null | undefined }) {
 
 const ring = <span className="size-5 rounded-full border-[5px] border-road bg-white" />;
 
-/** The open card: the trip as one line, as on the trip screen. Each bus, where it is boarded
- * and how its minutes are known, the changes between them, and where to get off at the end. */
+/** The open card: the trip as one line, as on the trip screen. The walk to the first stop, each bus, where it is boarded
+ * and how its minutes are known, the changes between them, where to get off at the end and the walk from there. */
 export function JourneyLegs({ journey, check, reliability }: Props) {
   const { legs } = journey;
   const last = legs[legs.length - 1];
   const t = strings.options;
+  const toFirst = journey.access_walk;
   return (
     <ol className="m-0 flex list-none flex-col px-4 py-4">
+      {toFirst.walk_m > 0 && (
+        <Row as="li" kind="walk" above={null} below="walk" mark={walker} clear={14} className="min-h-14">
+          <span className="text-[13px] leading-normal text-ink-soft">{t.walkTo(toFirst.walk_m, toFirst.walk_min, legs[0].board.name_he)}</span>
+        </Row>
+      )}
       {legs.map((leg, i) => {
         const live = check?.legs[i];
         const source = live?.source ?? leg.source;
@@ -46,7 +52,7 @@ export function JourneyLegs({ journey, check, reliability }: Props) {
             <Row
               as="li"
               kind="stop"
-              above={i === 0 ? null : link(before?.walk_m)}
+              above={i > 0 ? link(before?.walk_m) : toFirst.walk_m > 0 ? "walk" : null}
               below="ahead"
               mark={<LinePlate line={leg.line.short_name} className="min-w-12 px-1" />}
               top
@@ -87,9 +93,20 @@ export function JourneyLegs({ journey, check, reliability }: Props) {
           </Fragment>
         );
       })}
-      <Row as="li" kind="end" above="ahead" below={null} mark={ring} className="min-h-10">
-        <span className="text-sm">{t.arriveAt(last.alight.name_he, clock(journey.arrive_at))}</span>
-      </Row>
+      {journey.egress_walk.walk_m > 0 ? (
+        <>
+          <Row as="li" kind="stop" above="ahead" below="walk" mark={ring} clear={12} className="min-h-12">
+            <span className="text-sm">{t.getOff(last.alight.name_he, clock(last.alight.time))}</span>
+          </Row>
+          <Row as="li" kind="end" above="walk" below={null} clear={10} className="min-h-11" mark={<span className="size-4 rounded-[3px] bg-ink" />}>
+            <span className="text-sm">{strings.trip.finalWalk(journey.egress_walk.walk_min, clock(journey.arrive_at))}</span>
+          </Row>
+        </>
+      ) : (
+        <Row as="li" kind="end" above="ahead" below={null} mark={ring} className="min-h-10">
+          <span className="text-sm">{t.arriveAt(last.alight.name_he, clock(journey.arrive_at))}</span>
+        </Row>
+      )}
     </ol>
   );
 }

@@ -16,11 +16,12 @@ export type TripData = {
 };
 
 /** The trip being followed, for the stop list and for the map beside it; null without one.
- * `destination`: where the rider is going, when the chat knows it. */
-export function useTripData(trip: Trip | null, destination?: Point): TripData | null {
+ * `destination` and `origin`: where the rider is going and starts from, when the chat knows. */
+export function useTripData(trip: Trip | null, destination?: Point, origin?: Point): TripData | null {
   const { tracking, shapes, stale } = useTrip(trip?.journey ?? null, trip?.startedAt);
 
-  // The walks: between buses, and from the last stop to the destination (when known).
+  // The walks: between buses, from the last stop to the destination and, until the first bus
+  // has left the rider's stop, from the start to it (both when known).
   const pairs: [Point, Point][] = tracking
     ? tracking.legs.slice(1).map((leg, i) => {
         const from = tracking.legs[i].stops[tracking.legs[i].stops.length - 1];
@@ -35,6 +36,9 @@ export function useTripData(trip: Trip | null, destination?: Point): TripData | 
   if (end && destination && (end.lat !== destination[0] || end.lon !== destination[1])) {
     pairs.push([[end.lat, end.lon], destination]);
   }
+  const board = tracking?.legs[0]?.stops[0];
+  const start = origin && board && !board.passed ? origin : null;
+  if (start && board) pairs.unshift([start, [board.lat, board.lon]]);
   const walks = useWalkPaths(pairs);
 
   if (!trip) return null;
@@ -51,6 +55,7 @@ export function useTripData(trip: Trip | null, destination?: Point): TripData | 
           shapes,
           walks,
           destination: [alight.lat, alight.lon],
+          origin: start,
           frame: `${journey.id}|${trip.startedAt}`,
           // The bus is drawn only once the rider is on it (the trip screen's anti-goal).
           bus: current?.state === "riding" ? current.bus : null,
