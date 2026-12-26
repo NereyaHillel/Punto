@@ -13,11 +13,11 @@ type Props = {
   reliability: (Reliability | null | undefined)[];
 };
 
+/** Blank for the moment the answer takes, at its full height, so nothing jumps. */
 function OnTime({ value }: { value: Reliability | null | undefined }) {
-  if (value === undefined || value?.status === "calculating")
-    return <span role="status" aria-label={strings.loading} className="inline-block h-3 w-28 animate-pulse rounded bg-line" />;
   const pct = value?.status === "ready" ? value.selected?.on_time_pct : null;
-  return <span>{pct == null ? strings.options.noFigures : strings.options.onTimeOf(pct)}</span>;
+  const text = pct == null ? strings.options.noFigures : strings.options.onTimeOf(pct);
+  return <span data-on-time>{value === undefined ? "\u00a0" : text}</span>;
 }
 
 /** The open card: each bus, where it is boarded and how its minutes are known, with the

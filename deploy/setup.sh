@@ -123,7 +123,7 @@ install -m 644 "$PUNTO_DIR"/deploy/systemd/punto-* /etc/systemd/system/
 if [ "$DRY" != 1 ]; then
   systemctl daemon-reload
   systemctl enable punto-transit punto-assistant punto-web punto-timetable.timer punto-map.timer \
-    punto-walking.timer punto-osrm
+    punto-walking.timer punto-history.timer punto-osrm
 fi
 
 stage 8 sudo for deploys
@@ -211,7 +211,7 @@ install -d -m 755 "$WALKING_DIR"
 stage 13 start the services
 if [ "$DRY" != 1 ]; then
   systemctl restart punto-transit punto-assistant punto-web
-  systemctl start punto-timetable.timer punto-map.timer punto-walking.timer
+  systemctl start punto-timetable.timer punto-map.timer punto-walking.timer punto-history.timer
 fi
 
 stage 14 first timetable, map and walking loads

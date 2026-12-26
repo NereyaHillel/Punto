@@ -1,39 +1,36 @@
-"""How often a line is on time at a stop (step 6 design:
-docs/superpowers/specs/2026-12-08-reliability-design.md).
+"""How often a line is on time at a stop, from the ride history in our own database
+(docs/superpowers/specs/2026-12-22-ride-history-design.md).
 
-The rules here are plain Python over Stride's passages; the storage and the
-background jobs are below them.
+The rules are plain Python over (planned time, delay) pairs. The service below them reads a
+line and stop's 30 days and keeps the result in memory until a new day arrives, so a plan
+that has judged its options has every card's figures ready.
 """
 
 import asyncio
+import contextlib
 import logging
 import math
 import statistics
 from collections import Counter, defaultdict
-from collections.abc import Callable
-from dataclasses import asdict, dataclass
-from datetime import date, datetime, timedelta
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import date, datetime
 from typing import Literal
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from transit.history import day_bounds
 from transit.models import DAY_TYPES
 from transit.settings import Settings
-from transit.stride import Passage, StrideClient, StrideUnavailable
-from transit.trip_candidates import TZ, midnight
+from transit.trip_candidates import TZ
 
 log = logging.getLogger(__name__)
 
 WHOLE_DAY = -1  # a Cell.hour meaning "every hour of this day type"
-DAY_SECONDS = 86400
 
-
-@dataclass(frozen=True)
-class TripCall:
-    code: int
-    departure_s: int
-    pickup_type: int
+type Pair = tuple[int, int]  # (line_ref, the stop's sign code)
 
 
 @dataclass(frozen=True)
@@ -59,85 +56,20 @@ class Figure:
     n_buses: int
 
 
-def measure_plan(trips: list[list[TripCall]], code: int) -> tuple[int, dict[int, int]]:
-    """Where to measure for a rider at `code`, and how long after its start a trip
-    gets there: {first departure_s: offset_s}.
+def measure_at(firsts: list[tuple[int, int, int]], code: int) -> int:
+    """Where to measure for a rider at `code`, from the line's (first stop, second stop,
+    number of trips).
 
-    At a line's first stop a waiting bus reports before it leaves, so the line is
-    measured at its second stop instead. A trip calling twice counts its first
-    boardable call."""
-    measure = code
-    first_codes = Counter(t[0].code for t in trips if len(t) > 1)
-    if first_codes and first_codes.most_common(1)[0][0] == code:
-        seconds = Counter(t[1].code for t in trips if len(t) > 1 and t[0].code == code)
-        measure = seconds.most_common(1)[0][0]
-    offsets: dict[int, list[int]] = defaultdict(list)
-    for trip in trips:
-        calls = [c for c in trip if c.code == measure]
-        if not calls:
-            continue
-        call = next((c for c in calls if c.pickup_type != 1), calls[0])
-        offsets[trip[0].departure_s].append(call.departure_s - trip[0].departure_s)
-    return measure, {start: round(statistics.median(v)) for start, v in offsets.items()}
-
-
-def _start_seconds(p: Passage) -> int:
-    local = p.scheduled_start.astimezone(TZ)
-    return local.hour * 3600 + local.minute * 60 + local.second
-
-
-def _stride_time(p: Passage, max_ride: timedelta) -> datetime | None:
-    """Stride's planned time when it is possible: it is often missing, and sometimes a
-    day off."""
-    if p.planned_arrival and timedelta(0) <= p.planned_arrival - p.scheduled_start <= max_ride:
-        return p.planned_arrival
-    return None
-
-
-def _planned(p: Passage, offsets: dict[int, int], max_ride: timedelta) -> datetime | None:
-    if planned := _stride_time(p, max_ride):
-        return planned
-    start = _start_seconds(p)
-    for seconds in (start, start + DAY_SECONDS):  # 00:30 may be a trip starting "24:30"
-        if seconds in offsets:
-            return p.scheduled_start + timedelta(seconds=offsets[seconds])
-    return None
-
-
-def observations(
-    passages: list[Passage],
-    offsets: dict[int, int],
-    *,
-    max_ride_hours: float,
-    max_distance_m: float,
-    max_delay_minutes: float,
-) -> list[tuple[datetime, int]]:
-    """(planned local time, delay in seconds, + late) of each bus that can be judged.
-
-    A day without Stride's planned time borrows what the other days of the window show
-    for the same start time: that is the timetable the rides actually had. Ours, which
-    starts today, is only the last resort."""
-    max_ride = timedelta(hours=max_ride_hours)
-    first_visit: dict[int, Passage] = {}
-    for p in passages:
-        if p.ride_id not in first_visit or p.order < first_visit[p.ride_id].order:
-            first_visit[p.ride_id] = p
-    seen: dict[int, list[float]] = defaultdict(list)
-    for p in first_visit.values():
-        if planned := _stride_time(p, max_ride):
-            seen[_start_seconds(p)].append((planned - p.scheduled_start).total_seconds())
-    offsets = offsets | {start: round(statistics.median(v)) for start, v in seen.items()}
-    found = []
-    for p in first_visit.values():
-        if p.observed_at is None or p.distance_m is None or p.distance_m > max_distance_m:
-            continue
-        planned = _planned(p, offsets, max_ride)
-        if planned is None:
-            continue
-        delay = round((p.observed_at - planned).total_seconds())
-        if abs(delay) <= max_delay_minutes * 60:
-            found.append((planned.astimezone(TZ), delay))
-    return found
+    At a line's first stop a waiting bus reports before it leaves, so the line is measured
+    at its second stop instead."""
+    starts, seconds = Counter(), Counter()
+    for first, second, trips in firsts:
+        starts[first] += trips
+        if first == code:
+            seconds[second] += trips
+    if starts and starts.most_common(1)[0][0] == code:
+        return seconds.most_common(1)[0][0]
+    return code
 
 
 def day_type_of(day: date) -> str:
@@ -188,181 +120,161 @@ def select(cells: list[Cell], day_type: str, hour: int, *, min_buses: int) -> Fi
     return Figure(day_type, hour, None, None, None, None, cell.n_buses if cell else 0)
 
 
-# --- storage ---------------------------------------------------------------------------
+# --- from the database -------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class Run:
-    computed_at: datetime
+    computed_at: datetime  # when the newest day came in
     window_from: date
     window_to: date
 
 
-async def stored(conn: AsyncConnection, line_ref: int, code: int) -> tuple[Run | None, list[Cell]]:
-    key = {"line": line_ref, "code": code}
-    row = (
-        await conn.execute(
-            text("""SELECT computed_at, window_from, window_to FROM stop_stats_runs
-                    WHERE line_ref = :line AND stop_id = :code"""),
-            key,
-        )
-    ).first()
-    if row is None:
-        return None, []
-    rows = await conn.execute(
-        text("""SELECT day_type, hour, on_time_pct, median_delay_s, p90_delay_s, n_buses
-                FROM stop_stats WHERE line_ref = :line AND stop_id = :code"""),
-        key,
-    )
-    cells = sorted((Cell(*r) for r in rows), key=lambda c: (DAY_TYPES.index(c.day_type), c.hour))
-    return Run(*row), cells
-
-
-async def _store(
-    engine: AsyncEngine, line_ref: int, code: int, run: Run, cells: list[Cell]
-) -> None:
-    """Replace the pair's figures and run row in one transaction."""
-    key = {"line": line_ref, "code": code}
-    async with engine.begin() as conn:
-        await conn.execute(
-            text("DELETE FROM stop_stats WHERE line_ref = :line AND stop_id = :code"), key
-        )
-        if cells:
-            await conn.execute(
-                text("""INSERT INTO stop_stats (line_ref, stop_id, hour, day_type,
-                            on_time_pct, median_delay_s, p90_delay_s, n_buses, computed_at)
-                        VALUES (:line, :code, :hour, :day_type, :on_time_pct,
-                            :median_delay_s, :p90_delay_s, :n_buses, :computed_at)"""),
-                [{**key, **asdict(c), "computed_at": run.computed_at} for c in cells],
-            )
-        await conn.execute(
-            text("""INSERT INTO stop_stats_runs
-                        (line_ref, stop_id, computed_at, window_from, window_to)
-                    VALUES (:line, :code, :computed_at, :window_from, :window_to)
-                    ON CONFLICT (line_ref, stop_id) DO UPDATE SET
-                        computed_at = excluded.computed_at,
-                        window_from = excluded.window_from,
-                        window_to = excluded.window_to"""),
-            {**key, **asdict(run)},
-        )
-
-
-async def _line_trips(conn: AsyncConnection, line_ref: int) -> list[list[TripCall]]:
-    rows = await conn.execute(
-        text("""SELECT t.id, p.code, st.departure_s, st.pickup_type
-                FROM gtfs.trips t
-                JOIN gtfs.stop_times st ON st.trip_id = t.id
-                JOIN gtfs.stops p ON p.id = st.stop_id
-                WHERE t.line_ref = :line ORDER BY t.id, st.seq"""),
-        {"line": line_ref},
-    )
-    trips: dict[str, list[TripCall]] = defaultdict(list)
-    for trip_id, code, departure_s, pickup_type in rows:
-        trips[trip_id].append(TripCall(code, departure_s, pickup_type))
-    return list(trips.values())
-
-
-# --- background jobs ---------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class Report:
-    status: Literal["ready", "calculating", "unavailable"]
+    status: Literal["ready", "calculating", "unavailable"]  # "calculating" is no longer sent
     run: Run | None
     cells: list[Cell]
 
 
-class ReliabilityService:
-    """Serves stored figures and computes missing or old ones in the background: a
-    request never waits for Stride (about a minute per line and stop). One job per
-    pair, a few at a time. Jobs live in this process and are lost on restart."""
+UNAVAILABLE = Report("unavailable", None, [])
 
-    def __init__(
-        self,
-        engine: AsyncEngine,
-        stride: StrideClient,
-        settings: Settings,
-        now: Callable[[], datetime] = lambda: datetime.now(TZ),
-    ) -> None:
+
+def usable_figure(
+    report: Report, at: datetime, *, settings: Settings, now: datetime
+) -> Figure | None:
+    """The figure for the day type and hour of `at`; None when there is none, it has too few
+    buses, or the history ends too long ago to vouch for the line."""
+    if report.run is None:
+        return None
+    age = now.astimezone(TZ).date() - report.run.window_to
+    if age.days > settings.reliability_colour_max_age_days:
+        return None
+    local = at.astimezone(TZ)
+    figure = select(
+        report.cells,
+        day_type_of(local.date()),
+        local.hour,
+        min_buses=settings.reliability_min_buses,
+    )
+    return figure if figure.scope is not None else None
+
+
+# What the figures depend on: the days that are in, and the timetable.
+_STAMP = """
+    SELECT (SELECT loaded_at FROM gtfs.feed LIMIT 1) AS timetable,
+           count(*) AS days, min(day) AS first, max(day) AS last, max(imported_at) AS imported_at
+    FROM history_days"""
+
+_HISTORY = """
+    SELECT h.line_ref, h.stop_code, h.day, h.start_min, h.observed_s, h.planned_s
+    FROM unnest(CAST(:lines AS int[]), CAST(:codes AS int[])) AS w(line_ref, stop_code)
+    JOIN ride_history h ON h.line_ref = w.line_ref AND h.stop_code = w.stop_code"""
+
+_FIRST_STOPS = """
+    SELECT line_ref, first_code, second_code, n_trips
+    FROM gtfs.line_first_stops WHERE line_ref = ANY(:lines)"""
+
+_PARTITIONS = """
+    SELECT inhrelid::regclass::text FROM pg_inherits
+    WHERE inhparent = 'ride_history'::regclass"""
+
+
+@dataclass
+class _Memory:
+    """What was read under one stamp. A new stamp starts a new one, so a slow read never
+    puts old figures among new ones."""
+
+    stamp: tuple
+    cells: dict[Pair, list[Cell]] = field(default_factory=dict)
+    first_stops: dict[int, list[tuple[int, int, int]]] = field(default_factory=dict)
+
+
+class ReliabilityService:
+    def __init__(self, engine: AsyncEngine, settings: Settings) -> None:
         self._engine = engine
-        self._stride = stride
         self._settings = settings
-        self._now = now
-        self._gate = asyncio.Semaphore(settings.reliability_max_jobs)
-        self._jobs: dict[tuple[int, int], asyncio.Task] = {}
-        self._failed: dict[tuple[int, int], datetime] = {}
+        self._memory = _Memory(())
+        self._warming: asyncio.Task | None = None
 
     async def get(self, line_ref: int, code: int) -> Report:
+        return (await self.reports([(line_ref, code)]))[line_ref, code]
+
+    async def reports(self, pairs: Iterable[Pair]) -> dict[Pair, Report]:
+        """Every pair's figures; what isn't in memory is read in one go."""
+        wanted = list(dict.fromkeys(pairs))
+        if not wanted:
+            return {}
         async with self._engine.connect() as conn:
-            run, cells = await stored(conn, line_ref, code)
-        if run:
-            if self._now() - run.computed_at >= timedelta(hours=self._settings.stats_max_age_hours):
-                self._start((line_ref, code))  # serve the old figures meanwhile
-            return Report("ready", run, cells)
-        if self._start((line_ref, code)):
-            return Report("calculating", None, [])
-        return Report("unavailable", None, [])
+            # Before the rows: figures may be newer than their stamp, never older.
+            stamp = (await conn.execute(text(_STAMP))).one()
+            if tuple(stamp) != self._memory.stamp:
+                self._memory = _Memory(tuple(stamp))
+            memory = self._memory
+            if stamp.days < self._settings.history_min_days:
+                return dict.fromkeys(wanted, UNAVAILABLE)
+            cells = {pair: memory.cells[pair] for pair in wanted if pair in memory.cells}
+            missing = [pair for pair in wanted if pair not in cells]
+            if missing:
+                try:
+                    cells |= await self._read(conn, memory, missing)
+                except DBAPIError as exc:  # a plan doesn't fail for its figures
+                    log.warning("reading the ride history failed: %s", type(exc.orig).__name__)
+        run = Run(stamp.imported_at, stamp.first, stamp.last)
+        return {p: Report("ready", run, cells[p]) if p in cells else UNAVAILABLE for p in wanted}
 
-    def _start(self, key: tuple[int, int]) -> bool:
-        """True if a job for the pair is running now; False if it failed too recently."""
-        if key in self._jobs:
-            return True
-        failed = self._failed.get(key)
-        retry = timedelta(minutes=self._settings.reliability_retry_minutes)
-        if failed and self._now() - failed < retry:
-            return False
-        if len(self._jobs) >= self._settings.reliability_max_pending:
-            return False  # busy: say so rather than queue for an hour
-        self._jobs[key] = asyncio.create_task(self._job(key))
-        return True
-
-    async def _job(self, key: tuple[int, int]) -> None:
-        try:
-            async with self._gate, asyncio.timeout(self._settings.reliability_job_timeout_s):
-                await self._compute(*key)
-            self._failed.pop(key, None)
-        except Exception as exc:
-            self._failed[key] = self._now()
-            log.warning("Reliability for line %s stop %s failed: %r", *key, exc)
-        finally:
-            self._jobs.pop(key, None)
-
-    async def _compute(self, line_ref: int, code: int) -> None:
+    async def _read(
+        self, conn: AsyncConnection, memory: _Memory, pairs: list[Pair]
+    ) -> dict[Pair, list[Cell]]:
         s = self._settings
-        async with self._engine.connect() as conn:  # not held while Stride is asked
-            old_run, old_cells = await stored(conn, line_ref, code)
-            if old_run and self._now() - old_run.computed_at < timedelta(
-                hours=s.stats_max_age_hours
-            ):
-                return  # computed since the request that asked for this looked
-            measure, offsets = measure_plan(await _line_trips(conn, line_ref), code)
-        today = self._now().astimezone(TZ).date()
-        first = today - timedelta(days=s.reliability_window_days)
-        passages = await self._stride.stop_history(
-            line_ref, measure, midnight(first), midnight(today)
+        if lines := {line for line, _ in pairs} - memory.first_stops.keys():
+            stops = defaultdict(list)
+            for line, *trips in await conn.execute(text(_FIRST_STOPS), {"lines": sorted(lines)}):
+                stops[line].append(tuple(trips))
+            memory.first_stops |= {line: stops[line] for line in lines}
+        measured = {p: (p[0], measure_at(memory.first_stops[p[0]], p[1])) for p in pairs}
+        places = sorted(set(measured.values()))
+        rows = await conn.execute(
+            text(_HISTORY), {"lines": [p[0] for p in places], "codes": [p[1] for p in places]}
         )
-        observed = observations(
-            passages,
-            offsets,
-            max_ride_hours=s.live_ride_max_hours,
-            max_distance_m=s.gps_max_distance_m,
-            max_delay_minutes=s.live_max_delay_minutes,
-        )
-        before = sum(c.n_buses for c in old_cells if c.hour == WHOLE_DAY)
-        if len(observed) < before * s.reliability_keep_share:
-            # Stride answered, but with far less than last time: its data is lagging.
-            raise StrideUnavailable(f"only {len(observed)} buses, {before} before")
-        cells = aggregate(observed, on_time_window_minutes=s.on_time_window_minutes)
-        run = Run(self._now(), first, today - timedelta(days=1))
-        await _store(self._engine, line_ref, code, run, cells)
+        observed: dict[Pair, list[tuple[datetime, int]]] = defaultdict(list)
+        most = s.live_max_delay_minutes * 60
+        for line, code, day, starts, seen, planned in rows:
+            midnight = int(day_bounds(day)[0].timestamp())
+            observed[line, code] += [
+                (datetime.fromtimestamp(midnight + start * 60 + plan, TZ), at - plan)
+                for start, at, plan in zip(starts, seen, planned, strict=True)
+                if abs(at - plan) <= most
+            ]
+        figures = {
+            place: aggregate(observed[place], on_time_window_minutes=s.on_time_window_minutes)
+            for place in places
+        }
+        found = {pair: figures[place] for pair, place in measured.items()}
+        memory.cells |= found
+        while len(memory.cells) > s.history_cache_entries:
+            del memory.cells[next(iter(memory.cells))]  # the oldest
+        return found
 
-    async def drain(self) -> None:
-        """Wait for the running jobs."""
-        while self._jobs:
-            await asyncio.gather(*self._jobs.values())
+    async def start(self) -> None:
+        """Read the whole history once in the background, so that after a boot no plan waits
+        for the disk."""
+        self._warming = asyncio.create_task(self._warm_up())
+
+    async def _warm_up(self) -> None:
+        try:
+            async with self._engine.connect() as conn:
+                for (table,) in (await conn.execute(text(_PARTITIONS))).all():
+                    await conn.execute(text("SET LOCAL statement_timeout = 0"))
+                    await conn.execute(text(f"SELECT sum(cardinality(planned_s)) FROM {table}"))
+                    await conn.execute(text("SET LOCAL enable_seqscan = off"))  # now its index
+                    await conn.execute(text(f"SELECT count(*) FROM {table}"))
+                    await conn.commit()  # let go of the day: the import may want to drop it
+        except Exception as exc:  # the first plans are only slower
+            log.warning("ride history warm-up failed: %s", type(exc).__name__)
 
     async def aclose(self) -> None:
-        jobs = list(self._jobs.values())
-        for job in jobs:
-            job.cancel()
-        await asyncio.gather(*jobs, return_exceptions=True)
+        if self._warming:
+            self._warming.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._warming

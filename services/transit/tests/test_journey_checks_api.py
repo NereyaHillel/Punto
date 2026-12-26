@@ -52,7 +52,7 @@ def bus(trip: str, scheduled: str, delay: int | None, age: int | None) -> Bus:
 
 
 def fake_arrivals(by_line: dict[int, tuple[list[Bus], list[PassedBus]]], live="ok", calls=None):
-    async def fake(engine, stride, *, code, line_ref, now, settings):
+    async def fake(engine, stride, reliability, *, code, line_ref, now, settings):
         if calls is not None:
             calls.append((code, line_ref))
         buses, passed = by_line.get(line_ref, ([], []))
@@ -128,22 +128,8 @@ def test_live_unavailable(check):
     assert body["trust"] != "red"
 
 
-def test_open_queues_reliability(check, journeys_client):
-    asked = []
-
-    class Reliability:
-        async def get(self, line_ref, code):
-            asked.append((line_ref, code))
-
-        async def aclose(self):
-            pass
-
-    journeys_client.app.state.reliability = Reliability()
-    check({}, open_card=True)
-    assert asked == [(1021, 40010)]  # the incoming line at the change stop
-    asked.clear()
-    check({}, open_card=False)
-    assert asked == []
+def test_open_is_accepted_and_changes_nothing(check):
+    assert check({}, open_card=True).json() == check({}, open_card=False).json()
 
 
 def test_each_leg_asks_its_boarding_stop(check):
@@ -217,18 +203,6 @@ def test_loop_line_boards_at_the_stop_index_given(check):
     assert body["legs"][0]["eta"].startswith("2026-12-07T08:22")  # the second visit, not 08:12
     wrong = [{**legs[0], "board_index": 1}]  # index 1 is L1, not 40001
     assert_problem(check({}, legs=wrong), 422, "VALIDATION")
-
-
-def test_reliability_failing_does_not_fail_the_check(check, journeys_client):
-    class Broken:
-        async def get(self, line_ref, code):
-            raise RuntimeError("queue full")
-
-        async def aclose(self):
-            pass
-
-    journeys_client.app.state.reliability = Broken()
-    assert check({}, open_card=True).status_code == 200
 
 
 def test_no_fallback_without_the_timetable_in_memory():

@@ -48,6 +48,8 @@ assert_contains /etc/systemd/system/punto-walking.timer "*-*-02 03:00:00 Asia/Je
 assert_contains /etc/systemd/system/punto-walking.timer "OnBootSec=15min"
 assert_contains /etc/systemd/system/punto-walking.service "OnSuccess=punto-footpaths.service"
 assert_contains /etc/systemd/system/punto-timetable.service "OnSuccess=punto-footpaths.service"
+assert_contains /etc/systemd/system/punto-history.service "transit.import_history"
+assert_contains /etc/systemd/system/punto-history.timer "OnBootSec=30s"
 assert_contains /etc/systemd/system/punto-osrm.service "127.0.0.1:5000:5000"
 assert_contains /etc/systemd/system/punto-osrm.service "ConditionPathExists=/var/lib/punto/walking/current"
 assert_contains /etc/systemd/system/punto-footpaths.service "Nice=10"

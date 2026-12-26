@@ -252,13 +252,16 @@ class ArrivalsOut(BaseModel):
 async def arrivals_answer(
     engine: AsyncEngine,
     stride: StrideClient,
+    reliability: ReliabilityService,
     settings: Settings,
     *,
     code: int,
     line_ref: int,
     now: datetime,
 ) -> ArrivalsOut:
-    found = await arrivals(engine, stride, code=code, line_ref=line_ref, now=now, settings=settings)
+    found = await arrivals(
+        engine, stride, reliability, code=code, line_ref=line_ref, now=now, settings=settings
+    )
     return ArrivalsOut(
         stop=ArrivalStopOut(code=found.code, name_he=found.name_he, name_en=found.name_en),
         line=ArrivalLineOut(
@@ -321,8 +324,8 @@ class SelectedOut(HourOut):
 class ReliabilityOut(BaseModel):
     line: ReliabilityLineOut
     stop: ArrivalStopOut
-    status: Literal["ready", "calculating", "unavailable"]
-    retry_after_s: int | None
+    status: Literal["ready", "calculating", "unavailable"]  # "calculating" is no longer sent
+    retry_after_s: int | None  # always null: nothing is calculated later
     computed_at: datetime | None
     window: WindowOut | None
     window_days: int  # how many days of history the figures cover
@@ -353,7 +356,7 @@ async def reliability_answer(
         line=ReliabilityLineOut(line_ref=line_ref, short_name=found.short_name),
         stop=ArrivalStopOut(code=code, name_he=found.name, name_en=found.name_en),
         status=report.status,
-        retry_after_s=settings.reliability_poll_seconds if report.status == "calculating" else None,
+        retry_after_s=None,
         computed_at=None,
         window=None,
         window_days=settings.reliability_window_days,

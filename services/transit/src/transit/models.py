@@ -14,7 +14,6 @@ from sqlalchemy import (
     ARRAY,
     REAL,
     Boolean,
-    CheckConstraint,
     Date,
     DateTime,
     Float,
@@ -119,33 +118,37 @@ class GtfsStopTime(Base):
     drop_off_type: Mapped[int] = mapped_column(SmallInteger)
 
 
-class StopStat(Base):
-    """Reliability results (step 6). `stop_id` holds the stop's sign code."""
+class GtfsLineFirstStops(Base):
+    """How many of a line's trips start with these two stops (sign codes)."""
 
-    __tablename__ = "stop_stats"
-    __table_args__ = (
-        CheckConstraint(f"day_type IN {DAY_TYPES!r}", name="day_type"),
-        CheckConstraint("hour BETWEEN -1 AND 23", name="hour"),  # -1: whole day type,
-    )
+    __tablename__ = "line_first_stops"
+    __table_args__ = GTFS_SCHEMA
 
     line_ref: Mapped[int] = _key()
-    stop_id: Mapped[int] = _key()
-    hour: Mapped[int] = _key(SmallInteger)
-    day_type: Mapped[str] = mapped_column(Text, primary_key=True)
-    on_time_pct: Mapped[float | None] = mapped_column(Float)
-    median_delay_s: Mapped[int | None] = mapped_column(Integer)
-    p90_delay_s: Mapped[int | None] = mapped_column(Integer)
-    n_buses: Mapped[int] = mapped_column(Integer)
-    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    first_code: Mapped[int] = _key()
+    second_code: Mapped[int] = _key()
+    n_trips: Mapped[int] = mapped_column(Integer)
 
 
-class StopStatRun(Base):
-    """That a line + stop was computed (even with nothing usable)."""
+class RideHistory(Base):
+    """Past buses of a line at a stop on one day (partitioned by day; import_history.py)."""
 
-    __tablename__ = "stop_stats_runs"
+    __tablename__ = "ride_history"
 
     line_ref: Mapped[int] = _key()
-    stop_id: Mapped[int] = _key()
-    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    window_from: Mapped[date] = mapped_column(Date)
-    window_to: Mapped[date] = mapped_column(Date)
+    stop_code: Mapped[int] = _key()
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    start_min: Mapped[list[int]] = mapped_column(ARRAY(SmallInteger))
+    observed_s: Mapped[list[int]] = mapped_column(ARRAY(Integer))
+    planned_s: Mapped[list[int]] = mapped_column(ARRAY(Integer))
+
+
+class HistoryDay(Base):
+    """A day that is in ride_history."""
+
+    __tablename__ = "history_days"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    n_rows: Mapped[int] = mapped_column(Integer)
+    imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

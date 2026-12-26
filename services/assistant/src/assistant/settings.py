@@ -20,8 +20,8 @@ class Settings(BaseSettings):
 
     # The model, on Amazon Bedrock. "eu." keeps processing inside Europe.
     aws_region: str = "eu-north-1"
-    model_id: str = "eu.anthropic.claude-sonnet-5-5"
-    model_fallback_id: str = "eu.anthropic.claude-sonnet-5"  # tried once after a refusal
+    model_id: str = "eu.anthropic.claude-haiku-5-5"
+    model_fallback_id: str = "eu.anthropic.claude-haiku-5-5"  # a refusal is tried once more
     model_effort: str = "low"
     model_max_tokens: int = 2000  # includes the model's thinking
     model_timeout_s: float = 20

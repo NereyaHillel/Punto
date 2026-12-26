@@ -45,7 +45,7 @@ async def test_request(settings):
     await ask(client, settings)
     await ask(client, settings, use_tools=False)
     first, last = client.requests
-    assert first["model"] == "eu.anthropic.claude-sonnet-5-5"
+    assert first["model"] == "eu.anthropic.claude-haiku-5-5"
     assert first["max_tokens"] == 2000 and first["output_config"] == {"effort": "low"}
     assert first["system"][0] == {
         "type": "text",
@@ -84,8 +84,8 @@ async def test_refusal_retries_on_the_fallback_model(settings):
     client = FakeClient(response(stop="refusal"), response(TEXT))
     assert (await ask(client, settings)).text == "Where to?"
     assert [r["model"] for r in client.requests] == [
-        "eu.anthropic.claude-sonnet-5-5",
-        "eu.anthropic.claude-sonnet-5",
+        "eu.anthropic.claude-haiku-5-5",
+        "eu.anthropic.claude-haiku-5-5",
     ]
 
 

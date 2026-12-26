@@ -62,7 +62,7 @@ SSH in (`ssh -i punto-key.pem ubuntu@<PublicIp>`), or use the AWS console's Sess
    - Create your account, an organisation and a project, then the project's API keys.
    - Put the keys in `/opt/punto/services/assistant/.env` (`LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`), then `sudo systemctl restart punto-assistant`.
    - Turn off sign-up: add `AUTH_DISABLE_SIGNUP=true` to `/opt/langfuse/.env`, then `cd /opt/langfuse && sudo docker compose up -d`.
-   - Under Project Settings → Models, add `eu.anthropic.claude-sonnet-5-5` with Bedrock's prices.
+   - Under Project Settings → Models, add `eu.anthropic.claude-haiku-5-5` with Bedrock's prices.
 
 ## 4. Check it
 
@@ -128,11 +128,19 @@ cd services/transit
 HISTORY_BUCKET=<HistoryBucketName> uv run python -m transit.download_history
 ```
 
+**On the server**, `punto-history.timer` imports the new days into Postgres at every boot and every 30 minutes, and each deploy does it before the restart. The deploy also writes `HISTORY_BUCKET` into transit's `.env`. `journalctl -u punto-history -n 50` shows each day and how many are here.
+
+- **A deploy that stops at "Ride history"**: the old version is still running. The log says why: S3 didn't answer or a file is broken (run the deploy again), or the disk has under 8 GB free (`df -h /`; make room first, or set `HISTORY_MIN_FREE_GB`).
+- **An urgent fix can't wait for that**: put an empty `HISTORY_BUCKET=` in transit's `.env` and run the deploy again. The import is then skipped, and no new days come in until you put the name back.
+- **After a stopped deploy, don't restart the server before the next good deploy**: a restart starts the new version with whatever days it has.
+- **A newly built server** has no `HISTORY_BUCKET` until its first deploy.
+- **Cards say there are no figures**: fewer than 7 days are imported.
+
 A failed night is made up by the next one. Which days are there: `aws s3 ls s3://<HistoryBucketName>/days/v1/` (a day counts once its `.json` is there). GitHub stops scheduled workflows after 60 days without activity in a public repository; it emails first.
 
 ## Every merge to main
 
-`.github/workflows/deploy.yml` connects over SSH. It pulls, runs `uv sync`, migrates the database, builds web, restarts the three services, and checks each `/health` (waiting up to 2 minutes for transit's warm-up). Any failure fails the job.
+`.github/workflows/deploy.yml` connects over SSH. It pulls, runs `uv sync`, migrates the database, imports the ride history's new days, builds web, restarts the three services, and checks each `/health` (waiting up to 2 minutes for transit's warm-up). Any failure fails the job.
 
 ## Re-running setup by hand
 

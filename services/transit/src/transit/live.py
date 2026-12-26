@@ -10,7 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from transit.problems import Problem
-from transit.reliability import day_type_of, select, stored
+from transit.reliability import ReliabilityService, usable_figure
 from transit.settings import Settings
 from transit.stride import LivePosition, StrideClient, StrideUnavailable
 from transit.trip_candidates import (
@@ -301,6 +301,7 @@ async def line_at_stop(conn: AsyncConnection, code: int, line_ref: int):
 async def arrivals(
     engine: AsyncEngine,
     stride: StrideClient,
+    reliability: ReliabilityService,
     *,
     code: int,
     line_ref: int,
@@ -314,11 +315,6 @@ async def arrivals(
     windows = service_windows(now - late, now + ahead)
     async with engine.connect() as conn:
         stop = await line_at_stop(conn, code, line_ref)
-        # Stored figures only: arrivals never starts a computation (it would not wait).
-        run, cells = await stored(conn, line_ref, code)
-        max_age = timedelta(days=settings.reliability_colour_max_age_days)
-        if run is None or now - run.computed_at > max_age:
-            cells = []  # too old to vouch for the line
         rows = await conn.execute(
             text(_CALLS),
             {
@@ -334,6 +330,7 @@ async def arrivals(
             call = calls.setdefault((trip_id, day), _Call(headsign, []))
             call.times.append(instant(day, departure_s))
 
+    report = await reliability.get(line_ref, code)
     live: Literal["ok", "unavailable"] = "ok"
     positions: list[LivePosition] = []
     if calls:
@@ -397,13 +394,8 @@ async def arrivals(
             if key in delays and not delays[key][1].at_terminal:
                 gone(key, index, seen_past=False)
             continue
-        local = scheduled.astimezone(TZ)
-        on_time = select(
-            cells,
-            day_type_of(local.date()),
-            local.hour,
-            min_buses=settings.reliability_min_buses,
-        ).on_time_pct
+        figure = usable_figure(report, scheduled, settings=settings, now=now)
+        on_time = figure.on_time_pct if figure else None
         bus = Bus(
             trip_id=trip_id,
             service_date=day,

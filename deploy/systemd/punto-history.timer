@@ -1,0 +1,11 @@
+# At every boot, so the days missed while the machine was off come in at once; then every
+# half hour, because GitHub's nightly download has no fixed end.
+[Unit]
+Description=Punto ride history import, at boot and every half hour
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=30min
+
+[Install]
+WantedBy=timers.target

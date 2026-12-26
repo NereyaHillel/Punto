@@ -108,7 +108,7 @@ class BedrockModel:
         use_tools: bool,
         trace: Trace = NO_TRACE,
     ) -> Answer:
-        # A refusal is tried once more on another model; refused twice = off-topic.
+        # A refusal is tried once more (model_fallback_id); refused twice = off-topic.
         for model_id in (self._settings.model_id, self._settings.model_fallback_id):
             answer = await self._ask(model_id, messages, tools, use_tools, trace)
             if answer is not None:

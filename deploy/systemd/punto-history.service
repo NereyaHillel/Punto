@@ -1,0 +1,14 @@
+# The ride history's new days, from S3 into Postgres (ride-history design). Nothing to do
+# takes a second. transit notices a new day by itself; no restart is needed.
+[Unit]
+Description=Punto ride history import
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Nice=10
+WorkingDirectory=/opt/punto/services/transit
+ExecStart=/home/ubuntu/.local/bin/uv run --no-sync python -m transit.import_history
+TimeoutStartSec=60min

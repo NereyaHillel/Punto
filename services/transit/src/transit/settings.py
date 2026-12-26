@@ -68,21 +68,12 @@ class Settings(BaseSettings):
     reliability_window_days: int = 30
     reliability_min_buses: int = 20
     gps_max_distance_m: float = 200
-    stats_max_age_hours: float = 24
-    reliability_batch_size: int = 300  # ride ids per Stride request
-    reliability_parallel: int = 4
-    reliability_stride_timeout_s: float = 75  # per request; Stride's own limit is ~60 s
-    reliability_max_jobs: int = 2
-    reliability_max_pending: int = 10  # running + waiting; beyond it: unavailable
-    reliability_keep_share: float = 0.25  # a recompute with less keeps the old figures
-    reliability_job_timeout_s: float = 300
-    reliability_retry_minutes: float = 5  # a failed computation isn't retried sooner
-    reliability_poll_seconds: int = 10  # told to the client while calculating
-    reliability_colour_max_age_days: float = 7  # an older figure doesn't turn a bus green
+    reliability_colour_max_age_days: float = 7  # history that ended before: no bus is green
 
     # Ride history (ride-history design): downloaded nightly on GitHub Actions into S3.
     history_bucket: str | None = None
     history_region: str = "eu-north-1"
+    history_stride_timeout_s: float = 75  # per request; Stride's own limit is ~60 s
     history_ready_hour: int = 6  # yesterday's last buses have arrived by then (Israel time)
     history_parallel: int = 4  # requests to Stride at once: a free service, be gentle
     history_block_minutes: float = 30  # saved together; a cut-off run repeats at most these
@@ -96,6 +87,11 @@ class Settings(BaseSettings):
     history_max_failures: int = 5  # in a row: Stride is down
     history_thin_share: float = 0.25  # fewer trips seen than this: try the day again
     history_thin_days: int = 3  # older than this, a day stays as it is
+    # ... and imported from there into our own database (import_history.py).
+    history_min_free_gb: float = 8  # with less free disk nothing is imported
+    history_min_days: int = 7  # with fewer days there are no figures at all
+    history_cache_entries: int = 5000  # figures kept in memory, one per line and stop
+    history_warm_up: bool = True  # read the history once at start, so the first plan is quick
 
     # Planner (spec §4)
     stop_radius_m: float = 500

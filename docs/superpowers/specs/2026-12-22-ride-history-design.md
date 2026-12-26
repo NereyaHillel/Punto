@@ -41,6 +41,23 @@ What the user asked for:
 
 **AWS and GitHub:** the account already has the GitHub Actions identity provider (`token.actions.githubusercontent.com`), so a workflow can get AWS access without stored keys. The user's IAM policies allow creating the bucket and the role.
 
+## PR 2: measured, and changed while planning (2026-12-26)
+
+On a laptop, with 30 synthetic days made from the real timetable (203,865 rows a day): 4 s to import a day; 2.65 GB for 30 days with the index; one line and stop read in 18 ms (95% under 39 ms); 30 random pairs in one query in 0.2 s (95% under 0.64 s). The server has 30 GB free.
+
+The first real day (Friday 2026-12-25, 166,188 rows) took 3 s to import and 42 MB. With that one day in, 30 random pairs take 9 ms and one pair 6 ms (95% under 8 ms).
+
+The sections below are the original design. These eight points replace what they say:
+
+1. `stop_stats` and `stop_stats_runs` aren't dropped yet: the old version reads them while the first import runs. A later migration drops them.
+2. The 7-day rule for green looks at the newest day in the history, not at when it was imported.
+3. Of the timetable only each line's first two stops are needed, and every timetable load stores them (`gtfs.line_first_stops`, migration 010). Worked out per request they took about 1 s for a plan's 30 lines when the timetable wasn't in memory. The usual offsets aren't needed: every stored bus has its planned time.
+4. The deploy writes `HISTORY_BUCKET` into transit's `.env` from the GitHub variable.
+5. Each card asks for its percentages when it appears, not when it is opened.
+6. transit reads the whole history once in the background at start, so the first plan after a boot doesn't wait for the disk (`history_warm_up`).
+7. The import runs with a low CPU priority only (`Nice=10`), not a low disk priority.
+8. Deploys no longer wait for a timetable load when there is nothing to migrate, and skip `npm ci` when the packages haven't changed.
+
 ## Goals
 
 - `GET /v1/reliability` answers in **under 100 ms** on the server (target: 95% of requests), for every line, and never asks Stride.

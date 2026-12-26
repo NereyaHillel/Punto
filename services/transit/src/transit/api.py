@@ -161,7 +161,7 @@ async def get_arrivals(
     If live data is unavailable the timetable times come back red, never an error."""
     state = request.app.state
     return await arrivals_answer(
-        engine, state.stride, state.settings, code=code, line_ref=line, now=now
+        engine, state.stride, state.reliability, state.settings, code=code, line_ref=line, now=now
     )
 
 
@@ -177,8 +177,8 @@ async def get_reliability(
         Query(description="When the rider boards; without an offset = local. Default: now"),
     ] = None,
 ) -> ReliabilityOut:
-    """How often the line is on time at the stop (last 30 days). The first request for a
-    pair answers `calculating` at once; ask again after `retry_after_s`."""
+    """How often the line is on time at the stop over the last 30 days, from our own
+    history. `unavailable` until enough days of it are here."""
     state = request.app.state
     return await reliability_answer(
         engine, state.reliability, state.settings, line_ref=line, code=stop, at=at, now=now
@@ -279,6 +279,7 @@ async def create_trip_plan_v2(
         body=body,
         now=now,
         stride=state.stride,
+        reliability=state.reliability,
         walking=state.walking,
     )
 
@@ -295,7 +296,7 @@ async def create_journey_check(
 ) -> JourneyCheckOut:
     """A shown route now: each bus's minutes and how they are known, each change's slack
     with expected times and its risk, and how much to trust the whole route. Call it for a
-    card on screen every 30 s; with `open` it also queues the figures the changes miss."""
+    card on screen every 30 s."""
     state = request.app.state
     return await journey_check(
         state.journeys, engine, state.stride, state.reliability, state.settings, body=body, now=now

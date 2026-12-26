@@ -115,7 +115,7 @@ Steps 3, 4 and 6 can be built in any order after 2. Step 11 can start as soon as
 **Goal:** `GET /v1/reliability?line=&stop=` for one line at one stop.
 
 - Last 30 days from Stride (`gtfs_ride_stops` vs `siri_ride_stops`), per hour + day type (Sun–Thu / Fri / Sat): % within 5 min, median and p90 delay. Points > 200 m from the stop ignored; < 20 buses → *"not enough data"*.
-- Results stored in `stop_stats` for 1 day, then recomputed.
+- Results stored in `stop_stats` for 1 day, then recomputed. (Replaced in step 14d: the history is in our own database.)
 
 **Done when:** saved sample gives the known answer (6 of 10 → 60%); < 20 → not enough data; > 200 m ignored; cached result reused; > 1 day recomputed.
 
@@ -234,10 +234,11 @@ Two PRs: **PR 1, the deploy** (`feat/deploy`: [design](superpowers/specs/2026-12
 - PR 1 (`feat/ride-history`): every night GitHub Actions downloads the day's raw bus positions from Stride, works out when each bus was at each stop, and saves it to S3.
 - Then the last 30 days are filled (deploy/README.md).
 - PR 2 (`feat/ride-history-cards`): the server imports the days at every startup and every 30 minutes, the cards read them, and the grey placeholder goes.
+- Later: a migration that drops `stop_stats` and `stop_stats_runs`, which nothing reads since PR 2.
 
 **Done when:** PR 1: one night's file lands in S3 by itself. PR 2: the design's tests pass, and cards on the live site show their percentage at once.
 
 ## Step 15: Non-functional (spec §10)
 
-- Chat reply starts < 3 s; reliability < 1 s stored, < 10 s first time.
+- Chat reply starts < 3 s; reliability < 100 ms.
 - Degrade, don't fail: Stride down → minutes from the timetable (dashed mark), route at most orange; reliability down → *"not available"*; LLM down → a plain search form replaces the chat.

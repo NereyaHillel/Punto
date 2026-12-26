@@ -13,6 +13,7 @@ from conftest import QuietStride
 from transit.journeys.plan import plan_journeys
 from transit.journeys.store import JourneyStore
 from transit.planner import PlanRequest, Walk, distance_m, walk
+from transit.reliability import ReliabilityService
 from transit.trip_candidates import TZ, Point, WalkRule
 from transit.walking import WalkingClient, walk_from_distance
 
@@ -108,6 +109,7 @@ async def plan(store, engine, settings, walking, origin=ORIGIN, destination=D, r
         settings=settings,
         now=at("07:30"),
         stride=QuietStride(),
+        reliability=ReliabilityService(engine, settings),
         walking=walking,
     )
 

@@ -39,7 +39,7 @@ Facts below were checked against the live API on 2026-12-06. The OpenAPI docs ar
 
 **Live → schedule matching.** Today's `siri_rides.gtfs_ride_id` is **null**; Stride links rides to GTFS only the next day. Match live rides to our `trips` by `line_ref` + scheduled start time (both UTC instants). Don't wait for `gtfs_ride_id`.
 
-**Reliability (line at a stop, last 30 days): ~20–40 s, do it in three calls, never one.**
+**Past buses of one line at one stop (30 days): ~20–40 s, do it in three calls, never one.** By hand only, to compare: Punto's percentages come from its own database (`ride_history`), and no request of a rider asks Stride for history.
 1. `siri_stops/list?codes=<stop code>` → `siri_stop_id`.
 2. `siri_rides/list` with `siri_route__line_refs=<line_ref>`, `scheduled_start_time_from/to` = the 30 days, `limit=15000` → ride ids (~2,500 for a busy line, ~20 s).
 3. `siri_ride_stops/list` with `siri_stop_ids=<siri_stop_id>` + `siri_ride_ids=<≤300 ids>` per call (~2 s each; batches can run in parallel).

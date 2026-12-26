@@ -1,9 +1,8 @@
 """The live check of a route on screen (transfers design §5): each bus from arrivals, the
 changes with expected times, and how much to trust the route now. Called every 30 s
-for each card; the open card also queues the figures its changes are missing."""
+for each card."""
 
 import asyncio
-import logging
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -12,16 +11,15 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from transit.journeys.choose import Connection, Journey, Leg, LegCall, next_bus_after
-from transit.journeys.plan import PlannedOption, judge
+from transit.journeys.plan import PlannedOption, judge, pairs_of
 from transit.journeys.timetable import LineInfo, change_walk
 from transit.live import Arrivals, Bus, PassedBus, arrivals, trip_stops
 from transit.planner import Walk, distance_m, walk
 from transit.problems import Problem
+from transit.reliability import ReliabilityService
 from transit.settings import Settings
 from transit.stride import StrideClient
 from transit.trip_candidates import Live, Point, StopPoint, WalkRule, instant
-
-log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -96,10 +94,9 @@ async def check_journey(
     store,
     engine: AsyncEngine,
     stride: StrideClient,
-    reliability,
+    reliability: ReliabilityService,
     legs: list[LegRef],
     *,
-    open_card: bool,
     now: datetime,
     settings: Settings,
 ) -> JourneyState:
@@ -110,6 +107,7 @@ async def check_journey(
             arrivals(
                 engine,
                 stride,
+                reliability,
                 code=ref.board_code,
                 line_ref=ref.line_ref,
                 now=now,
@@ -199,22 +197,15 @@ async def check_journey(
         walk_m=sum(c.walk.walk_m for c in connections),
         slower_than_walking=False,
     )
-    async with engine.connect() as conn:
-        option = await judge(
-            conn,
-            journey,
-            settings=settings,
-            now=now,
-            live_available=found[0].live == "ok",
-            checked=seen[0],
-            broken=tuple(broken),
-        )
-    if open_card:
-        for ref in legs[:-1]:  # the incoming line of each change, at the change stop
-            try:
-                await reliability.get(ref.line_ref, ref.alight_code)
-            except Exception as exc:  # the check never fails for this
-                log.warning("queueing reliability failed: %s", type(exc).__name__)
+    option = judge(
+        journey,
+        await reliability.reports(pairs_of(journey)),
+        settings=settings,
+        now=now,
+        live_available=found[0].live == "ok",
+        checked=seen[0],
+        broken=tuple(broken),
+    )
     catchable = states[0].passed != "yes" and not any(broken)
     return JourneyState(states, option, catchable)
 

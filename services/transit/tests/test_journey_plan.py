@@ -5,13 +5,15 @@ from datetime import date, datetime, timedelta
 
 import pytest
 from conftest import QuietStride
+from history_helpers import figure_days, write_history
+from test_reliability_service import history_reads
 
 from transit.journeys import plan as plan_module
 from transit.journeys.plan import plan_journeys
 from transit.journeys.store import JourneyStore
 from transit.planner import PlanRequest
 from transit.problems import Problem
-from transit.reliability import Cell, Run, _store
+from transit.reliability import UNAVAILABLE, ReliabilityService
 from transit.settings import Settings
 from transit.trip_candidates import TZ, Live, Point
 
@@ -51,7 +53,13 @@ def request(time: datetime, origin=ORIGIN, destination=D, **kw) -> PlanRequest:
 
 async def plan(store, engine, settings, req, now, stride=None):
     return await plan_journeys(
-        store, engine, req, settings=settings, now=now, stride=stride or QuietStride()
+        store,
+        engine,
+        req,
+        settings=settings,
+        now=now,
+        stride=stride or QuietStride(),
+        reliability=ReliabilityService(engine, settings),
     )
 
 
@@ -128,21 +136,50 @@ async def test_no_history_is_orange_with_a_reason(store, journeys_engine, journe
     assert change.reason.kind in ("change_risk", "no_history")
 
 
-async def test_trust_uses_stored_figures(store, journeys_engine, journeys_settings):
-    now = at(MON, "07:30")
+def write_figures(db_url, *pairs, delays) -> None:
+    """40 buses of each (line, stop code), planned there last Sunday at 08:20."""
+    for revision, pair in enumerate(pairs, 1):
+        days = figure_days(pair, MON - timedelta(days=1), 480, 1200, delays, MON - timedelta(1))
+        write_history(db_url, days, imported_at=at(MON, "06:00"), revision=revision)
+
+
+async def test_trust_uses_the_history(store, journeys_engine, journeys_settings, journeys_db):
     # Line 21 at X1 (40010): usually 2 min late, 10 min on a bad day; the change has 5 min.
-    await _store(
-        journeys_engine,
-        1021,
-        40010,
-        Run(now - timedelta(hours=1), MON - timedelta(days=30), MON - timedelta(days=1)),
-        [Cell("sun_thu", 8, 80.0, 120, 600, 40)],
+    write_figures(journeys_db, (1021, 40010), delays=[120] * 32 + [600] * 8)
+    got = await plan(
+        store, journeys_engine, journeys_settings, request(at(MON, "07:45")), at(MON, "07:30")
     )
-    got = await plan(store, journeys_engine, journeys_settings, request(at(MON, "07:45")), now)
     change = next(o for o in got.options if lines(o) == ("21", "22"))
     assert change.risks == (("tight", "history"),)
     assert change.trust == "orange"
     assert change.reason.kind == "change_risk" and change.reason.delay_min == 10
+
+
+async def test_plan_can_be_green_without_opening_a_card(
+    store, journeys_engine, journeys_settings, journeys_db, monkeypatch
+):
+    def on_the_road(candidates):
+        return [
+            replace(c, live=Live(0, 2)) if c.trip_id == "T10a" else c for c in candidates
+        ], set()
+
+    write_figures(journeys_db, (1010, 40002), delays=[60] * 40)  # its second stop
+    monkeypatch.setattr(plan_module, "with_live", _fake_live(on_the_road))
+    got = await plan(
+        store, journeys_engine, journeys_settings, request(at(MON, "07:45")), at(MON, "07:30")
+    )
+    assert next(o for o in got.options if lines(o) == ("10",)).trust == "green"
+
+
+async def test_plan_reads_all_figures_in_one_query(
+    store, journeys_engine, journeys_settings, journeys_db
+):
+    write_figures(journeys_db, (1010, 40002), delays=[60] * 40)  # its second stop
+    with history_reads(journeys_engine) as reads:
+        got = await plan(
+            store, journeys_engine, journeys_settings, request(at(MON, "07:45")), at(MON, "07:30")
+        )
+    assert len(got.options) > 1 and len(reads) == 1
 
 
 async def test_slower_than_walking_is_offered(store, journeys_engine, journeys_db):
@@ -277,9 +314,9 @@ async def test_stride_down_is_never_red(store, journeys_engine, journeys_setting
     assert (direct.trust, direct.reason.kind) == ("orange", "live_unavailable")
 
 
-async def test_unasked_first_bus_is_never_missing(journeys_engine, journeys_settings):
+async def test_unasked_first_bus_is_never_missing(journeys_settings):
     from transit.journeys.choose import Journey, Leg, LegCall
-    from transit.journeys.plan import judge
+    from transit.journeys.plan import judge, pairs_of
     from transit.journeys.timetable import LineInfo
     from transit.planner import Walk
     from transit.trip_candidates import StopPoint
@@ -298,15 +335,14 @@ async def test_unasked_first_bus_is_never_missing(journeys_engine, journeys_sett
     x = Journey(
         (leg,), (), Walk(0, 0), Walk(0, 0), at(MON, "08:10"), at(MON, "08:50"), 40, 0, False
     )
-    async with journeys_engine.connect() as conn:
-        o = await judge(
-            conn,
-            x,
-            settings=journeys_settings,
-            now=at(MON, "07:50"),
-            live_available=True,
-            checked=False,
-        )
+    o = judge(
+        x,
+        dict.fromkeys(pairs_of(x), UNAVAILABLE),
+        settings=journeys_settings,
+        now=at(MON, "07:50"),
+        live_available=True,
+        checked=False,
+    )
     assert o.trust != "red"
 
 
@@ -329,6 +365,7 @@ async def test_without_stride_nothing_is_live(store, journeys_engine, journeys_s
         settings=journeys_settings,
         now=at(MON, "07:30"),
         stride=None,
+        reliability=ReliabilityService(journeys_engine, journeys_settings),
     )
     assert got.options and all(o.journey.legs[0].live is None for o in got.options)
 

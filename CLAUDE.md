@@ -34,6 +34,7 @@ uv run transit                            # serve transit on :8001 (MCP: http://
 uv run python -m transit.openapi ../../contracts/openapi/transit.json   # regenerate contract
 uv run python -m transit.load_timetable   # download + load the bus timetable (~3 min)
 uv run python -m transit.download_history --day 2026-12-20 --dir /tmp/history   # one day of ride history from Stride (~40 min; nightly on GitHub Actions)
+uv run python -m transit.import_history   # the ride history's new days from S3 (HISTORY_BUCKET in .env, AWS access) into Postgres
 
 cd services/assistant                     # the chat; needs transit running and AWS credentials
 uv run assistant                          # serve on :8002

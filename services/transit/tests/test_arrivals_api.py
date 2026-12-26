@@ -3,13 +3,12 @@
 Friday's loop L6a (line_ref 106): B1 09:00 -> A2 09:20 -> A1 09:40 -> FAR 09:50.
 Line 2 (102) on weekdays: B1 08:05 (L2a), 08:35 (L2b), 24:40 (L2n)."""
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
-import psycopg
 import pytest
+from history_helpers import figure_days, write_history
 from test_problems import assert_problem
 
-from transit.migrate import plain_url
 from transit.trip_candidates import TZ
 
 L6A_START = "2026-12-11T07:00:00+00:00"  # Friday 09:00 local
@@ -188,48 +187,39 @@ def test_point_far_off_the_route_is_not_believed(arrivals_client, stride):
     assert (bus["eta"][11:16], bus["colour"], bus["delay_min"]) == ("09:20", "red", None)
 
 
-def store_figure(db_url: str, computed_at: datetime, pct: float = 80) -> None:
-    """A stored reliability figure for line 106 at stop 30001: Fridays 09:00."""
-    with psycopg.connect(plain_url(db_url), autocommit=True) as conn:
-        conn.execute(
-            "INSERT INTO stop_stats_runs VALUES (106, 30001, %s, '2026-11-11', '2026-12-10')",
-            (computed_at,),
-        )
-        conn.execute(
-            "INSERT INTO stop_stats (line_ref, stop_id, hour, day_type, on_time_pct,"
-            " median_delay_s, p90_delay_s, n_buses, computed_at)"
-            " VALUES (106, 30001, 9, 'fri', %s, 60, 300, 25, %s)",
-            (pct, computed_at),
-        )
+def store_figure(db_url: str, last: date, late: int) -> None:
+    """25 buses of line 106 at stop 30001 on a Friday at 09:40, `late` of them by 10 min, in
+    a week of history that ends on `last`."""
+    friday = last - timedelta(days=(last.weekday() - 4) % 7)
+    delays = [600] * late + [60] * (25 - late)
+    days = figure_days((106, 30001), friday, 540, 2400, delays, last)
+    write_history(db_url, days, imported_at=at(11, "08:00"))
 
 
 def test_reliable_line_turns_green(arrivals_client, stride, planner_db):
-    store_figure(planner_db, at(11, "08:00"))
+    store_figure(planner_db, date(2026, 12, 10), late=5)
     stride.respond(200, json=[ride("09:15")])
     bus = only_bus(get(arrivals_client, at(11, "09:25")))
     assert (bus["colour"], bus["on_time_pct"]) == ("green", 80)
 
 
 def test_unreliable_line_stays_orange(arrivals_client, stride, planner_db):
-    store_figure(planner_db, at(11, "08:00"), pct=40)
+    store_figure(planner_db, date(2026, 12, 10), late=15)
     stride.respond(200, json=[ride("09:15")])
     bus = only_bus(get(arrivals_client, at(11, "09:25")))
     assert (bus["colour"], bus["on_time_pct"]) == ("orange", 40)
 
 
 def test_old_figure_is_not_green(arrivals_client, stride, planner_db):
-    store_figure(planner_db, at(3, "09:00"))  # 8 days before
+    store_figure(planner_db, date(2026, 12, 3), late=5)  # ended 8 days ago
     stride.respond(200, json=[ride("09:15")])
     bus = only_bus(get(arrivals_client, at(11, "09:25")))
     assert (bus["colour"], bus["on_time_pct"]) == ("orange", None)
 
 
-def test_arrivals_never_computes(arrivals_client, stride, planner_db):
+def test_line_without_history_is_orange(arrivals_client, stride):
     stride.respond(200, json=[ride("09:15")])
     assert only_bus(get(arrivals_client, at(11, "09:25")))["colour"] == "orange"
-    arrivals_client.portal.call(arrivals_client.app.state.reliability.drain)
-    with psycopg.connect(plain_url(planner_db)) as conn:
-        assert conn.execute("SELECT count(*) FROM stop_stats_runs").fetchone()[0] == 0
 
 
 HALFWAY_A2_A1 = 32.02385

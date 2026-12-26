@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from typing import Literal
 
 import numpy as np
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from transit.journeys.choose import (
     Journey,
@@ -36,7 +36,7 @@ from transit.journeys.trust import (
 from transit.planner import PlanRequest, Walk, distance_m, walk
 from transit.planner_live import lookback_start, with_live
 from transit.problems import Problem
-from transit.reliability import Figure, day_type_of, select, stored
+from transit.reliability import Pair, ReliabilityService, Report, usable_figure
 from transit.settings import Settings
 from transit.stride import StrideClient
 from transit.trip_candidates import TZ, Candidate, Point, WalkRule, instant, midnight
@@ -66,35 +66,20 @@ class JourneyPlan:
     next_departure: PlannedOption | None
 
 
-# --- figures already computed ----------------------------------------------------------------
+# --- how much to trust it --------------------------------------------------------------------
 
 
-async def usable_figure(
-    conn: AsyncConnection,
-    line_ref: int,
-    code: int,
-    at: datetime,
-    *,
-    settings: Settings,
-    now: datetime,
-) -> Figure | None:
-    """The stored figure for the line at the stop, for the day type and hour of `at`;
-    None when there is none, it is too old, or it has too few buses."""
-    run, cells = await stored(conn, line_ref, code)
-    if run is None or now - run.computed_at > timedelta(
-        days=settings.reliability_colour_max_age_days
-    ):
-        return None
-    local = at.astimezone(TZ)
-    figure = select(
-        cells, day_type_of(local.date()), local.hour, min_buses=settings.reliability_min_buses
-    )
-    return figure if figure.scope is not None else None
+def pairs_of(journey: Journey) -> set[Pair]:
+    """The figures `judge` needs: each bus where it is boarded, and the incoming bus of each
+    change where the rider gets off it."""
+    boards = {(leg.line.line_ref, leg.board.stop.code) for leg in journey.legs}
+    changes = {(leg.line.line_ref, leg.alight.stop.code) for leg in journey.legs[:-1]}
+    return boards | changes
 
 
-async def judge(
-    conn: AsyncConnection,
+def judge(
     journey: Journey,
+    reports: dict[Pair, Report],
     *,
     settings: Settings,
     now: datetime,
@@ -103,17 +88,15 @@ async def judge(
     broken: tuple[bool, ...] | None = None,
 ) -> PlannedOption:
     """Risk of each change and the route's colour, from what is known now."""
+
+    def figure(leg: Leg, call: LegCall):
+        report = reports[leg.line.line_ref, call.stop.code]
+        return usable_figure(report, call.scheduled_time, settings=settings, now=now)
+
     first = journey.legs[0]
     lines = []
     for leg in journey.legs:
-        fig = await usable_figure(
-            conn,
-            leg.line.line_ref,
-            leg.board.stop.code,
-            leg.board.scheduled_time,
-            settings=settings,
-            now=now,
-        )
+        fig = figure(leg, leg.board)
         lines.append(
             LineFacts(
                 leg.line.short_name,
@@ -126,14 +109,7 @@ async def judge(
     changes = []
     for i, c in enumerate(journey.connections):
         incoming = journey.legs[i]
-        fig = await usable_figure(
-            conn,
-            incoming.line.line_ref,
-            incoming.alight.stop.code,
-            incoming.alight.scheduled_time,
-            settings=settings,
-            now=now,
-        )
+        fig = figure(incoming, incoming.alight)
         changes.append(
             ChangeFacts(
                 c.slack_min,
@@ -358,6 +334,7 @@ async def plan_journeys(
     settings: Settings,
     now: datetime,
     stride: StrideClient | None,
+    reliability: ReliabilityService,
     walking: WalkingClient | None = None,
 ) -> JourneyPlan:
     snapshot = store.snapshot()
@@ -467,18 +444,19 @@ async def plan_journeys(
         return recorder is not None and x.legs[0].line.line_ref in recorder.asked
 
     if chosen:
-        async with engine.connect() as conn:
-            options = [
-                await judge(
-                    conn,
-                    x,
-                    settings=settings,
-                    now=now,
-                    live_available=available(x),
-                    checked=checked(x),
-                )
-                for x in chosen
-            ]
+        # All in one go: this is also what has every card's figures in memory before a tap.
+        reports = await reliability.reports(set().union(*map(pairs_of, chosen)))
+        options = [
+            judge(
+                x,
+                reports,
+                settings=settings,
+                now=now,
+                live_available=available(x),
+                checked=checked(x),
+            )
+            for x in chosen
+        ]
         return JourneyPlan(options, walk_direct, walk_suggested, None, None)
 
     # Nothing in the window: the first journey after it, a service date at a time.
@@ -494,9 +472,9 @@ async def plan_journeys(
         later = [x for x in journeys_of(found, on) if x.leave_at >= after]
         if later:
             first = min(later, key=lambda x: (x.arrive_at, len(x.legs)))
-            async with engine.connect() as conn:
-                nxt = await judge(
-                    conn, first, settings=settings, now=now, live_available=True, checked=False
-                )
+            reports = await reliability.reports(pairs_of(first))
+            nxt = judge(
+                first, reports, settings=settings, now=now, live_available=True, checked=False
+            )
             return empty("no_service", nxt)
     return empty("no_route")
