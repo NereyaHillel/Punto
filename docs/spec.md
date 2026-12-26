@@ -176,6 +176,7 @@ flowchart LR
 | AWS | Used for |
 |---|---|
 | EC2 (`t3.xlarge`, 50 GiB) + Elastic IP, created by the CloudFormation template `deploy/aws.yml` ([deploy/README.md](../deploy/README.md)) | `web` on port 80 (Node), `assistant` and `transit` (uv), one systemd unit each, plus a timer that loads the timetable at 05:30 Israel time and one that refreshes the map (Israel from Protomaps' daily build, about 190 MB, in `/var/lib/punto/map`) on the 1st of each month, and one that rebuilds the walking routes on the 2nd (OSRM in Docker as `punto-osrm`, on 127.0.0.1:5000, from Geofabrik's Israel extract, in `/var/lib/punto/walking`; then `punto-footpaths` writes the real walks between stops); PostgreSQL installed on the instance (apt); self-hosted Langfuse with Docker Compose from its repository (a pinned release), its web on port 3001, public through its own CloudFront address by the owner's choice (sign-up off after the first account), its other ports on 127.0.0.1 ([langfuse.md](langfuse.md)). `deploy/setup.sh` sets it all up on first boot and can be re-run. Open ports: 22 (SSH, key-only), and 80 (web) and 3001 (Langfuse) to CloudFront only; everything else listens on 127.0.0.1 |
+| S3 (`punto-history-<account>`), in the same template | The ride history, one file per day, written nightly by GitHub Actions and kept 40 days. The server only reads it |
 | CloudFront, in the same template | HTTPS on a free `https://….cloudfront.net` address, so browsers give the rider's location, with a second address for Langfuse. It caches only what is the same for everyone: built files, map tiles, fonts and icons. Pages, the chat and live data always come from the machine |
 
 **Secrets** (Langfuse keys, DB password, SSH key; the model needs no key: Bedrock uses AWS credentials, an instance role on the EC2) live in GitHub Secrets and in a `.env` file on the EC2, never in git.
@@ -186,6 +187,7 @@ flowchart LR
 |---|---|
 | Every PR (branches from day 1, never push to `main`) | Python: ruff → pytest with coverage gate. web: lint → type check → build. Dependency audit, OpenAPI files in `contracts/openapi/` up to date, Playwright |
 | Merge to `main` | SSH to EC2: pull, `uv sync --locked` in each Python service, `npm ci && npm run build`, restart units, `/health` on every service (fails the job) |
+| Every night, 04:30 UTC (`history.yml`) | Downloads the raw bus positions of the missing days from Stride, works out when each bus was at each stop, and saves one file per day to S3, with the server on or off ([ride-history design](superpowers/specs/2026-12-22-ride-history-design.md)). AWS access through GitHub's identity provider, no stored keys |
 
 ## 9. Test plan
 

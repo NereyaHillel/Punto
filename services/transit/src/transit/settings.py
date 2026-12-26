@@ -80,6 +80,23 @@ class Settings(BaseSettings):
     reliability_poll_seconds: int = 10  # told to the client while calculating
     reliability_colour_max_age_days: float = 7  # an older figure doesn't turn a bus green
 
+    # Ride history (ride-history design): downloaded nightly on GitHub Actions into S3.
+    history_bucket: str | None = None
+    history_region: str = "eu-north-1"
+    history_ready_hour: int = 6  # yesterday's last buses have arrived by then (Israel time)
+    history_parallel: int = 4  # requests to Stride at once: a free service, be gentle
+    history_block_minutes: float = 30  # saved together; a cut-off run repeats at most these
+    history_answer_rows: int = 10000  # aim for this many in an answer: Stride's most is 15,000
+    history_slice_max_minutes: float = 10  # one request, at night when few buses run
+    history_early_minutes: float = 15  # a bus's positions count from this long before its start
+    history_tail_hours: float = 3  # the day's last buses are followed until 03:00
+    history_max_gap_minutes: float = 5  # positions further apart say nothing about the way between
+    history_start_slack_minutes: float = 60  # not in the timetable: use the line's nearest trip
+    history_max_hours: float = 5  # GitHub ends a job at 6
+    history_max_failures: int = 5  # in a row: Stride is down
+    history_thin_share: float = 0.25  # fewer trips seen than this: try the day again
+    history_thin_days: int = 3  # older than this, a day stays as it is
+
     # Planner (spec §4)
     stop_radius_m: float = 500
     walk_detour_factor: float = 1.3

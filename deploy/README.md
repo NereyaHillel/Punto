@@ -115,6 +115,21 @@ The stack doesn't hold the name's certificate or DNS records: CloudFront needs t
 
 `sudo bash /opt/punto/deploy/setup.sh` on the machine: it creates `/var/lib/punto/walking`, enables `punto-osrm` and the walking timer, and starts the first build in the background (a ~100 MB download, then a few minutes of building). When it lands, `punto-osrm` starts on it and `punto-footpaths` writes the real walks between stops; transit picks them up within 10 minutes. Check it with `journalctl -u punto-walking -u punto-footpaths -n 50`.
 
+## The ride history (once)
+
+`.github/workflows/history.yml` downloads yesterday's history from Stride every night at 04:30 UTC and saves it to S3, whether or not the machine is on.
+
+1. Change the stack (above): it adds the bucket and the workflow's role. The change set must not replace `PuntoInstance`.
+2. In GitHub, Settings → Secrets and variables → Actions → **Variables**, set `HISTORY_BUCKET` (the stack's `HistoryBucketName`) and `HISTORY_ROLE_ARN` (`HistoryRoleArn`). Until both exist the workflow skips.
+3. Fill the 30 days: Actions → Ride history → Run workflow, again and again until its log ends with `Went through every missing day` or `Nothing missing`. A day takes about 40 minutes, so all 30 take about 20 hours: 4 runs. Each run stops cleanly after 5 hours and the next goes on from there. Or run it on a laptop with AWS access to the bucket, but never both at once:
+
+```bash
+cd services/transit
+HISTORY_BUCKET=<HistoryBucketName> uv run python -m transit.download_history
+```
+
+A failed night is made up by the next one. Which days are there: `aws s3 ls s3://<HistoryBucketName>/days/v1/` (a day counts once its `.json` is there). GitHub stops scheduled workflows after 60 days without activity in a public repository; it emails first.
+
 ## Every merge to main
 
 `.github/workflows/deploy.yml` connects over SSH. It pulls, runs `uv sync`, migrates the database, builds web, restarts the three services, and checks each `/health` (waiting up to 2 minutes for transit's warm-up). Any failure fails the job.
@@ -129,4 +144,4 @@ The stack doesn't hold the name's certificate or DNS records: CloudFront needs t
 aws cloudformation delete-stack --region eu-north-1 --stack-name punto
 ```
 
-This deletes the machine and its disk (the database and Langfuse's data with it), the IP, the role and the key.
+This deletes the machine and its disk (the database and Langfuse's data with it), the IP, the roles and the key. The history bucket stays: empty and delete it by hand.

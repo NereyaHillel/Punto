@@ -15,7 +15,7 @@ services/
 contracts/openapi/   OpenAPI files per service, generated, checked in CI
 deploy/              systemd units (step 14)
 .claude/skills/      Project skills, each with evals/
-.github/workflows/   pr.yml (every PR), deploy.yml (merge to main)
+.github/workflows/   pr.yml (every PR), deploy.yml (merge to main), history.yml (nightly: ride history to S3)
 ```
 
 Each Python service is its own uv project (`pyproject.toml`, `uv.lock`, `.venv` in its folder), Python 3.14. There is no root project; the shared lint rules are in `ruff.toml`.
@@ -33,6 +33,7 @@ uv run python -m transit.migrate          # apply DB migrations
 uv run transit                            # serve transit on :8001 (MCP: http://127.0.0.1:8001/mcp)
 uv run python -m transit.openapi ../../contracts/openapi/transit.json   # regenerate contract
 uv run python -m transit.load_timetable   # download + load the bus timetable (~3 min)
+uv run python -m transit.download_history --day 2026-12-20 --dir /tmp/history   # one day of ride history from Stride (~40 min; nightly on GitHub Actions)
 
 cd services/assistant                     # the chat; needs transit running and AWS credentials
 uv run assistant                          # serve on :8002
