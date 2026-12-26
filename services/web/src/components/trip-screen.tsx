@@ -53,25 +53,25 @@ export function TripScreen({ data, onBack, onReplan, onContinue, next, onArrived
     <div dir="rtl" className="flex min-h-0 flex-1 flex-col">
       <TripHeader journey={journey} tracking={tracking} onBack={onBack} />
       <div className="on-light flex min-h-0 flex-1 flex-col bg-white text-ink">
-        {!arrived && <TrustStrip trust={trust} reason={reason} className="shrink-0 px-5 lg:px-7" />}
+        {!arrived && <TrustStrip trust={trust} reason={reason} className="shrink-0 px-5 lg:px-6" />}
         {missed && !arrived && (
-          <div role="alert" className="mx-4 mt-3 flex shrink-0 flex-col gap-2 rounded-[20px] border-2 border-schedule bg-white p-4">
+          <div role="alert" className="mx-4 mt-3 flex shrink-0 flex-col gap-2 rounded-xl bg-schedule-bg p-4">
             <span className="font-semibold text-schedule">{missed.kind === "first_bus" ? t.busGone : t.changeBroken}</span>
             {missed.fallback_min !== null && <span className="text-sm text-ink-soft">{t.nextAfter(missed.fallback_min)}</span>}
-            <button type="button" onClick={onReplan} className="h-[50px] rounded-full bg-road px-4 text-[17px] font-semibold text-white">
+            <button type="button" onClick={onReplan} className="mt-1 h-[52px] rounded-xl bg-road px-4 text-[17px] font-semibold text-white transition-colors hover:bg-road-dark">
               {t.replan}
             </button>
           </div>
         )}
         {arrived && next && (
           <div className="mx-4 mt-3 flex shrink-0 flex-col">
-            <button type="button" onClick={onContinue} className="min-h-[50px] rounded-full bg-road px-4 py-2 text-[17px] font-semibold text-white">
+            <button type="button" onClick={onContinue} className="min-h-[52px] rounded-xl bg-road px-4 py-2 text-[17px] font-semibold text-white transition-colors hover:bg-road-dark">
               {t.continueTo(next)}
             </button>
           </div>
         )}
         {notice && (
-          <p role="alert" className="m-0 shrink-0 px-5 pt-3 text-sm font-semibold text-schedule lg:px-7">
+          <p role="alert" className="m-0 shrink-0 px-5 pt-3 text-sm font-semibold text-schedule lg:px-6">
             {notice}
           </p>
         )}
@@ -79,11 +79,11 @@ export function TripScreen({ data, onBack, onReplan, onContinue, next, onArrived
         {onMap ? (
           <main className="relative min-h-0 flex-1">
             <TripMap {...map} />
-            <div className="absolute end-3 bottom-3 rounded-full bg-white px-3 py-1">{fresh}</div>
+            <div className="absolute end-3 bottom-3 rounded-lg bg-white px-3 py-1.5 shadow-[0_1px_3px_rgb(20_32_56/0.2)]">{fresh}</div>
           </main>
         ) : (
-          <main className="relative min-h-0 flex-1 overflow-y-auto px-5 py-3 lg:px-7 lg:py-5">
-            {tracking === undefined && <div role="status" aria-label={t.loading} className="h-40 animate-pulse rounded-[20px] bg-line" />}
+          <main className="relative min-h-0 flex-1 overflow-y-auto px-5 py-3 lg:px-6 lg:py-5">
+            {tracking === undefined && <div role="status" aria-label={t.loading} className="h-40 rounded-xl bg-muted motion-safe:animate-pulse" />}
             {tracking === null && (
               <p role="status" className="m-0 text-[15px] text-ink-soft">
                 {t.unavailable}
@@ -94,7 +94,7 @@ export function TripScreen({ data, onBack, onReplan, onContinue, next, onArrived
                 <TripStops journey={journey} tracking={tracking} />
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 border-t pt-1">
                   {!arrived && (
-                    <button type="button" onClick={onReplan} className="min-h-11 text-sm text-road underline">
+                    <button type="button" onClick={onReplan} className="-ms-2 min-h-11 rounded-lg px-2 text-sm font-medium text-road hover:underline">
                       {t.missedBus}
                     </button>
                   )}
@@ -105,14 +105,14 @@ export function TripScreen({ data, onBack, onReplan, onContinue, next, onArrived
           </main>
         )}
 
-        <div role="group" aria-label={t.view} className="mx-4 mt-2.5 mb-[max(1.125rem,env(safe-area-inset-bottom))] flex shrink-0 gap-1 rounded-full border-2 border-ink p-1 lg:hidden">
+        <div role="group" aria-label={t.view} className="mx-4 mt-2.5 mb-[max(1.125rem,env(safe-area-inset-bottom))] flex shrink-0 gap-1 rounded-xl bg-muted p-1 lg:hidden">
           {(["stops", "map"] as const).map((v) => (
             <button
               key={v}
               type="button"
               aria-pressed={view === v}
               onClick={() => setView(v)}
-              className={cn("h-12 flex-1 rounded-full font-semibold", view === v && "bg-ink text-white")}
+              className={cn("h-11 flex-1 rounded-[9px] font-semibold text-ink-soft transition-colors", view === v && "bg-white text-ink shadow-[0_1px_2px_rgb(20_32_56/0.12)]")}
             >
               {v === "stops" ? t.stops : t.map}
             </button>

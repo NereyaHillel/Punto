@@ -3,13 +3,17 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 
 import Home from "@/app/page";
+import { strings } from "@/lib/strings";
 
 afterEach(cleanup);
 
-it("opens on the chat: where to and a place to write, with no suggested trips", () => {
+it("opens on the chat: where to, a place to write, and examples", () => {
   render(<Home />);
   screen.getByRole("heading", { level: 1, name: "לאן נוסעים?" });
-  expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["שליחה"]);
+  expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
+    ...strings.opening.examples,
+    "שליחה",
+  ]);
   const field = screen.getByRole("textbox", { name: "הודעה" }) as HTMLInputElement;
   expect(field.placeholder).not.toMatch(/למשל|עזריאלי/);
   screen.getByRole("button", { name: "שליחה" });

@@ -5,7 +5,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel
 
-from assistant.transit_tools import McpTransit, TransitRefused, TransitUnavailable
+from assistant.transit_tools import McpTransit, TransitLoading, TransitRefused, TransitUnavailable
 
 pytestmark = pytest.mark.anyio
 
@@ -99,6 +99,13 @@ async def test_unavailable(fail):
     transit = McpTransit(server(fail), timeout_s=5)
     with pytest.raises(TransitUnavailable):
         await transit.find_place("x", lang="he", near=None)
+
+
+async def test_still_loading_its_timetable():
+    """The words transit answers with (its test_mcp.py pins them too)."""
+    fail = ToolError("UNAVAILABLE: journey planner is loading the timetable")
+    with pytest.raises(TransitLoading):
+        await McpTransit(server(fail), timeout_s=5).find_place("x", lang="he", near=None)
 
 
 async def test_nothing_listening():

@@ -5,7 +5,7 @@ import "./globals.css";
 
 // Downloaded at build time and served by web itself.
 const plex = IBM_Plex_Sans_Hebrew({
-  weight: ["400", "500", "600"],
+  weight: ["400", "500", "600", "700"],
   subsets: ["hebrew", "latin"],
   variable: "--font-plex",
 });

@@ -4,6 +4,19 @@ Two PRs, both in `services/web` only: `feat/redesign`, then `feat/stage-map`. Th
 
 Mockups, approved by the user on 2026-12-13: [Punto app redesign](https://claude.ai/artifact/Uc7MXgxT6RXWLx5xgFwj2Z). Source: [mockups/redesign/](mockups/redesign/), phone (`Main`, `Confirm`, `Options`, `Stops`, `Map`) and PC (`MainPC`, `ConfirmPC`, `OptionsPC`, `TripPC`). **Exact sizes, colours and spacing are the mockups'**; this document says how they behave with real data, and wins where the two differ. The look in the [web design](2026-12-08-web-design.md) and the [trip screen design](2026-12-09-trip-screen-design.md) is replaced; their behaviour stays unless changed here. There is no separate UI spec file (the user removed it).
 
+## The 2026-12-26 polish (`feat/ui-polish`) replaces parts of this
+
+The owner asked for a more professional look, free of the earlier rules. Where the text below differs, this wins:
+
+- **Type:** IBM Plex Sans Hebrew for everything, with digits of equal width. The sign face (Secular One) is only for the plates and the name.
+- **PC sidebar** is light, not dark. The dark header stays, for a trip being followed.
+- **Chat:** the assistant's words are plain text on the page; only the rider's are in a bubble.
+- **Open card:** one vertical line with the trip screen's rows (`trip-row.tsx`), and no bar above it: the bar is for closed cards. Closed cards show their trust without a coloured band.
+- **A new list of routes** shows from its top, not its end.
+- **Opening:** three example requests. A tap writes one in the message box and sends nothing.
+- **PC map:** the open card's route is drawn on it (`use-route-preview.ts`), as PR 2 below describes. Confirming the places on the big map is still not built.
+- **Map colours** are quieter, so the route is the strongest thing on it (`map-style.ts`).
+
 ## Intent
 
 The user wants Punto to look better, and to be a real PC app as well as a phone one. They didn't give a deeper reason. The idea behind the look: **the trip is one line**. It starts as a line with no destination, becomes a bar on each route card, and ends as the line the rider follows.

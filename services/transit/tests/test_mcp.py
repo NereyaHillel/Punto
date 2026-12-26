@@ -93,6 +93,12 @@ def test_database_down(make_client):
     assert "psycopg" not in text and "127.0.0.1" not in text
 
 
+def test_planning_before_the_timetable_is_built(planner_client):
+    """The assistant tells riders to wait a minute by these very words (transit_tools.py)."""
+    text = error(planner_client, "plan_journey", PLAN)
+    assert text == "UNAVAILABLE: journey planner is loading the timetable"
+
+
 def test_http_endpoint(client):
     request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
     ok = client.post("/mcp", json=request, headers=MCP_HEADERS)

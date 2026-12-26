@@ -25,8 +25,8 @@ export function TripBar({ journey }: { journey: Journey }) {
               <span key={i} data-part="wait" style={style} className="h-0.5 min-w-1.5 bg-passed" />
             );
           return (
-            <span key={i} data-part="bus" style={style} className="flex h-2 min-w-fit items-center justify-center rounded-full bg-road px-1">
-              <LinePlate line={part.line} className={cn("ring-3 ring-white", small && "px-1.5 text-base leading-6")} />
+            <span key={i} data-part="bus" style={style} className="flex h-1.5 min-w-fit items-center justify-center rounded-full bg-road px-1">
+              <LinePlate line={part.line} className={cn("ring-3 ring-white", small ? "px-1.5 text-base leading-6" : "text-base leading-6")} />
             </span>
           );
         })}

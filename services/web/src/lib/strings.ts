@@ -6,6 +6,8 @@ export const strings = {
     heading: "לאן נוסעים?",
     intro: "כתבו לאן ומתי. Punto יגיד אם האוטובוס באמת בדרך, וכמה לסמוך על הדקות.",
     location: "אם תאשרו מיקום, נצא ממנו. אחרת נשאל מאיפה.",
+    examplesLabel: "דוגמאות לבקשה",
+    examples: ["לתל אביב עכשיו", "לירושלים מחר ב-8:00", "להגיע לחיפה עד 17:00"],
   },
   composer: {
     label: "הודעה",
@@ -58,7 +60,6 @@ export const strings = {
     fallback: (line: string, minutes: number) => `אם תפספסו: ה-${line} הבא בעוד ${minutes} דק'.`,
     walkLine: (minutes: number) => `או ללכת ברגל: ${minutes} דק'`,
     byBus: "באוטובוס בכל זאת",
-    legTitle: (line: string, stop: string) => `קו ${line} · ${stop}`,
     getOff: (stop: string, time: string) => `יורדים ב${stop} (${time})`,
     walkTo: (metres: number, minutes: number, stop: string) =>
       `הולכים ${metres} מ' (${minutes} דק') ל${stop}`,

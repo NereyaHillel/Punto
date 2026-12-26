@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@t
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Chat } from "@/components/chat";
+import { strings } from "@/lib/strings";
+import { JOURNEY } from "@/lib/trip-samples";
 import { useChat } from "@/lib/use-chat";
 
 const EXAMPLE = "מדיזנגוף סנטר, עכשיו";
@@ -64,6 +66,51 @@ afterEach(cleanup);
 const input = () => screen.getByRole("textbox", { name: "הודעה" }) as HTMLInputElement;
 const sendButton = () => screen.getByRole("button", { name: "שליחה" }) as HTMLButtonElement;
 const type = (text: string) => fireEvent.change(input(), { target: { value: text } });
+
+describe("the examples", () => {
+  it("a tapped example is written in the box, not sent", () => {
+    const fetch = stubFetch();
+    render(<Chat />);
+    fireEvent.click(screen.getByRole("button", { name: strings.opening.examples[1] }));
+    expect(input().value).toBe(strings.opening.examples[1]);
+    expect(document.activeElement).toBe(input());
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: strings.opening.examples[0] }));
+    expect(input().value).toBe(strings.opening.examples[0]);
+  });
+});
+
+describe("what is in view after an answer", () => {
+  const scrolled: [string | undefined, unknown][] = [];
+  beforeEach(() => {
+    scrolled.length = 0;
+    Element.prototype.scrollIntoView = function (this: HTMLElement, how) {
+      scrolled.push([this.dataset.list, how]);
+    };
+  });
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+  const options = { options: [JOURNEY], walk_direct: { walk_m: 0, walk_min: 0 }, walk_suggested: false, walk_line: null,
+    empty_reason: null, next_departure: null, sort: "fastest", time: null, time_type: "depart_at" };
+
+  it("a new list of routes shows from its top: the best one is first", async () => {
+    stubFetch(sse(frames(["conversation", { conversation_id: "c1" }], ["options", options], ["text", { text: "מצאתי אחת" }], ["done", {}])));
+    render(<Chat />);
+    ask(EXAMPLE);
+    await screen.findByText("מצאתי אחת");
+    await waitFor(() => expect(scrolled.at(-1)).toEqual(["newest", { block: "start" }]));
+  });
+
+  it("anything else shows its end", async () => {
+    stubFetch(sse(reply("מאיפה?")));
+    render(<Chat />);
+    ask(EXAMPLE);
+    await screen.findByText("מאיפה?");
+    await waitFor(() => expect(sendButton().disabled).toBe(false));
+    expect(scrolled.at(-1)).toEqual([undefined, { block: "end" }]);
+  });
+});
 
 describe("sending", () => {
   it("a message is sent as the rider's and the reply shown", async () => {

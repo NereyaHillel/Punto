@@ -1,12 +1,10 @@
 // transit and the assistant, as the Playwright tests need them (no real service, no network).
 // One port answers both: web's TRANSIT_URL and ASSISTANT_URL point here.
-// POST /__fail toggles journey trackings failing (the "no update since" test).
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8"));
 const PORT = Number(process.env.MOCK_PORT ?? 4010);
-let failTrackings = false;
 
 const json = (res, status, body, type = "application/json") => {
   res.writeHead(status, { "content-type": type });
@@ -27,10 +25,6 @@ const body = (req) =>
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://mock");
   const path = url.pathname;
-  if (req.method === "POST" && path === "/__fail") {
-    failTrackings = (await body(req)).fail === true;
-    return json(res, 200, { failTrackings });
-  }
   if (req.method === "POST" && path === "/v1/chat") {
     const sent = await body(req);
     const turns = fixture("assistant-turns");
@@ -42,10 +36,7 @@ createServer(async (req, res) => {
     return sse(res, sent.action.type === "replan" ? turns.replan : turns.options);
   }
   if (req.method === "POST" && path === "/v1/journey-checks") return json(res, 200, fixture("journey-check"));
-  if (req.method === "POST" && path === "/v1/journey-trackings") {
-    if (failTrackings) return json(res, 503, { type: "about:blank", title: "Unavailable", status: 503, code: "UNAVAILABLE" }, "application/problem+json");
-    return json(res, 200, fixture("journey-tracking"));
-  }
+  if (req.method === "POST" && path === "/v1/journey-trackings") return json(res, 200, fixture("journey-tracking"));
   if (req.method === "GET" && /^\/v1\/trips\/[^/]+\/shape$/.test(path)) {
     const shapes = fixture("shapes");
     const id = path.split("/")[3];

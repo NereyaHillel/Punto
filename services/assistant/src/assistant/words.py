@@ -125,6 +125,10 @@ SENTENCES: dict[str, dict[str, str]] = {
         "en": "Bus data is unavailable right now. Please try again.",
         "he": "נתוני האוטובוסים לא זמינים כרגע. נסו שוב.",
     },
+    "transit_loading": {
+        "en": "Punto has just started and is loading the timetable. Please try again in a minute.",
+        "he": "פונטו רק עלה וטוען את לוח הזמנים. נסו שוב בעוד דקה.",
+    },
     "my_location": {"en": "My location", "he": "המיקום שלי"},
     "no_answer": {
         "en": "I couldn't answer that. Could you put it another way?",

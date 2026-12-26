@@ -17,7 +17,7 @@ export type Item =
       pending?: boolean; // confirmed in the request that is still out
     }
   | { id: number; kind: "options"; data: OptionsData; open: string } // open: the journey id
-  | { id: number; kind: "walk"; walk_min: number; used: boolean }; // "by bus anyway"
+  | { id: number; kind: "walk"; walk_min: number; used: boolean; pending?: boolean }; // "by bus anyway"; pending as above
 
 export type State = {
   conversationId: string | null;
@@ -64,6 +64,16 @@ function add(state: State, item: (id: number) => Item): State {
   return { ...state, items: [...state.items, item(state.nextId)], nextId: state.nextId + 1 };
 }
 
+/** What was tapped in the request that failed (a map's Confirm, "by bus anyway") can be
+ * tapped again: the assistant goes back to how it was before it. */
+function reopened(items: Item[]): Item[] {
+  return items.map((item) => {
+    if (item.kind === "confirm" && item.pending) return { ...item, status: "open", pending: false };
+    if (item.kind === "walk" && item.pending) return { ...item, used: false, pending: false };
+    return item;
+  });
+}
+
 export function reduce(state: State, update: Update): State {
   switch (update.type) {
     case "sent": {
@@ -71,14 +81,12 @@ export function reduce(state: State, update: Update): State {
       const { text } = update;
       return text === undefined ? waiting : add(waiting, (id) => ({ id, kind: "me", text }));
     }
-    case "failed": // a confirmation that was in the failed request can be confirmed again
+    case "failed":
       return add(
         {
           ...state,
           busy: false,
-          items: state.items.map((item) =>
-            item.kind === "confirm" && item.pending ? { ...item, status: "open", pending: false } : item,
-          ),
+          items: reopened(state.items),
         },
         (id) => ({
           id,
@@ -103,7 +111,7 @@ export function reduce(state: State, update: Update): State {
       return {
         ...state,
         items: state.items.map((item) =>
-          item.id === update.id && item.kind === "walk" ? { ...item, used: true } : item,
+          item.id === update.id && item.kind === "walk" ? { ...item, used: true, pending: true } : item,
         ),
       };
     case "opened":
@@ -121,7 +129,7 @@ export function reduce(state: State, update: Update): State {
         case "text":
           return add(state, (id) => ({ id, kind: "bot", text: event.data.text }));
         case "error":
-          return add(state, (id) => ({ id, kind: "error", text: event.data.text }));
+          return add({ ...state, items: reopened(state.items) }, (id) => ({ id, kind: "error", text: event.data.text }));
         case "confirm_places": {
           const older = state.items.map((item) =>
             item.kind === "confirm" && item.status === "open" ? { ...item, status: "old" as const } : item,
@@ -161,7 +169,7 @@ export function reduce(state: State, update: Update): State {
             ...state,
             busy: false,
             items: state.items.map((item) =>
-              item.kind === "confirm" && item.pending ? { ...item, pending: false } : item,
+              (item.kind === "confirm" || item.kind === "walk") && item.pending ? { ...item, pending: false } : item,
             ),
           };
       }

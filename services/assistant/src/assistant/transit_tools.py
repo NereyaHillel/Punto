@@ -13,8 +13,16 @@ log = logging.getLogger(__name__)
 _REFUSAL = re.compile(r"^(?:Error executing tool \w+: )?(VALIDATION|NOT_FOUND): (.*)", re.S)
 
 
+# transit's words for the first minute after it starts, before trips can be planned.
+_LOADING = "loading the timetable"
+
+
 class TransitUnavailable(Exception):
     pass
+
+
+class TransitLoading(TransitUnavailable):
+    """transit is up but still reading its timetable: it can plan in about a minute."""
 
 
 class TransitRefused(Exception):
@@ -77,6 +85,9 @@ class McpTransit:
             text = result.content[0].text
             if refusal := _REFUSAL.match(text):
                 raise TransitRefused(refusal[1], refusal[2])
+            if _LOADING in text:
+                log.info("transit is loading its timetable: no %s yet", name)
+                raise TransitLoading(name)
             log.warning("transit failed for %s", name)
             raise TransitUnavailable(name)
         return result.structured_content

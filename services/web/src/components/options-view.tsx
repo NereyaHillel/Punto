@@ -29,13 +29,13 @@ export function OptionsView({ item, busy, active = true, onOpen, onSort, onStart
   return (
     <div className="flex w-full flex-col gap-3">
       {walk !== null && (
-        <p className="m-0 flex items-center gap-2 rounded-xl border border-dashed border-passed bg-white px-3 py-2 text-sm text-ink-soft">
+        <p className="m-0 flex items-center gap-2 text-[15px] text-ink-soft">
           {strings.options.walkLine(walk)}
         </p>
       )}
       <div className="flex items-center justify-between gap-2">
-        <h2 className="m-0 font-heading text-2xl leading-tight">{strings.options.count(options.length)}</h2>
-        <div role="group" aria-label={strings.options.sortLabel} className="on-light flex rounded-full bg-line p-[3px] text-ink">
+        <h2 className="m-0 font-heading text-xl leading-tight font-bold">{strings.options.count(options.length)}</h2>
+        <div role="group" aria-label={strings.options.sortLabel} className="flex rounded-xl bg-muted p-[3px]">
           {sorts.map(([value, label]) => (
             <button
               key={value}
@@ -43,7 +43,7 @@ export function OptionsView({ item, busy, active = true, onOpen, onSort, onStart
               aria-pressed={sort === value}
               disabled={busy || !active}
               onClick={() => onSort(value)}
-              className={cn("h-11 rounded-full px-3.5 text-sm font-medium disabled:opacity-50", sort === value && "bg-white")}
+              className={cn("h-10 rounded-[9px] px-3 text-sm font-medium text-ink-soft transition-colors hover:text-ink disabled:opacity-50", sort === value && "bg-white text-ink shadow-[0_1px_2px_rgb(20_32_56/0.12)]")}
             >
               {label}
             </button>

@@ -5,7 +5,7 @@ export function LinePlate({ line, className }: { line: string; className?: strin
   return (
     <span
       data-plate
-      className={cn("inline-block rounded-[7px] bg-plate px-2 text-center font-heading text-xl leading-[1.875rem] whitespace-nowrap text-ink", className)}
+      className={cn("inline-block rounded-md bg-plate px-2 text-center font-plate text-lg leading-7 whitespace-nowrap text-ink", className)}
     >
       {line}
     </span>

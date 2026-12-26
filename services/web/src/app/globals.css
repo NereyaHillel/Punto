@@ -2,8 +2,11 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/* The design's tokens (docs/superpowers/specs/2026-12-13-redesign-design.md), and
-   shadcn's names mapped onto them. One light theme: no dark one is designed. */
+/* No dark theme: shadcn's `dark:` styles must not switch on with the computer's dark mode. */
+@custom-variant dark (&:is(.dark *));
+
+/* Punto's tokens, and shadcn's names mapped onto them. One light theme: no dark one is
+   designed. The sign face is only for what is on a real sign: the plates and the name. */
 @theme inline {
   --color-ink: #142038;
   --color-ink-soft: #4a5568;
@@ -11,6 +14,7 @@
   --color-line: #dde2ea;
   --color-road: #1b4fd1;
   --color-road-later: #6f8fdc;
+  --color-road-dark: #163fa8;
   --color-plate: #ffc928;
   --color-passed: #9aa5b5;
   --color-sure: #0f7040;
@@ -33,7 +37,8 @@
   --radius-lg: var(--radius);
 
   --font-sans: var(--font-plex), sans-serif;
-  --font-heading: var(--font-sign), var(--font-plex), sans-serif;
+  --font-heading: var(--font-plex), sans-serif;
+  --font-plate: var(--font-sign), var(--font-plex), sans-serif;
 }
 
 :root {
@@ -47,7 +52,7 @@
   --input: #c5ccd8;
   --ring: #1b4fd1;
   --destructive: #a8261c;
-  --radius: 0.875rem;
+  --radius: 0.75rem;
 }
 
 @layer base {
@@ -56,13 +61,24 @@
   }
   html {
     @apply font-sans;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button {
+    touch-action: manipulation;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  h1,
+  h2 {
+    text-wrap: balance;
   }
   body {
     @apply bg-background text-foreground;
   }
 }
 
-/* The focus ring must show on dark surfaces, and on the white cards that sit on them. */
+/* The focus ring must show on the trip's dark header too. */
 @utility on-dark {
   --ring: #ffffff;
 }
@@ -74,6 +90,7 @@
 .punto-pin { display: block; border-radius: 9999px; border: 3px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); }
 .punto-pin-origin { width: 22px; height: 22px; background: var(--color-ink); }
 .punto-pin-destination { width: 22px; height: 22px; background: var(--color-road); }
+.punto-pin-start { width: 20px; height: 20px; background: #fff; border: 5px solid var(--color-ink); }
 .punto-pin-dot { width: 14px; height: 14px; background: var(--color-passed); }
 
 /* The bus on the trip map: filled when seen live, a white middle when only estimated. */
@@ -82,8 +99,9 @@
 
 
 /* A bus's plate on the trip map (a marker, so not a React element). */
-.punto-plate { padding: 0 8px; border: 2px solid #fff; border-radius: 7px; background: var(--color-plate); color: var(--color-ink); font-family: var(--font-sign), sans-serif; font-size: 18px; line-height: 28px; }
+.punto-plate { padding: 0 8px; border: 2px solid #fff; border-radius: 6px; background: var(--color-plate); color: var(--color-ink); font-family: var(--font-sign), sans-serif; font-size: 18px; line-height: 28px; }
 
-/* A walk: round grey dots, down the trip's line or along a card's bar. */
-.punto-walk-dots { background: radial-gradient(circle, var(--color-passed) 2.5px, transparent 3px) center top / 6px 9px repeat-y; }
-.punto-walk-dots-x { background: radial-gradient(circle, var(--color-passed) 2.5px, transparent 3px) center / 9px 6px repeat-x; }
+/* A walk: round grey dots, down the trip's line or along a card's bar. `round` fits a whole
+   number of them in each stretch, so none is cut where two meet. */
+.punto-walk-dots { background: radial-gradient(circle, var(--color-passed) 2.5px, transparent 3px) center top / 6px 9px no-repeat round; }
+.punto-walk-dots-x { background: radial-gradient(circle, var(--color-passed) 2.5px, transparent 3px) left center / 9px 6px round no-repeat; }

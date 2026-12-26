@@ -31,7 +31,10 @@ test("a failed refresh keeps the screen", async ({ page }) => {
   await page.getByRole("button", { name: "התחלה" }).click();
   await expect(page.getByText("מתעדכן כל 30 שניות · עודכן 12:40")).toBeVisible();
 
-  await page.request.post("http://127.0.0.1:4010/__fail", { data: { fail: true } });
+  // Only this page's: the mock services are shared with the tests running beside this one.
+  await page.route("**/api/v1/journey-trackings", (route) =>
+    route.fulfill({ status: 503, contentType: "application/problem+json", body: '{"code":"UNAVAILABLE"}' }),
+  );
   await page.clock.fastForward("02:30");
   await expect(page.getByText("אין עדכון מאז 12:40")).toBeVisible();
   await expect(riding(page)).toBeVisible(); // the last answer stays
@@ -43,6 +46,19 @@ test("missed the bus: plan again from here", async ({ page }) => {
   await page.getByRole("button", { name: "התחלה" }).click();
   await page.getByRole("button", { name: "פספסתי את האוטובוס" }).click();
   await expect(page.getByText("מתכננים מחדש מהמקום שלכם.")).toBeVisible();
+});
+
+test("a computer in dark mode: the message box stays white while waiting", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await setUp(page);
+  await page.route("**/api/v1/chat", () => {}); // no answer yet
+  await page.goto("/");
+  const box = page.getByRole("textbox", { name: "הודעה" });
+  await expect(box).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await box.fill("לשוהם עכשיו");
+  await box.press("Enter");
+  await expect(box).toBeDisabled();
+  await expect(box).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
 const APP = "http://127.0.0.1:3100";
@@ -97,6 +113,7 @@ test("three buses fit a narrow phone", async ({ page }) => {
       const data = JSON.parse(line.slice(6));
       const [first] = data.options ?? [];
       if (!first?.legs) return line;
+      data.options.push({ ...structuredClone(first), id: "another" }); // to open instead
       const last = first.legs.at(-1);
       first.legs.push({ ...last, line: { ...last.line, short_name: "480א" }, trip: { ...last.trip, id: "T480" } });
       first.connections.push({ ...first.connections[0] });
@@ -106,15 +123,22 @@ test("three buses fit a narrow phone", async ({ page }) => {
   });
   await setUp(page);
   await toTheCards(page);
-  const plates = page.locator("article").first().locator("[data-plate]");
-  await expect(plates).toHaveText(["173", "444", "480א"]);
-  const card = (await page.locator("article").first().boundingBox())!;
-  for (const plate of await plates.all()) {
-    const box = (await plate.boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(card.x);
-    expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
-  }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const first = page.locator("article").first();
+  const plates = first.locator("[data-plate]");
+  const fits = async () => {
+    await expect(plates).toHaveText(["173", "444", "480א"]);
+    const card = (await first.boundingBox())!;
+    for (const plate of await plates.all()) {
+      const box = (await plate.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(card.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  };
+  await fits(); // open: beside each bus's stop
+  await page.locator("article").last().locator("button[aria-expanded]").click();
+  await expect(first.locator('[data-part="bus"]')).toHaveCount(3); // closed: on the bar
+  await fits();
 });
 
 test("the message box stays at the bottom, however long the chat", async ({ page }) => {
