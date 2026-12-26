@@ -17,6 +17,8 @@ export type TripMapProps = {
   walks: Point[][]; // between buses, and to the destination: along real footpaths, or straight
   destination: Point;
   bus: TrackBus | null; // the current bus, if any
+  origin?: Point | null; // where the trip starts, when it is drawn before it is started
+  frame?: string; // what is drawn: another value is framed again, a refresh is not
 };
 
 const ROAD = "#1b4fd1";
@@ -120,10 +122,11 @@ function plateElement(line: string) {
 /** The trip on a map: each bus's line (ridden grey, current blue, later light blue), the walks
  * between them as grey dots, the rider's stops, each bus's plate, the bus and the
  * destination. */
-export default function TripMap({ legs, shapes, walks, destination, bus }: TripMapProps) {
+export default function TripMap({ legs, shapes, walks, destination, bus, origin = null, frame = "" }: TripMapProps) {
   const box = useRef<HTMLDivElement>(null);
   const { map, failed } = useMapLibre(box, { center: lonLat(destination), zoom: 12 });
-  const framed = useRef(false);
+  const framed = useRef<string | null>(null);
+  const originPin = useRef<Marker | null>(null);
   const destinationPin = useRef<Marker | null>(null);
   const drawnBus = useRef<DrawnBus | null>(null);
 
@@ -191,11 +194,20 @@ export default function TripMap({ legs, shapes, walks, destination, bus }: TripM
       .setLngLat(lonLat(destination))
       .addTo(map);
     destinationPin.current.setLngLat(lonLat(destination));
+    if (!origin) {
+      originPin.current?.remove();
+      originPin.current = null;
+    } else {
+      originPin.current ??= new Marker({ element: markerElement('<span class="punto-pin punto-pin-start"></span>') })
+        .setLngLat(lonLat(origin))
+        .addTo(map);
+      originPin.current.setLngLat(lonLat(origin));
+    }
     const on = legs.findIndex((leg) => leg.state === "riding");
     drawnBus.current = moveBus(map, drawnBus.current, bus, on, on < 0 ? [] : lineOf(legs[on], shapes[on]));
-    const points = [...legs.flatMap((l) => l.stops.map((s) => [s.lon, s.lat])), lonLat(destination)];
-    if (!framed.current && points.length > 1) {
-      framed.current = true; // once the trip's points are known, not on every refresh
+    const points = [...legs.flatMap((l) => l.stops.map((s) => [s.lon, s.lat])), lonLat(destination), ...(origin ? [lonLat(origin)] : [])];
+    if (framed.current !== frame && points.length > 1) {
+      framed.current = frame; // once the trip's points are known, not on every refresh
       const lons = points.map((p) => p[0]);
       const lats = points.map((p) => p[1]);
       map.fitBounds(
@@ -203,10 +215,11 @@ export default function TripMap({ legs, shapes, walks, destination, bus }: TripM
           [Math.min(...lons), Math.min(...lats)],
           [Math.max(...lons), Math.max(...lats)],
         ],
-        { padding: 48, maxZoom: 15, animate: false },
+        // More room on the left: the plates hang there beside their line.
+        { padding: { top: 48, bottom: 56, left: 92, right: 64 }, maxZoom: 15, animate: false },
       );
     }
-  }, [map, legs, shapes, walks, destination, bus]);
+  }, [map, legs, shapes, walks, destination, bus, origin, frame]);
 
   // Leaving the screen stops the bus.
   useEffect(() => () => cancelAnimationFrame(drawnBus.current?.frame ?? 0), []);

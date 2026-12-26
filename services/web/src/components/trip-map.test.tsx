@@ -190,3 +190,18 @@ describe("the trip map", () => {
     expect(data(map, "trip-lines").features[0].properties.state).toBe("done");
   });
 });
+
+describe("a route drawn before it is started", () => {
+  it("another route is framed again, and the start has a pin only when it is known", () => {
+    const { map, all, rerender, container } = show({ frame: "a", origin: [32.1, 34.8] });
+    expect(container).toBeTruthy();
+    const starts = () => FakeMarker.all.filter((m) => m.getElement().querySelector(".punto-pin-start"));
+    expect(starts()).toHaveLength(1);
+    expect(map.fitBounds).toHaveBeenCalledTimes(1);
+    rerender(<TripMap {...all} walks={[]} />); // new data for the same route
+    expect(map.fitBounds).toHaveBeenCalledTimes(1);
+    rerender(<TripMap {...all} frame="b" origin={null} />);
+    expect(map.fitBounds).toHaveBeenCalledTimes(2);
+    expect(starts().every((m) => m.removed)).toBe(true);
+  });
+});

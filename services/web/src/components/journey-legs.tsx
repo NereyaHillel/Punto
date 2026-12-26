@@ -1,4 +1,8 @@
+import { Fragment } from "react";
+
 import { Confidence } from "@/components/confidence";
+import { LinePlate } from "@/components/line-plate";
+import { Row, type Stretch, walker } from "@/components/trip-row";
 import { strings } from "@/lib/strings";
 import type { Journey, JourneyCheck, Reliability, Source } from "@/lib/types";
 
@@ -20,49 +24,72 @@ function OnTime({ value }: { value: Reliability | null | undefined }) {
   return <span data-on-time>{value === undefined ? "\u00a0" : text}</span>;
 }
 
-/** The open card: each bus, where it is boarded and how its minutes are known, with the
- * changes between them and where to get off at the end. */
+const ring = <span className="size-5 rounded-full border-[5px] border-road bg-white" />;
+
+/** The open card: the trip as one line, as on the trip screen. Each bus, where it is boarded
+ * and how its minutes are known, the changes between them, and where to get off at the end. */
 export function JourneyLegs({ journey, check, reliability }: Props) {
   const { legs } = journey;
   const last = legs[legs.length - 1];
   const t = strings.options;
   return (
-    <ol className="m-0 flex list-none flex-col gap-3 p-4">
+    <ol className="m-0 flex list-none flex-col px-4 py-4">
       {legs.map((leg, i) => {
         const live = check?.legs[i];
         const source = live?.source ?? leg.source;
         const change = check?.connections[i] ?? journey.connections[i];
         const risky = change?.risk === "tight" || change?.risk === "likely_miss";
+        const before = check?.connections[i - 1] ?? journey.connections[i - 1];
+        const link = (walk: number | undefined): Stretch => (walk === 0 ? "wait" : "walk");
         return (
-          <li key={leg.trip.id + i} className="flex flex-col gap-3">
-            <div className="flex flex-col gap-0.5">
-              <div className="flex items-baseline justify-between gap-3 text-[15px] font-semibold">
-                <span>{t.legTitle(leg.line.short_name, leg.board.name_he)}</span>
-                <span>{clock(live?.eta ?? leg.board.time)}</span>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-x-3 text-[13px]">
+          <Fragment key={leg.trip.id + i}>
+            <Row
+              as="li"
+              kind="stop"
+              above={i === 0 ? null : link(before?.walk_m)}
+              below="ahead"
+              mark={<LinePlate line={leg.line.short_name} className="min-w-12 px-1" />}
+              top
+              className="items-start"
+            >
+              <span className="flex min-w-0 flex-1 flex-col gap-1 pb-3.5 text-[13px] leading-snug">
+                <span className="flex items-baseline justify-between gap-3 text-base font-semibold">
+                  <span className="min-w-0 break-words">
+                    <span className="sr-only">{t.line(leg.line.short_name)}, </span>
+                    <span>{leg.board.name_he}</span>
+                  </span>
+                  <span className="tabular-nums">{clock(live?.eta ?? leg.board.time)}</span>
+                </span>
+                <span className="flex flex-wrap items-center gap-x-2">
+                  {live?.minutes != null && <span className="text-sm font-semibold tabular-nums">{t.inMinutes(live.minutes)}</span>}
+                  <Confidence kind={mark[source]} age={live?.gps_age_min ?? leg.gps_age_min} />
+                </span>
                 <span className="text-ink-soft">
                   <OnTime value={reliability[i]} />
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <Confidence kind={mark[source]} age={live?.gps_age_min ?? leg.gps_age_min} />
-                  {live?.minutes != null && <span className="font-semibold">{t.inMinutes(live.minutes)}</span>}
-                </span>
-              </div>
-            </div>
+              </span>
+            </Row>
             {change && i < legs.length - 1 && (
-              <div className="flex flex-col rounded-xl bg-ground px-3 py-2 text-[13px] leading-relaxed text-ink-soft">
-                <span>{t.getOff(leg.alight.name_he, clock(leg.alight.time))}</span>
-                <span>{change.walk_m > 0 ? t.walkTo(change.walk_m, change.walk_min, legs[i + 1].board.name_he) : t.sameStop}</span>
-                <span className={risky ? "text-partial" : undefined}>
-                  {change.slack_min < 0 ? t.changeBroken : t.spare(change.slack_min)}
-                </span>
-              </div>
+              <>
+                <Row as="li" kind="stop" above="ahead" below={link(change.walk_m)} mark={ring} clear={12} className="min-h-12">
+                  <span className="text-sm">{t.getOff(leg.alight.name_he, clock(leg.alight.time))}</span>
+                </Row>
+                <Row as="li" kind="walk" above={link(change.walk_m)} below={link(change.walk_m)} mark={change.walk_m > 0 ? walker : undefined} clear={14} className="min-h-16">
+                  <span className="flex flex-col text-[13px] leading-normal text-ink-soft">
+                    <span>{change.walk_m > 0 ? t.walkTo(change.walk_m, change.walk_min, legs[i + 1].board.name_he) : t.sameStop}</span>
+                    <span className={risky ? "font-semibold text-partial" : undefined}>
+                      {change.slack_min < 0 ? t.changeBroken : t.spare(change.slack_min)}
+                    </span>
+                  </span>
+                </Row>
+              </>
             )}
-          </li>
+          </Fragment>
         );
       })}
-      <li className="text-[13px] text-ink-soft">{t.arriveAt(last.alight.name_he, clock(journey.arrive_at))}</li>
+      <Row as="li" kind="end" above="ahead" below={null} mark={ring} className="min-h-10">
+        <span className="text-sm">{t.arriveAt(last.alight.name_he, clock(journey.arrive_at))}</span>
+      </Row>
     </ol>
   );
 }

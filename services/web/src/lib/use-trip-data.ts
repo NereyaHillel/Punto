@@ -51,6 +51,7 @@ export function useTripData(trip: Trip | null, destination?: Point): TripData | 
           shapes,
           walks,
           destination: [alight.lat, alight.lon],
+          frame: `${journey.id}|${trip.startedAt}`,
           // The bus is drawn only once the rider is on it (the trip screen's anti-goal).
           bus: current?.state === "riding" ? current.bus : null,
         }

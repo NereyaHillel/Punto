@@ -1,6 +1,6 @@
 /** "Punto" is a point: a stop-sign plate whose P has the point as its bowl. The same
  * drawing as app/icon.svg. */
-export function Logo({ size = 34 }: { size?: number }) {
+export function Logo({ size = 30 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" className="shrink-0">
       <rect width="48" height="48" rx="13" fill="#FFC928" />

@@ -22,13 +22,13 @@ export function ChatShell({
 }) {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <header className="relative z-10 flex h-[68px] shrink-0 items-center gap-2.5 px-5 lg:h-20 lg:px-7">
+      <header className="relative z-10 flex h-[68px] shrink-0 items-center gap-2.5 px-5 lg:px-6">
         <Logo />
-        <span dir="ltr" className="font-heading text-2xl leading-none">
+        <span dir="ltr" className="font-plate text-[22px] leading-none" translate="no">
           Punto
         </span>
         {onFreshStart && (
-          <button type="button" onClick={onFreshStart} className="ms-auto min-h-11 text-[15px] font-medium text-road lg:text-white">
+          <button type="button" onClick={onFreshStart} className="-me-3 ms-auto min-h-11 rounded-lg px-3 text-[15px] font-medium text-road hover:bg-muted">
             {strings.freshStart}
           </button>
         )}
@@ -41,7 +41,7 @@ export function ChatShell({
         role="log"
         aria-live="polite"
         aria-label="השיחה"
-        className={cn("relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3 lg:px-6", opening && "-mt-[68px] pt-0 lg:-mt-20")}
+        className={cn("relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 py-3 lg:px-6", opening && "-mt-[68px] pt-0")}
       >
         {children}
       </main>

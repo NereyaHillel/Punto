@@ -5,7 +5,6 @@ const NOW = new Date("2026-12-09T12:40:00+02:00");
 
 export async function setUp(page: Page) {
   await page.clock.install({ time: NOW });
-  await page.request.post("http://127.0.0.1:4010/__fail", { data: { fail: false } });
 }
 
 export async function toTheCards(page: Page) {

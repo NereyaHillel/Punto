@@ -41,7 +41,7 @@ export function ConfirmCard({ item, busy = false, onConfirm, onChange }: Props) 
   // Confirmed: the places stay in view above the conversation (PlacesStrip).
   if (item.status === "confirmed")
     return (
-      <p data-kind="confirm" className="m-0 self-center rounded-full bg-sure-bg px-4 py-1.5 text-sm font-semibold text-sure">
+      <p data-kind="confirm" className="m-0 px-1 text-sm font-semibold text-sure">
         {strings.confirm.confirmed}
       </p>
     );
@@ -56,9 +56,9 @@ export function ConfirmCard({ item, busy = false, onConfirm, onChange }: Props) 
   return (
     <div
       data-kind="confirm"
-      className={cn("on-light flex w-full shrink-0 flex-col gap-3.5 overflow-hidden rounded-[20px] border bg-white p-4 text-ink", !open && "opacity-80")}
+      className={cn("flex w-full shrink-0 flex-col gap-4 overflow-hidden rounded-2xl border bg-white p-4", !open && "opacity-80")}
     >
-      {open && <h2 className="m-0 font-heading text-[26px] leading-tight">{strings.confirm.heading}</h2>}
+      {open && <h2 className="m-0 font-heading text-xl leading-tight font-bold">{strings.confirm.heading}</h2>}
       {open && (
         <div role="group" aria-label={strings.confirm.mapLabel}>
           <PlaceMap origin={from} destination={to} onMove={move} onStop={tapStop} />
@@ -79,12 +79,12 @@ export function ConfirmCard({ item, busy = false, onConfirm, onChange }: Props) 
           <Button
             type="button"
             disabled={busy}
-            className="h-[50px] flex-2 rounded-full text-[17px] font-semibold"
+            className="h-[52px] flex-2 rounded-xl text-[17px] font-semibold"
             onClick={() => onConfirm({ origin: from, destination: to })}
           >
             {strings.confirm.confirm}
           </Button>
-          <Button type="button" variant="outline" onClick={onChange} className="h-[50px] flex-1 rounded-full border-2 border-ink bg-white text-[17px]">
+          <Button type="button" variant="outline" onClick={onChange} className="h-[52px] flex-1 rounded-xl border-input bg-white text-[17px]">
             {strings.confirm.change}
           </Button>
         </div>

@@ -11,15 +11,17 @@ import { strings } from "@/lib/strings";
 export function Composer({
   placeholder,
   disabled,
+  initial = "",
   onSend,
   inputRef,
 }: {
   placeholder: string;
   disabled: boolean;
+  initial?: string; // an example the rider tapped: written for them, not sent
   onSend: (text: string) => boolean | void; // false = not sent, keep the text
   inputRef?: Ref<HTMLInputElement>;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initial);
   return (
     <form
       onSubmit={(event) => {
@@ -28,7 +30,7 @@ export function Composer({
         if (!message || disabled) return;
         if (onSend(message) !== false) setText("");
       }}
-      className="on-light mx-4 mt-2.5 mb-[max(1.125rem,env(safe-area-inset-bottom))] flex h-[60px] shrink-0 items-center gap-2 rounded-full border-2 border-ink bg-white ps-4 pe-[5px] text-ink focus-within:border-road lg:mx-6 lg:mb-6"
+      className="mx-4 mt-2.5 mb-[max(1.125rem,env(safe-area-inset-bottom))] flex h-14 shrink-0 items-center gap-2 rounded-2xl border border-input bg-white ps-3 pe-1.5 text-ink shadow-[0_1px_2px_rgb(20_32_56/0.06)] transition-[border-color,box-shadow] focus-within:border-road focus-within:ring-3 focus-within:ring-road/15 lg:mx-6 lg:mb-6"
     >
       <label htmlFor="message" className="sr-only">
         {strings.composer.label}
@@ -38,6 +40,7 @@ export function Composer({
         name="message"
         ref={inputRef}
         autoComplete="off"
+        autoFocus={initial !== ""}
         maxLength={500}
         value={text}
         disabled={disabled}
@@ -49,7 +52,7 @@ export function Composer({
         type="submit"
         aria-label={strings.composer.send}
         disabled={disabled}
-        className="size-[46px] rounded-full"
+        className="size-11 rounded-xl"
       >
         {/* The arrow points the way Hebrew reads. */}
         <SendHorizontal className="size-5 -scale-x-100" aria-hidden="true" />

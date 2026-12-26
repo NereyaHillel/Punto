@@ -212,7 +212,7 @@ Two PRs: **PR 1, the deploy** (`feat/deploy`: [design](superpowers/specs/2026-12
 **Goal:** a new look on the phone, and a real PC layout: a sidebar with the chat beside a map. Design: [2026-12-13-redesign-design.md](superpowers/specs/2026-12-13-redesign-design.md). `web` only.
 
 - PR 1 (`feat/redesign`): the look, and the sidebar with a plain map beside the chat.
-- PR 2 (`feat/stage-map`): that map follows the chat: the places to confirm, then the open route, then the trip.
+- PR 2 (`feat/ui-polish`): a more professional look, and that map shows the open route, then the trip. Still to do: confirming the places on it.
 
 **Done when:** the design's tests pass, on a phone-sized and a PC-sized Playwright run.
 

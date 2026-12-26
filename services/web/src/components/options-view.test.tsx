@@ -169,17 +169,25 @@ describe("journey cards", () => {
     expect(open.getByText("בעוד 22 דק'")).toBeTruthy();
     expect(card(0).querySelector('[data-confidence="green"]')).toBeTruthy(); // live
     expect(card(0).querySelector('[data-confidence="red"]')).toBeTruthy(); // timetable
-    expect(open.getByText("קו 173 · הגפן/סמטת הרימון")).toBeTruthy();
+    expect(open.getByText("הגפן/סמטת הרימון")).toBeTruthy();
+    expect(open.getByText("קו 173,")).toBeTruthy(); // for a screen reader: the plate is a drawing
     expect(open.getByText("הולכים 116 מ' (2 דק') לבן גוריון/השקד")).toBeTruthy();
     await waitFor(() => expect(open.getAllByText("בזמן ב-78% מהנסיעות")).toHaveLength(2));
   });
 
   it("three buses and a long line number keep whole plates", () => {
     const L480 = leg("480א", [35526, "בן גוריון/השקד", "12:51"], [40010, "צומת", "13:20"]);
-    view(item([journey([L173, L480, L500], { connections: [change(), change()] })]));
+    view(item([journey([L173, L480, L500], { connections: [change(), change()] })], ""));
     const buses = [...card(0).querySelectorAll('[data-part="bus"]')];
     expect(buses.map((b) => b.textContent)).toEqual(["173", "480א", "500"]);
     for (const bus of buses) expect(bus.className).toContain("min-w-fit");
+  });
+
+  it("the open card draws its route once: the bar is only for closed ones", () => {
+    view(item([TWO, ONE], TWO.id));
+    expect(card(0).querySelector("[data-part]")).toBeNull();
+    expect([...card(0).querySelectorAll("[data-plate]")].map((p) => p.textContent)).toEqual(["173", "444"]);
+    expect(card(1).querySelector('[data-part="bus"]')).toBeTruthy();
   });
 
   it("the open card keeps the change, and where to get off at the end", () => {

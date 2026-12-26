@@ -7,11 +7,12 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fakes import FakeModel, FakeTransit, find, place, plan, says
 from fastapi.testclient import TestClient
+from samples import journey, plan_v2
 from test_problems import assert_problem
 
 from assistant.main import create_app
 from assistant.model import ModelUnavailable
-from assistant.transit_tools import TransitUnavailable
+from assistant.transit_tools import TransitLoading, TransitUnavailable
 from assistant.words import say
 
 HERE = {"lat": 32.0741, "lon": 34.7922}
@@ -113,6 +114,26 @@ def test_transit_down(settings):
     with client(settings, FakeModel(find("Azrieli")), transit) as c:
         got = events(post(c, message="to Azrieli now"))
     assert got[1] == ("error", {"code": "UNAVAILABLE", "text": say("transit_down", "en")})
+
+
+def test_confirming_while_transit_loads_says_so_and_can_be_repeated(settings):
+    transit = FakeTransit({"עזריאלי": [place("עזריאלי")]}, TransitLoading("plan_journey"))
+    model = FakeModel(find("עזריאלי"), plan(destination="p1"))
+    with client(settings, model, transit) as c:
+        got = events(post(c, message="לעזריאלי עכשיו"))
+        conversation = got[0][1]["conversation_id"]
+        card = next(data for name, data in got if name == "confirm_places")
+        tap = {
+            "type": "confirm_places",
+            "confirmation": card["confirmation"],
+            "origin": card["origin"][0],
+            "destination": card["destination"][0],
+        }
+        loading = events(post(c, conversation_id=conversation, action=tap))
+        transit.plan = plan_v2(journey())
+        again = events(post(c, conversation_id=conversation, action=tap))
+    assert loading[1] == ("error", {"code": "UNAVAILABLE", "text": say("transit_loading", "he")})
+    assert "options" in [name for name, _ in again]
 
 
 def test_transit_down_after_a_mixed_message_keeps_its_language(settings):

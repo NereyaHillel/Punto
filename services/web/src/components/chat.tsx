@@ -17,6 +17,8 @@ import { lastDestination, shownPlaces } from "@/lib/chat-state";
 import { strings } from "@/lib/strings";
 import type { Journey } from "@/lib/types";
 import { useChat } from "@/lib/use-chat";
+import { useRoutePreview } from "@/lib/use-route-preview";
+import { useWide } from "@/lib/use-wide";
 import { type Trip, useTripData } from "@/lib/use-trip-data";
 
 /** The whole conversation: the opening screen, then what was said. */
@@ -70,10 +72,15 @@ export function Chat() {
   const selected = newest?.open || undefined;
   const latestOptions = newest?.id;
 
-  // The newest message is always in view.
+  // The newest message is always in view. New routes show from the top of their list, where
+  // the best one is: the assistant's words about them come after.
+  const list = useRef<HTMLDivElement>(null);
+  const after = state.items.slice(state.items.findLastIndex((i) => i.kind === "options") + 1);
+  const routesAreNewest = Boolean(newest?.data.options.length) && after.every((i) => i.kind === "bot");
   useEffect(() => {
-    end.current?.scrollIntoView?.({ block: "end" });
-  }, [state.items.length, state.busy]);
+    if (routesAreNewest && !state.busy) list.current?.scrollIntoView?.({ block: "start" });
+    else end.current?.scrollIntoView?.({ block: "end" });
+  }, [state.items.length, state.busy, routesAreNewest]);
 
   // After an answer the rider can type at once, on a computer. On a phone the cursor opens
   // the keyboard over the answer: there it closes on sending, and opens when the box is tapped.
@@ -87,6 +94,14 @@ export function Chat() {
   const data = useTripData(trip, lastDestination(state) ?? undefined);
   const places = shownPlaces(state);
   const write = () => field.current?.focus();
+  const [example, setExample] = useState({ text: "", taps: 0 });
+
+  // The open card's route, on the map beside the chat (a phone has none, and asks nothing).
+  const wide = useWide();
+  const lastMap = state.items.findLast((i) => i.kind === "options" || i.kind === "confirm");
+  const shown = lastMap?.kind === "options" ? lastMap.data.options.find((j) => j.id === lastMap.open) : undefined;
+  const preview = useRoutePreview(wide && !trip && shown ? shown : null, places);
+  const map = data?.map ?? preview;
 
   const chat = (
     <ChatShell
@@ -95,6 +110,8 @@ export function Chat() {
       onFreshStart={state.items.length > 0 ? () => endConversation("fresh_start") : undefined}
       composer={
         <Composer
+          key={example.taps} // a tapped example starts the box again, with its words
+          initial={example.text}
           // A hint for the first message only: after that the rider knows what to write.
           placeholder={state.items.length === 0 ? strings.composer.placeholder : ""}
           disabled={state.busy}
@@ -104,7 +121,7 @@ export function Chat() {
       }
     >
       {state.items.length === 0 ? (
-        <Opening />
+        <Opening onExample={(text) => setExample((last) => ({ text, taps: last.taps + 1 }))} />
       ) : (
         state.items.map((item) => {
           if (item.kind === "me" || item.kind === "bot" || item.kind === "error")
@@ -133,22 +150,23 @@ export function Chat() {
                   onClick={() => {
                     if (send({ action: { type: "by_bus" } })) dispatch({ type: "walked", id: item.id });
                   }}
-                  className="on-light min-h-11 rounded-full border border-road bg-white px-5 text-[15px] font-semibold text-road disabled:opacity-50"
+                  className="min-h-11 rounded-xl border border-input bg-white px-5 text-[15px] font-semibold text-road disabled:opacity-50"
                 >
                   {strings.options.byBus}
                 </button>
               </div>
             );
           return (
-            <OptionsView
-              key={item.id}
-              item={item}
-              busy={state.busy}
-              active={item.id === latestOptions}
-              onOpen={(journey) => dispatch({ type: "opened", id: item.id, journey })}
-              onStart={start}
-              onSort={(sort) => send({ action: { type: "set_sort", sort } })}
-            />
+            <div key={item.id} ref={item.id === latestOptions ? list : undefined} data-list={item.id === latestOptions ? "newest" : "old"} className="scroll-mt-3">
+              <OptionsView
+                item={item}
+                busy={state.busy}
+                active={item.id === latestOptions}
+                onOpen={(journey) => dispatch({ type: "opened", id: item.id, journey })}
+                onStart={start}
+                onSort={(sort) => send({ action: { type: "set_sort", sort } })}
+              />
+            </div>
           );
         })
       )}
@@ -159,7 +177,7 @@ export function Chat() {
 
   return (
     <AppFrame
-      map={data?.map ? <TripMap {...data.map} /> : <PlainMap />}
+      map={map ? <TripMap {...map} /> : <PlainMap />}
       sidebar={
         <>
           {trip && data && (

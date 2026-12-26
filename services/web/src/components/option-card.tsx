@@ -40,36 +40,37 @@ export function OptionCard({ journey, open, active, onOpen, onStart }: Props) {
   const fallback = fallbackAt >= 0 ? connections[fallbackAt] : null;
 
   return (
-    <article data-kind="option" className="on-light w-full shrink-0 overflow-hidden rounded-[20px] border bg-white text-ink">
+    <article data-kind="option" className={cn("w-full shrink-0 overflow-hidden rounded-2xl border bg-white transition-colors", open && active ? "border-road ring-1 ring-road" : active && "hover:border-passed")}>
       <button
         type="button"
         aria-expanded={open}
         onClick={onOpen}
         disabled={!active}
-        className="flex w-full flex-col gap-2.5 px-4 pt-3.5 pb-3 text-start"
+        className="flex w-full flex-col gap-3 rounded-2xl px-4 pt-4 pb-3 text-start focus-visible:-outline-offset-2"
       >
         <span className="flex w-full items-baseline justify-between gap-2">
           <Time label={strings.options.leaves} at={journey.leave_at} />
-          <span className="text-[15px] font-semibold">
+          <span className="text-[15px] text-ink-soft tabular-nums">
             {journey.legs.length === 1 ? `${strings.options.direct} · ` : ""}
             {strings.options.total(journey.total_min)}
           </span>
           <Time label={strings.options.arrives} at={journey.arrive_at} />
         </span>
-        <TripBar journey={journey} />
+        {/* Open, the line below draws the same route. */}
+        {!open && <TripBar journey={journey} />}
       </button>
-      <TrustStrip trust={trust} reason={reason}>
+      <TrustStrip trust={trust} reason={reason} className={open ? "mx-4 rounded-xl" : "bg-transparent pt-0 pb-3.5"}>
         {status && <p className="m-0 font-semibold text-schedule">{status}</p>}
       </TrustStrip>
       {fallback && fallback.fallback_min !== null && (
-        <p className={cn("m-0 px-4 pt-2.5 text-sm text-ink-soft", !open && "pb-3")}>
+        <p className={cn("m-0 px-4 text-sm text-ink-soft", open ? "pt-2.5" : "-mt-2 ps-11 pb-3.5")}>
           {strings.options.fallback(journey.legs[fallbackAt + 1].line.short_name, fallback.fallback_min)}
         </p>
       )}
       {open && <JourneyLegs journey={journey} check={check} reliability={reliability} />}
       {open && onStart && (
         <div className="px-4 pb-4">
-          <button type="button" onClick={onStart} className="h-[50px] w-full rounded-full bg-road text-[17px] font-semibold text-white">
+          <button type="button" onClick={onStart} className="h-[52px] w-full rounded-xl bg-road text-[17px] font-semibold text-white transition-colors hover:bg-road-dark active:bg-road-dark">
             {strings.trip.start}
           </button>
         </div>
@@ -82,7 +83,7 @@ function Time({ label, at }: { label: string; at: string }) {
   return (
     <span className="flex items-baseline gap-1.5">
       <span className="text-[13px] text-ink-soft">{label}</span>
-      <span className="font-heading text-[25px] leading-none">{clock(at)}</span>
+      <span className="text-2xl leading-none font-bold tracking-tight tabular-nums">{clock(at)}</span>
     </span>
   );
 }

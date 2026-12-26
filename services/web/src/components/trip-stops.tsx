@@ -2,40 +2,13 @@ import type { ReactNode } from "react";
 
 import { clock } from "@/components/journey-legs";
 import { LinePlate } from "@/components/line-plate";
+import { Row, type Stretch, walker } from "@/components/trip-row";
 import { strings } from "@/lib/strings";
 import type { Journey, JourneyTracking, TrackedLeg, TrackedStop } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const t = strings.trip;
 const word = { riding: t.riding, waiting: t.waiting, done: t.done } as const;
-
-/** A stretch of the line: behind the bus, ahead of it, a later bus, or on foot. */
-type Stretch = "passed" | "ahead" | "later" | "walk" | null;
-const paint = { passed: "w-2 bg-passed", ahead: "w-2 bg-road", later: "w-2 bg-road-later", walk: "w-1.5 punto-walk-dots" } as const;
-
-/** One row of the trip: the line runs through it, from the row above to the row below, with
- * its mark in the middle. Every row draws its own half, so the line never breaks. */
-function Row({ kind, above, below, mark, as: Tag = "div", className, children, ...rest }: {
-  kind: "stop" | "bus" | "walk" | "end";
-  above: Stretch;
-  below: Stretch;
-  mark?: ReactNode;
-  as?: "li" | "div";
-  className?: string;
-  children: ReactNode;
-  "data-bus"?: string;
-}) {
-  return (
-    <Tag data-row={kind} className={cn("relative flex items-center justify-between gap-2 py-1 ps-[62px]", className)} {...rest}>
-      <span data-rail aria-hidden="true" className="absolute inset-y-0 start-0 flex w-12 items-center justify-center">
-        {above && <span data-stretch={above} className={cn("absolute top-0 h-1/2", paint[above])} />}
-        {below && <span data-stretch={below} className={cn("absolute bottom-0 h-1/2", paint[below])} />}
-        <span className="relative flex">{mark}</span>
-      </span>
-      {children}
-    </Tag>
-  );
-}
 
 const ring = { passed: "border-passed", ahead: "border-road", later: "border-road-later" } as const;
 
@@ -57,15 +30,15 @@ function Stop({ stop, leg, above, below, colour }: { stop: TrackedStop; leg: Tra
       <span className="size-1.5 rounded-full bg-white" />
     );
   return (
-    <Row as="li" kind="stop" above={above} below={below} mark={mark} className={cn(big ? "min-h-[46px]" : "min-h-[34px]", stop.passed && "text-ink-soft")}>
+    <Row as="li" kind="stop" above={above} below={below} mark={mark} clear={role === "board" ? 16 : 12} className={cn(big ? "min-h-[46px]" : "min-h-[34px]", stop.passed && "text-ink-soft")}>
       <span className="flex min-w-0 flex-col leading-snug">
         <span className={big ? "font-semibold" : "text-[15px]"}>{stop.name_he}</span>
         {said && <span className="text-[13px] text-ink-soft">{said}</span>}
         {source && <span className={cn("text-[13px]", estimated ? "text-schedule" : "text-sure")}>{source}</span>}
       </span>
       <span className="flex shrink-0 items-baseline gap-1.5">
-        {late && <s className="text-[13px] text-ink-soft">{clock(stop.scheduled_at)}</s>}
-        <b className="font-semibold">{clock(stop.expected_at)}</b>
+        {late && <s className="text-[13px] text-ink-soft tabular-nums">{clock(stop.scheduled_at)}</s>}
+        <b className="font-semibold tabular-nums">{clock(stop.expected_at)}</b>
       </span>
     </Row>
   );
@@ -83,7 +56,7 @@ function BusHere({ leg, below }: { leg: TrackedLeg; below: Stretch }) {
       className="min-h-11"
       mark={
         // Filled when seen live; a white middle when only estimated.
-        <span className={cn("flex size-8 items-center justify-center rounded-full border-[3px] ring-3 ring-white", estimated ? "border-road bg-white text-road" : "border-road bg-road text-white")}>
+        <span className={cn("flex size-8 items-center justify-center rounded-full border-2 ring-3 ring-white", estimated ? "border-road bg-white text-road" : "border-road bg-road text-white")}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M5 5H19V17H5ZM5 11H19M8 17V20M16 17V20" />
           </svg>
@@ -132,7 +105,7 @@ export function TripStops({ journey, tracking }: { journey: Journey; tracking: J
               </ol>
             </section>
             {next && change && (
-              <Row kind="walk" above={link(i)} below={link(i)} className="min-h-14">
+              <Row kind="walk" above={link(i)} below={link(i)} mark={change.walk_m > 0 ? walker : undefined} clear={14} className="min-h-16">
                 <span className="flex flex-col text-[13px] leading-snug text-ink-soft">
                   <span className="text-sm text-ink">
                     {change.walk_m > 0 ? t.walkTo(change.walk_m, change.walk_min, next.stops[0]?.name_he ?? "") : strings.options.sameStop}
@@ -151,7 +124,7 @@ export function TripStops({ journey, tracking }: { journey: Journey; tracking: J
           </div>
         );
       })}
-      <Row kind="end" above="walk" below={null} className="min-h-10" mark={<span className="size-4 rounded-[3px] bg-ink" />}>
+      <Row kind="end" above="walk" below={null} clear={10} className="min-h-11" mark={<span className="size-4 rounded-[3px] bg-ink" />}>
         <span className="text-sm">{t.finalWalk(journey.egress_walk.walk_min, clock(tracking.arrive_at))}</span>
       </Row>
     </div>

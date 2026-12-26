@@ -127,6 +127,17 @@ describe("reduce", () => {
     expect(state.items.at(-1)).toMatchObject({ kind: "error", text: "אין חיבור כרגע. נסו שוב." });
   });
 
+  it("a confirmation answered with an error can be confirmed again, one that worked can't", () => {
+    const asked: Update = { type: "event", event: { event: "confirm_places", data: confirm("m1") } };
+    const chosen = { origin: place("א"), destination: place("ב") };
+    const done: Update = { type: "event", event: { event: "done", data: {} } };
+    const error: Update = { type: "event", event: { event: "error", data: { code: "UNAVAILABLE", text: "תקלה" } } };
+    const failed = run(asked, { type: "confirmed", id: 1, chosen }, error, done);
+    expect(failed.items).toMatchObject([{ kind: "confirm", status: "open" }, { kind: "error" }]);
+    const later = run(asked, { type: "confirmed", id: 1, chosen }, done, error, done);
+    expect(later.items[0]).toMatchObject({ status: "confirmed" });
+  });
+
   it("gives every item its own id", () => {
     const state = run(
       { type: "sent", text: "a" },
@@ -143,6 +154,18 @@ describe("the walk suggestion", () => {
     expect(state.items[0]).toMatchObject({ kind: "walk", walk_min: 8, used: false });
     const used = reduce(state, { type: "walked", id: state.items[0].id });
     expect(used.items[0]).toMatchObject({ kind: "walk", used: true });
+  });
+
+  it("can be tapped again when its request failed, and not once it worked", () => {
+    const tapped: Update[] = [
+      { type: "event", event: { event: "walk_suggestion", data: { walk_min: 8 } } },
+      { type: "walked", id: 1 },
+    ];
+    const done: Update = { type: "event", event: { event: "done", data: {} } };
+    const error: Update = { type: "event", event: { event: "error", data: { code: "UNAVAILABLE", text: "תקלה" } } };
+    expect(run(...tapped, error, done).items[0]).toMatchObject({ used: false });
+    expect(run(...tapped, { type: "failed" }).items[0]).toMatchObject({ used: false });
+    expect(run(...tapped, done, error, done).items[0]).toMatchObject({ used: true });
   });
 });
 

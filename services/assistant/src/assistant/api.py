@@ -12,7 +12,7 @@ from assistant.graph import Action, TurnInput, language, run_turn, services
 from assistant.model import ModelUnavailable
 from assistant.problems import NOT_FOUND_RESPONSE, PROBLEM_RESPONSES, Problem
 from assistant.state import Conversation
-from assistant.transit_tools import TransitUnavailable
+from assistant.transit_tools import TransitLoading, TransitUnavailable
 from assistant.words import say
 
 log = logging.getLogger(__name__)
@@ -82,7 +82,9 @@ async def _turn(state, body: ChatIn, conversation: Conversation) -> AsyncIterato
             if not down and not isinstance(exc, ModelUnavailable):
                 log.exception("Chat turn failed")  # our bug
             lang = language(conversation, body.message)
-            text = say("transit_down" if down else "model_down", lang)
+            loading = isinstance(exc, TransitLoading)
+            why = "transit_loading" if loading else "transit_down" if down else "model_down"
+            text = say(why, lang)
             said.append(text)
             trace.note(error=type(exc).__name__)
             yield _frame("error", {"code": "UNAVAILABLE", "text": text})
