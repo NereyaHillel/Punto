@@ -6,10 +6,12 @@ import { checkJourney, getReliability } from "@/lib/api";
 import type { Journey, JourneyCheck, Reliability } from "@/lib/types";
 
 const EVERY_MS = 30_000;
+const NONE: (Reliability | null | undefined)[] = [];
 const visible = () => typeof document === "undefined" || document.visibilityState === "visible";
 
 /** A card's live state: transit's journey check (every card, every 30 s while the page is
- * visible) and, for the open card, each bus's reliability at its boarding stop.
+ * visible) and each bus's reliability at its boarding stop, asked for as soon as the card
+ * appears, so that it is there before a tap.
  * `undefined` = still loading, `null` = the request failed. A replaced list loads once
  * and stops; an answer for journeys this card no longer shows is dropped. */
 export function useJourney(journey: Journey, open: boolean, active = true) {
@@ -18,7 +20,8 @@ export function useJourney(journey: Journey, open: boolean, active = true) {
     poll.current = active;
   }, [active]);
   const [check, setCheck] = useState<JourneyCheck | null | undefined>(undefined);
-  const [reliability, setReliability] = useState<(Reliability | null | undefined)[]>([]);
+  // With the journey they are about: a card can switch to another one.
+  const [figures, setFigures] = useState({ key: journey.id, found: NONE });
   // Re-run only when the journey (or open) changes, not on every new object for it.
   const key = journey.id;
   const current = useRef(journey);
@@ -45,7 +48,7 @@ export function useJourney(journey: Journey, open: boolean, active = true) {
   }, [key, open]);
 
   useEffect(() => {
-    if (!open || !active) return;
+    if (!active) return;
     const controller = new AbortController();
     const legs = current.current.legs;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -56,17 +59,16 @@ export function useJourney(journey: Journey, open: boolean, active = true) {
         ),
       );
       if (controller.signal.aborted) return;
-      setReliability(found);
-      // Still being calculated somewhere: ask again when transit says, else in 30 s.
-      const waits = found.filter((r) => r?.status === "calculating").map((r) => r?.retry_after_s ?? 5);
-      timer = setTimeout(() => void load(), waits.length ? Math.min(...waits) * 1000 : EVERY_MS);
+      setFigures({ key, found });
+      // They change once a day: ask again only for what is missing.
+      if (found.some((r) => r?.status !== "ready")) timer = setTimeout(() => void load(), EVERY_MS);
     };
     void load();
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [key, open, active]);
+  }, [key, active]);
 
-  return { check, reliability };
+  return { check, reliability: figures.key === key ? figures.found : NONE };
 }

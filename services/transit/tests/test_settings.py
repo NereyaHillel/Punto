@@ -20,7 +20,7 @@ def test_defaults_match_spec():
     assert (s.port, s.gps_fresh_minutes, s.gps_stale_minutes) == (8001, 15, 25)
     assert (s.on_time_pct_green, s.on_time_window_minutes) == (70, 5)
     assert (s.reliability_window_days, s.reliability_min_buses) == (30, 20)
-    assert (s.gps_max_distance_m, s.stats_max_age_hours) == (200, 24)
+    assert (s.gps_max_distance_m, s.history_min_days, s.history_min_free_gb) == (200, 7, 8)
     assert (s.stop_radius_m, s.walk_detour_factor, s.walk_speed_kmh, s.max_options) == (
         500,
         1.3,

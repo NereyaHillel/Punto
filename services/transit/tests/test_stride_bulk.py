@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 
+import httpx
 import pytest
 import respx
 
@@ -89,3 +90,25 @@ async def test_another_failure_is_not_too_wide(client, api):
     with pytest.raises(StrideUnavailable) as error:
         await ask(client)
     assert not isinstance(error.value, StrideTooWide)
+
+
+async def test_a_moment_of_trouble_is_tried_once_more(client, api):
+    api.side_effect = [httpx.Response(503), httpx.Response(200, json=[row()])]
+    assert len(await ask(client)) == 1
+    api.side_effect = [httpx.ReadTimeout("slow"), httpx.Response(200, json=[row()])]
+    assert len(await ask(client)) == 1
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [httpx.ConnectError("down"), httpx.Response(200, text="<html>"), httpx.Response(200, json={})],
+)
+async def test_no_usable_answer_is_unavailable(client, api, answer):
+    api.side_effect = [answer, answer]
+    with pytest.raises(StrideUnavailable):
+        await ask(client)
+
+
+def test_a_bus_with_an_unreadable_line_is_skipped():
+    rows = [row(siri_route__line_ref="seven"), row(siri_ride__id=6)]
+    assert list(stride_module._buses(rows, UNTIL)) == [6]

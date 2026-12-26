@@ -10,6 +10,7 @@ from typing import Literal
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from transit.journeys.check import JourneyState, LegRef, check_journey
+from transit.reliability import ReliabilityService
 from transit.route_line import LineCache
 from transit.settings import Settings
 from transit.stride import StrideClient
@@ -54,7 +55,7 @@ async def follow_journey(
     store,
     engine: AsyncEngine,
     stride: StrideClient,
-    reliability,
+    reliability: ReliabilityService,
     lines: LineCache,
     refs: list[LegRef],
     *,
@@ -65,9 +66,7 @@ async def follow_journey(
     """The check validates the legs (404 / 422) and resolves each stop's index on its
     trip; the buses are tracked at the same time."""
     check, *tracked = await asyncio.gather(
-        check_journey(
-            store, engine, stride, reliability, refs, open_card=False, now=now, settings=settings
-        ),
+        check_journey(store, engine, stride, reliability, refs, now=now, settings=settings),
         *(
             tracking(
                 engine,

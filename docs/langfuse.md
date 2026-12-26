@@ -69,7 +69,7 @@ Restart the assistant. Without both keys, tracing is off and nothing else change
 ## 4. Cost figures
 
 Langfuse doesn't know the Bedrock model name. Under **Project Settings → Models**, add a
-definition matching `eu.anthropic.claude-sonnet-5-5` with Bedrock's input and output
+definition matching `eu.anthropic.claude-haiku-5-5` with Bedrock's input and output
 prices per token.
 
 ## What is recorded

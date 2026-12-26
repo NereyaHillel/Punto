@@ -1,8 +1,8 @@
 """The Open Bus Stride API: the only code that knows its URLs and fields (CLAUDE.md,
 skill .claude/skills/stride-api).
 
-`stop_history` fetches past rides at one stop (for reliability) in the skill's three
-calls; it is slow (about a minute) and meant for background jobs.
+`positions_between` fetches the past positions of every bus, for the nightly history
+download (download_history.py). Nothing asks Stride for history while a rider waits.
 
 Live bus positions come from a background job (`start_polling`): once a minute it fetches
 every bus's newest position into memory, so nobody waits for Stride. Until its first poll
@@ -48,18 +48,6 @@ class LivePosition:
     lon: float
 
 
-@dataclass(frozen=True)
-class Passage:
-    """One past ride at one stop: when it was planned and when the bus was there."""
-
-    ride_id: int
-    order: int  # the stop's place on the ride
-    scheduled_start: datetime  # aware
-    planned_arrival: datetime | None
-    observed_at: datetime | None  # the GPS point nearest the stop
-    distance_m: float | None  # how far that point was
-
-
 class StrideUnavailable(Exception):
     pass
 
@@ -87,8 +75,6 @@ class StrideClient:
         lookback_minutes: float,
         ride_max_hours: float = 8,
         history_timeout_s: float = 75,
-        batch_size: int = 300,
-        parallel: int = 4,
         poll_max_pages: int = 4,
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -108,15 +94,12 @@ class StrideClient:
         self._refreshing: dict[int, asyncio.Task] = {}
         self._waiting: set[asyncio.Task] = set()  # asked for, caller no longer waiting
         self._history_timeout = history_timeout_s
-        self._batch_size = batch_size
-        self._parallel = parallel
         self._poll_max_pages = poll_max_pages
         self._poll_task: asyncio.Task | None = None
         self._polled_at: float | None = None  # the last good poll
         self._newest: datetime | None = None  # the newest point the job has seen
         self._buses: dict[int, tuple[int, LivePosition]] = {}  # ride -> (line_ref, position)
         self._by_line: dict[int, list[LivePosition]] = {}
-        self._stop_ids: dict[int, int] = {}  # sign code -> SIRI stop id (stable)
 
     @classmethod
     def from_settings(cls, settings: Settings, **clocks) -> StrideClient:
@@ -128,9 +111,7 @@ class StrideClient:
             stale_max_seconds=settings.live_stale_max_seconds,
             lookback_minutes=settings.live_lookback_minutes,
             ride_max_hours=settings.live_ride_max_hours,
-            history_timeout_s=settings.reliability_stride_timeout_s,
-            batch_size=settings.reliability_batch_size,
-            parallel=settings.reliability_parallel,
+            history_timeout_s=settings.history_stride_timeout_s,
             poll_max_pages=settings.live_poll_max_pages,
             **clocks,
         )
@@ -335,7 +316,7 @@ class StrideClient:
             return await get()
         return response
 
-    # --- history (reliability) ---------------------------------------------------
+    # --- history: the whole country's, for the nightly download -----------------------
 
     async def _list(self, path: str, params: dict) -> list:
         try:
@@ -353,67 +334,6 @@ class StrideClient:
         if not isinstance(rows, list):
             raise StrideUnavailable(f"{path}: body is not a JSON list")
         return rows
-
-    async def _stop_id(self, code: int) -> int | None:
-        if code not in self._stop_ids:
-            rows = await self._list("/siri_stops/list", {"codes": code, "limit": 1})
-            if not rows:
-                return None
-            self._stop_ids[code] = rows[0]["id"]
-        return self._stop_ids[code]
-
-    async def _ride_ids(self, line_ref: int, since: datetime, until: datetime) -> list[int]:
-        ids: list[int] = []
-        while True:
-            rows = await self._list(
-                "/siri_rides/list",
-                {
-                    "siri_route__line_refs": line_ref,
-                    "scheduled_start_time_from": since.astimezone(UTC).isoformat(),
-                    "scheduled_start_time_to": until.astimezone(UTC).isoformat(),
-                    "order_by": "id asc",
-                    "limit": PAGE_LIMIT,
-                    "offset": len(ids),
-                },
-            )
-            ids += [row["id"] for row in rows]
-            if len(rows) < PAGE_LIMIT:
-                return ids
-
-    async def stop_history(
-        self, line_ref: int, stop_code: int, since: datetime, until: datetime
-    ) -> list[Passage]:
-        """Every ride of the line scheduled in [since, until] as seen at the stop.
-        All or nothing: a failed request fails the whole call (no partial figures)."""
-        stop_id = await self._stop_id(stop_code)
-        if stop_id is None:
-            return []
-        ids = await self._ride_ids(line_ref, since, until)
-        gate = asyncio.Semaphore(self._parallel)
-
-        async def batch(rides: list[int]) -> list:
-            async with gate:
-                return await self._list(
-                    "/siri_ride_stops/list",
-                    {
-                        "siri_stop_ids": stop_id,
-                        "siri_ride_ids": ",".join(map(str, rides)),
-                        "limit": PAGE_LIMIT,
-                    },
-                )
-
-        try:
-            async with asyncio.TaskGroup() as group:  # one failure cancels the rest
-                tasks = [
-                    group.create_task(batch(ids[i : i + self._batch_size]))
-                    for i in range(0, len(ids), self._batch_size)
-                ]
-        except* StrideUnavailable as errors:
-            raise StrideUnavailable(str(errors.exceptions[0])) from None
-        rows = [row for task in tasks for row in task.result()]
-        return [p for p in map(_passage, rows) if p is not None]
-
-    # --- the whole country's history (the nightly download) --------------------------
 
     async def positions_between(
         self, since: datetime, until: datetime, *, starting: tuple[datetime, datetime]
@@ -456,24 +376,6 @@ def _past_position(row: dict) -> tuple | None:
         )
     except KeyError, TypeError, ValueError:
         return None
-
-
-def _passage(row: dict) -> Passage | None:
-    try:
-        ride_id, order = int(row["siri_ride_id"]), int(row["order"])
-        start = _aware(row["siri_ride__scheduled_start_time"])
-    except KeyError, TypeError, ValueError:
-        return None
-    return Passage(
-        ride_id=ride_id,
-        order=order,
-        scheduled_start=start,
-        planned_arrival=_optional(_aware, row.get("gtfs_ride_stop__arrival_time")),
-        observed_at=_optional(_aware, row.get("nearest_siri_vehicle_location__recorded_at_time")),
-        distance_m=_optional(
-            float, row.get("nearest_siri_vehicle_location__distance_from_siri_ride_stop_meters")
-        ),
-    )
 
 
 def _parse(response: httpx.Response, now: datetime) -> list[LivePosition]:

@@ -32,7 +32,7 @@ jobs:
     name: Deploy to EC2
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60 # the first import of the ride history: 30 days
     environment: production
     steps:
       - name: Is the server set up?
@@ -63,13 +63,14 @@ jobs:
         env:
           HOST: ${{ secrets.EC2_HOST }}
           USER: ${{ secrets.EC2_USER }}
+          HISTORY_BUCKET: ${{ vars.HISTORY_BUCKET }}
         run: |
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$USER@$HOST" \
-            bash -s -- "$APP_DIR" "$GITHUB_SHA" <<'REMOTE'
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+            "$USER@$HOST" bash -s -- "$APP_DIR" "$GITHUB_SHA" "$HISTORY_BUCKET" <<'REMOTE'
           set -euo pipefail
           # A non-interactive SSH shell skips ~/.bashrc's PATH: uv lives in ~/.local/bin.
           export PATH="$HOME/.local/bin:$PATH"
-          APP_DIR="$1"; SHA="$2"
+          APP_DIR="$1"; SHA="$2"; HISTORY_BUCKET="${3:-}"
           cd "$APP_DIR"
 
           echo "::group::Pull $SHA"
@@ -84,15 +85,34 @@ jobs:
           (cd services/transit && uv run --no-sync python -m transit.migrate)
           echo "::endgroup::"
 
+          # Before the restart, so the first card opened has its figures. If it fails the
+          # deploy ends here and the old version keeps running.
+          echo "::group::Ride history"
+          if [ -n "$HISTORY_BUCKET" ] && ! grep -q '^HISTORY_BUCKET=' services/transit/.env; then
+            printf '\nHISTORY_BUCKET=%s\n' "$HISTORY_BUCKET" >> services/transit/.env
+          fi
+          (cd services/transit && uv run --no-sync python -m transit.import_history)
+          echo "::endgroup::"
+
           echo "::group::web"
-          (cd services/web && npm ci && npm run build)
+          cd services/web
+          # npm ci takes 40 s: only when the packages or Node changed. It empties node_modules
+          # first, so the mark is gone if it is cut off.
+          packages="$(sha256sum < package-lock.json) $(node --version)"
+          if [ "$(cat node_modules/.punto-lock 2> /dev/null)" != "$packages" ]; then
+            npm ci
+            printf '%s\n' "$packages" > node_modules/.punto-lock
+          fi
+          npm run build
+          cd "$APP_DIR"
           echo "::endgroup::"
 
           echo "::group::Services and timers"
           # Unit changes reach the machine with every deploy (map-tiles design).
           sudo install -m 644 deploy/systemd/punto-* /etc/systemd/system/
           sudo systemctl daemon-reload
-          sudo systemctl enable --now punto-timetable.timer punto-map.timer punto-walking.timer punto-osrm
+          sudo systemctl enable --now punto-timetable.timer punto-map.timer punto-walking.timer \
+            punto-history.timer punto-osrm
           echo "::endgroup::"
 
           echo "::group::Restart"

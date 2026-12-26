@@ -24,6 +24,7 @@ from transit.journeys.plan import PlannedOption, plan_journeys
 from transit.journeys.store import JourneyStore
 from transit.journeys.trust import Basis, Reason, ReasonKind, Risk, Source, Trust, source
 from transit.planner import PlanRequest
+from transit.reliability import ReliabilityService
 from transit.route_line import LineCache
 from transit.settings import Settings
 from transit.stride import StrideClient
@@ -186,6 +187,7 @@ async def trip_plan_v2(
     body: TripPlanIn,
     now: datetime,
     stride: StrideClient | None,
+    reliability: ReliabilityService,
     walking: WalkingClient | None = None,
 ) -> TripPlanV2Out:
     req = PlanRequest(
@@ -197,7 +199,14 @@ async def trip_plan_v2(
         walk_radius_m=body.walk_radius_m or int(settings.stop_radius_m),
     )
     plan = await plan_journeys(
-        store, engine, req, settings=settings, now=now, stride=stride, walking=walking
+        store,
+        engine,
+        req,
+        settings=settings,
+        now=now,
+        stride=stride,
+        reliability=reliability,
+        walking=walking,
     )
     nxt = plan.next_departure
     return TripPlanV2Out(
@@ -226,7 +235,7 @@ class LegRefIn(BaseModel):
 class JourneyCheckIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     legs: list[LegRefIn] = Field(min_length=1, max_length=3)
-    open: bool = Field(False, description="The card is open: also fetch missing figures")
+    open: bool = Field(False, description="Accepted, and changes nothing any more")
 
 
 class LegCheckOut(BaseModel):
@@ -250,7 +259,7 @@ async def journey_check(
     store: JourneyStore,
     engine: AsyncEngine,
     stride: StrideClient,
-    reliability,
+    reliability: ReliabilityService,
     settings: Settings,
     *,
     body: JourneyCheckIn,
@@ -258,7 +267,7 @@ async def journey_check(
 ) -> JourneyCheckOut:
     refs = _refs(body.legs)
     state = await check_journey(
-        store, engine, stride, reliability, refs, open_card=body.open, now=now, settings=settings
+        store, engine, stride, reliability, refs, now=now, settings=settings
     )
     return _check_out(state, settings)
 
@@ -354,7 +363,7 @@ async def journey_tracking(
     store: JourneyStore,
     engine: AsyncEngine,
     stride: StrideClient,
-    reliability,
+    reliability: ReliabilityService,
     lines: LineCache,
     settings: Settings,
     *,

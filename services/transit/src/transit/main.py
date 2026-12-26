@@ -36,9 +36,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.walking = WalkingClient.from_settings(app.state.settings)
     app.state.walk_paths = WalkPaths(app.state.walking, app.state.settings)
     app.state.route_lines = LineCache()
-    app.state.reliability = ReliabilityService(
-        app.state.engine, app.state.stride, app.state.settings
-    )
+    app.state.reliability = ReliabilityService(app.state.engine, app.state.settings)
+    if app.state.settings.history_warm_up:
+        await app.state.reliability.start()
     app.state.journeys = JourneyStore(app.state.engine, app.state.settings)
     if app.state.settings.journey_store_autostart:
         await app.state.journeys.start()
@@ -47,7 +47,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             yield
         finally:
             await app.state.journeys.aclose()
-            await app.state.reliability.aclose()  # before what its jobs use
+            await app.state.reliability.aclose()
             await app.state.stride.aclose()
             await app.state.walking.aclose()
             await app.state.nominatim.aclose()

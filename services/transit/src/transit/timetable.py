@@ -23,7 +23,16 @@ log = logging.getLogger(__name__)
 
 LOAD_LOCK_KEY = SCHEMA_LOCK_KEY  # one load at a time, and no migration during a load
 DROP_LOCK_TIMEOUT = "5s"  # never wait on readers of an old schema for longer
-TABLES = ("routes", "stops", "calendar", "trips", "stop_times", "shapes", "feed")
+TABLES = (
+    "routes",
+    "stops",
+    "calendar",
+    "trips",
+    "stop_times",
+    "line_first_stops",
+    "shapes",
+    "feed",
+)
 COLUMNS = {
     "routes": "line_ref, agency_id, short_name, long_name",
     "stops": "id, code, name, lat, lon, name_en, city_he, city_en",
@@ -54,6 +63,20 @@ _PRUNE = (
     """DELETE FROM gtfs_new.shapes s
        WHERE NOT EXISTS (SELECT 1 FROM gtfs_new.trips t WHERE t.shape_id = s.id)""",
 )
+
+# Migration 010 has the same query for the timetable that was loaded before it.
+_FIRST_STOPS = """
+    INSERT INTO gtfs_new.line_first_stops
+    SELECT t.line_ref, a.code, b.code, count(*)
+    FROM gtfs_new.trips t
+    CROSS JOIN LATERAL (
+        SELECT array_agg(c.stop_id ORDER BY c.seq) AS stops
+        FROM (SELECT stop_id, seq FROM gtfs_new.stop_times
+              WHERE trip_id = t.id ORDER BY seq LIMIT 2) c
+    ) f
+    JOIN gtfs_new.stops a ON a.id = f.stops[1]
+    JOIN gtfs_new.stops b ON b.id = f.stops[2]
+    GROUP BY 1, 2, 3"""
 
 
 class LoadError(Exception):
@@ -226,6 +249,8 @@ def _build(conn, feed, today, last_modified, previous, allow_shrink) -> FeedInfo
             cur.execute(_FLUSH_GIN_PENDING)
             for t in TABLES:
                 cur.execute(f"ANALYZE gtfs_new.{t}")
+            cur.execute(_FIRST_STOPS)
+            cur.execute("ANALYZE gtfs_new.line_first_stops")
             row = cur.execute(
                 f"""INSERT INTO gtfs_new.feed ({_FEED_COLS})
                     SELECT %s, now(), %s, %s,

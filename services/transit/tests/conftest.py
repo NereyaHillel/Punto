@@ -37,11 +37,12 @@ def require_test_database(url: str) -> str:
 
 @pytest.fixture(autouse=True)
 def _no_background_timetable(monkeypatch):
-    """No app built in a test starts reading the timetable into memory by itself (it
+    """No app built in a test starts reading the timetable or the history by itself (it
     would read whichever database its settings name); tests build it when they need it."""
     from transit.settings import get_settings
 
     monkeypatch.setenv("JOURNEY_STORE_AUTOSTART", "false")
+    monkeypatch.setenv("HISTORY_WARM_UP", "false")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
@@ -111,9 +112,14 @@ def timetable_db(test_db_url):
         conn.execute("DROP SCHEMA IF EXISTS gtfs_old CASCADE")
         conn.execute(
             "TRUNCATE gtfs.routes, gtfs.stops, gtfs.calendar, gtfs.trips,"
-            " gtfs.stop_times, gtfs.shapes, gtfs.feed"
+            " gtfs.stop_times, gtfs.line_first_stops, gtfs.shapes, gtfs.feed"
         )
-        conn.execute("TRUNCATE stop_stats, stop_stats_runs")
+        for (table,) in conn.execute(
+            "SELECT inhrelid::regclass::text FROM pg_inherits"
+            " WHERE inhparent = 'ride_history'::regclass"
+        ).fetchall():
+            conn.execute(f"DROP TABLE {table}")
+        conn.execute("TRUNCATE history_days")
         conn.execute("TRUNCATE walking.footpaths, walking.footpaths_run")
     return test_db_url
 
@@ -308,26 +314,24 @@ def arrivals_client(planner_db, make_client):
 
 @pytest.fixture
 def reliability_client(planner_db, make_client):
-    """A TestClient whose reliability service uses a fake Stride (`client.fake`) and a
-    fixed clock; `client.finish()` waits for its jobs. 10 buses are enough."""
+    """A TestClient on the planner feed with ten weekday buses of line 106 at stop 30003 in
+    the history (6 on time) and a fixed clock. 10 buses are enough."""
     from datetime import datetime
 
-    from reliability_fakes import FakeStride
+    from history_helpers import write_history
+    from test_reliability_service import sample
 
     from transit.api import get_now
     from transit.reliability import ReliabilityService
     from transit.trip_candidates import TZ
 
     now = datetime(*PLANNER_NOW, tzinfo=TZ)
+    write_history(planner_db, sample(), imported_at=now)
     with make_client(planner_db) as client:
         state = client.app.state
         state.settings = state.settings.model_copy(update={"reliability_min_buses": 10})
+        state.reliability = ReliabilityService(state.engine, state.settings)
         client.app.dependency_overrides[get_now] = lambda: now
-        client.fake = FakeStride()
-        state.reliability = ReliabilityService(
-            state.engine, client.fake, state.settings, now=lambda: now
-        )
-        client.finish = lambda: client.portal.call(state.reliability.drain)
         yield client
 
 

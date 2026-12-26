@@ -42,6 +42,8 @@ function serve(answer: (url: string) => Response | Promise<Response> = () => Res
 }
 const checks = (sent: Sent[]) => sent.filter((s) => s.url === "/api/v1/journey-checks");
 
+const figures = (sent: Sent[]) => sent.filter((s) => s.url.includes("/reliability")).map((s) => s.url);
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -62,19 +64,23 @@ describe("useJourney", () => {
       ],
       open: false,
     });
-    expect(sent.some((s) => s.url.includes("/reliability"))).toBe(false);
   });
 
-  it("the open card asks reliability for each bus's boarding stop", async () => {
+  it("every card asks for its percentages when it appears, and for nothing new when opened", async () => {
     const sent = serve((url) => (url.includes("reliability")
       ? Response.json({ status: "ready", retry_after_s: null, selected: null })
       : Response.json(CHECK)));
-    const { result } = renderHook(() => useJourney(journey(), true));
+    const { result, rerender } = renderHook(({ open }) => useJourney(journey(), open), {
+      initialProps: { open: false },
+    });
     await waitFor(() => expect(result.current.reliability).toHaveLength(2));
-    const asked = sent.filter((s) => s.url.includes("/reliability")).map((s) => s.url);
+    const asked = figures(sent);
     expect(asked.some((u) => u.includes("line=173") && u.includes("stop=39781"))).toBe(true);
     expect(asked.some((u) => u.includes("line=444") && u.includes("stop=35526"))).toBe(true);
-    expect(checks(sent)[0].body?.open).toBe(true);
+    rerender({ open: true });
+    await waitFor(() => expect(checks(sent).at(-1)?.body?.open).toBe(true));
+    expect(figures(sent)).toHaveLength(2);
+    expect(result.current.reliability).toHaveLength(2);
   });
 
   it("checks again every 30 s and when the tab comes back", async () => {
@@ -123,7 +129,10 @@ describe("useJourney", () => {
   it("a failed poll keeps the last answer, never the plan's colour again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let n = 0;
-    serve(() => (n++ === 0 ? Response.json({ ...CHECK, trust: "red" }) : new Response("down", { status: 503 })));
+    serve((url) =>
+      !url.includes("journey-checks") || n++ > 0
+        ? new Response("down", { status: 503 })
+        : Response.json({ ...CHECK, trust: "red" }));
     const { result } = renderHook(() => useJourney(journey(), false));
     await waitFor(() => expect(result.current.check?.trust).toBe("red"));
     await act(async () => {
@@ -140,24 +149,55 @@ describe("useJourney", () => {
   });
 });
 
-describe("reliability while it is being calculated", () => {
-  it("is asked again after retry_after_s", async () => {
+describe("a card's percentages", () => {
+  const ready = (pct: number) => Response.json({ status: "ready", retry_after_s: null, selected: { on_time_pct: pct } });
+
+  it("are asked for once", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const sent = serve((url) => (url.includes("reliability") ? ready(80) : Response.json(CHECK)));
+    const { result } = renderHook(() => useJourney(journey(), true));
+    await waitFor(() => expect(result.current.reliability).toHaveLength(2));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(95_000);
+    });
+    expect(figures(sent)).toHaveLength(2);
+  });
+
+  it.each([
+    ["failed", () => new Response("down", { status: 503 })],
+    ["unavailable", () => Response.json({ status: "unavailable", retry_after_s: null, selected: null })],
+  ])("are asked for again after 30 s when %s", async (_, first) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let n = 0;
-    serve((url) => {
-      if (!url.includes("reliability")) return Response.json(CHECK);
-      n += 1;
-      return Response.json(
-        n <= 2
-          ? { status: "calculating", retry_after_s: 5, selected: null }
-          : { status: "ready", retry_after_s: null, selected: null },
-      );
-    });
+    serve((url) => (!url.includes("reliability") ? Response.json(CHECK) : n++ < 2 ? first() : ready(80)));
     const { result } = renderHook(() => useJourney(journey(), true));
-    await waitFor(() => expect(result.current.reliability[0]?.status).toBe("calculating"));
+    await waitFor(() => expect(result.current.reliability).toHaveLength(2));
+    expect(result.current.reliability[0]?.status).not.toBe("ready");
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(5_100);
+      await vi.advanceTimersByTimeAsync(30_000);
     });
     await waitFor(() => expect(result.current.reliability[0]?.status).toBe("ready"));
+  });
+
+  it("never belong to the journey the card showed before", async () => {
+    let release: () => void = () => {};
+    let asked = 0;
+    serve((url) => {
+      if (!url.includes("reliability")) return Response.json(CHECK);
+      if (asked++ < 2) return ready(80);
+      return new Promise<Response>((resolve) => {
+        const before = release;
+        release = () => (before(), resolve(ready(40)));
+      });
+    });
+    const { result, rerender } = renderHook(({ j }) => useJourney(j, true), {
+      initialProps: { j: journey("a") },
+    });
+    await waitFor(() => expect(result.current.reliability).toHaveLength(2));
+    rerender({ j: journey("b") });
+    expect(result.current.reliability).toEqual([]);
+    await waitFor(() => expect(asked).toBe(4));
+    await act(async () => release());
+    expect(result.current.reliability[0]?.selected?.on_time_pct).toBe(40);
   });
 });

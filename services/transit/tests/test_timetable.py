@@ -62,6 +62,20 @@ def test_bus_stopping_at_a_station_row_keeps_it(timetable_db, tmp_path):
     assert q(timetable_db, "select code from gtfs.stops where id = 90") == 21001
 
 
+def test_load_notes_where_each_line_starts(timetable_db, tmp_path):
+    load(timetable_db, make_feed(tmp_path), today=TODAY)
+    with psycopg.connect(plain_url(timetable_db)) as conn:
+        noted = conn.execute("SELECT * FROM gtfs.line_first_stops").fetchall()
+        starts = conn.execute(
+            """SELECT line_ref, codes[1], codes[2], count(*) FROM (
+                 SELECT t.line_ref, array_agg(s.code ORDER BY st.seq) AS codes
+                 FROM gtfs.trips t JOIN gtfs.stop_times st ON st.trip_id = t.id
+                 JOIN gtfs.stops s ON s.id = st.stop_id GROUP BY t.id) x
+               GROUP BY 1, 2, 3"""
+        ).fetchall()
+    assert starts and sorted(noted) == sorted(starts)
+
+
 def test_no_feed_yet(timetable_db):
     assert current_feed(timetable_db) is None
 
@@ -219,19 +233,6 @@ def test_open_reader_transaction_does_not_hang_the_load(timetable_db, tmp_path):
     assert "error" not in result, result.get("error")
     assert result["info"].n_trips == 2
     assert q(timetable_db, "select count(*) from gtfs.trips") == 2
-
-
-def test_migration_waits_for_a_running_load(timetable_db):
-    from transit.migrate import upgrade
-
-    with psycopg.connect(plain_url(timetable_db), autocommit=True) as loader:
-        loader.execute("select pg_advisory_lock(%s)", (LOAD_LOCK_KEY,))  # a load is running
-        done = threading.Event()
-        t = threading.Thread(target=lambda: (upgrade(timetable_db), done.set()), daemon=True)
-        t.start()
-        assert not done.wait(1.5), "migration ran while a timetable load was in progress"
-        loader.execute("select pg_advisory_unlock(%s)", (LOAD_LOCK_KEY,))
-        assert done.wait(10)
 
 
 def test_two_indexes_on_one_column_keep_their_names(timetable_db, tmp_path):

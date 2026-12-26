@@ -1,6 +1,7 @@
 """The deploy workflow deploys every merge to main, skips until the server is set up,
-waits for transit's warm-up, and checks web on its public port; CI runs the deploy checks.
-The history workflow runs nightly on main with AWS access that outlasts it."""
+imports the ride history before the restart, waits for transit's warm-up, and checks web on
+its public port; CI runs the deploy checks. The history workflow runs nightly on main with
+AWS access that outlasts it."""
 
 import sys
 from pathlib import Path
@@ -49,9 +50,17 @@ def main() -> int:
         problems.append("README: say what a stack stuck at CREATE_IN_PROGRESS means")
     if "install -m 644 deploy/systemd/punto-" not in script or "daemon-reload" not in script:
         problems.append("deploy.yml must install the systemd units and run daemon-reload")
-    for unit in ("punto-map.timer", "punto-walking.timer", "punto-osrm"):
+    for unit in ("punto-map.timer", "punto-walking.timer", "punto-history.timer", "punto-osrm"):
         if unit not in script:
             problems.append(f"deploy.yml must enable {unit}")
+    order = [
+        script.find(step)
+        for step in ("transit.migrate", "transit.import_history", "restart punto-transit")
+    ]
+    if -1 in order or order != sorted(order):
+        problems.append("deploy.yml: migrate, then import the ride history, then restart")
+    if deploy["jobs"]["deploy"].get("timeout-minutes") != 60:
+        problems.append("deploy.yml: 60 minutes, for the first import of the ride history")
     history = load("history.yml")
     on = history.get(True) or history.get("on")
     job = history["jobs"]["download"]

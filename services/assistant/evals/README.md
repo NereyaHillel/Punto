@@ -8,7 +8,7 @@ changing the prompt (`SYSTEM` in `model.py`), a tool's description or the model.
 cd services/assistant
 uv run python -m evals.run                       # all cases
 uv run python -m evals.run why_orange_hebrew     # one
-uv run python -m evals.run --model eu.anthropic.claude-haiku-5-5
+uv run python -m evals.run --model eu.anthropic.claude-opus-5-5   # another model
 ```
 
 `transit.json` is real `find_place` and planner output recorded on 2026-12-08, with

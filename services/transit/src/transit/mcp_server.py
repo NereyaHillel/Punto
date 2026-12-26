@@ -141,8 +141,7 @@ def build_mcp(app: FastAPI) -> MCPServer:
     ) -> ReliabilityOut:
         """How often a line is on time at a stop over the last 30 days, with the typical
         (median) and bad-day (p90) delay. `line_ref` comes from plan_journey and is not the
-        number on the bus. `status: calculating` means the figures are being worked out:
-        ask again in 30 to 60 seconds."""
+        number on the bus. `status: unavailable` means there is no history to tell from."""
         return await reliability_answer(
             state.engine,
             state.reliability,
@@ -162,6 +161,7 @@ def build_mcp(app: FastAPI) -> MCPServer:
         return await arrivals_answer(
             state.engine,
             state.stride,
+            state.reliability,
             state.settings,
             code=stop_code,
             line_ref=line_ref,
@@ -236,6 +236,7 @@ def build_mcp(app: FastAPI) -> MCPServer:
             body=body,
             now=state.now(),
             stride=state.stride,
+            reliability=state.reliability,
             walking=state.walking,
         )
 

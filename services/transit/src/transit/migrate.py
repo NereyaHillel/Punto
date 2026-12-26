@@ -43,6 +43,19 @@ def _checksum(sql: str) -> str:
     return hashlib.sha256(sql.encode()).hexdigest()
 
 
+def _pending(conn: psycopg.Connection, files: list[Path]) -> list[tuple[str, str]]:
+    """(version, SQL) of the files not applied yet, in order."""
+    done = dict(conn.execute("SELECT version, checksum FROM schema_migrations").fetchall())
+    pending = []
+    for path in files:
+        version, sql = path.stem, path.read_text(encoding="utf-8")
+        if version not in done:
+            pending.append((version, sql))
+        elif done[version] != _checksum(sql):
+            raise MigrationError(f"{version} was edited after it was applied")
+    return pending
+
+
 def upgrade(url: str | None = None, migrations_dir: Path = MIGRATIONS_DIR) -> list[str]:
     """Apply pending migrations; return the versions applied (empty if none)."""
     files = sorted(migrations_dir.glob("[0-9][0-9][0-9]_*.sql"))
@@ -51,15 +64,13 @@ def upgrade(url: str | None = None, migrations_dir: Path = MIGRATIONS_DIR) -> li
     # on its own (without it, they are savepoints inside one outer transaction and
     # a later failure would roll back files that already succeeded).
     with psycopg.connect(plain_url(url or get_settings().database_url), autocommit=True) as conn:
+        # Most deploys have nothing to apply: they don't wait for a load (4-8 minutes).
+        ledger = conn.execute("SELECT to_regclass('schema_migrations')").fetchone()[0]
+        if ledger and not _pending(conn, files):
+            return []
         conn.execute("SELECT pg_advisory_lock(%s)", (SCHEMA_LOCK_KEY,))  # waits for a load
         conn.execute(_CREATE_LEDGER)
-        done = dict(conn.execute("SELECT version, checksum FROM schema_migrations").fetchall())
-        for path in files:
-            version, sql = path.stem, path.read_text(encoding="utf-8")
-            if version in done:
-                if done[version] != _checksum(sql):
-                    raise MigrationError(f"{version} was edited after it was applied")
-                continue
+        for version, sql in _pending(conn, files):
             try:
                 with conn.transaction():
                     conn.execute(sql)

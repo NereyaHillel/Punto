@@ -72,7 +72,7 @@ Stride's live positions arrive about 12 minutes late, so the thresholds are wide
 
 **ETA** = scheduled arrival at the rider's stop + the bus's current delay (time of its last GPS point − the scheduled time at that point on the route).
 
-**Reliability (the edge):** computed **only for an option the rider expands**, for its **line at the boarding stop**. Over the last 30 days, per **hour + day type** (Sun-Thu / Fri / Sat): % of buses within **5 min** of schedule at that stop, median and 90th-percentile delay. Data from Stride: planned time at the stop (`gtfs_ride_stops`) vs. the time of the bus's GPS point nearest to the stop (`siri_ride_stops`), about 1,800 rows per line and stop. Stride fills these in by the next day; a point more than 200 m from the stop is ignored. Only the results are stored, for 1 day. Under 20 buses → *"not enough data"*.
+**Reliability (the edge):** for **every line at every stop**, ready before a card is opened. Over the last 30 days, per **hour + day type** (Sun-Thu / Fri / Sat): % of buses within **5 min** of schedule at that stop, median and 90th-percentile delay. When each bus was at each stop is worked out from Stride's raw positions and the timetable, once a night, and kept in our own database ([ride-history design](superpowers/specs/2026-12-22-ride-history-design.md)); a bus that never came within 200 m of the stop isn't counted. No card ever waits for Stride. Under 20 buses → *"not enough data"*. History that ended more than 7 days ago is still shown, but no longer turns a bus green.
 
 ## 4. Service architecture
 
@@ -145,7 +145,7 @@ Each tool answers what its REST endpoint answers, from the same code. Errors car
 | GPS denied, or the app is on plain HTTP | The assistant asks *"Where are you starting from?"* |
 | Several places match | The agent picks the likeliest; when two are about equally likely it asks one short question. The map shows the bus stops around the pins: a tapped stop is where the trip boards or gets off |
 | No route / no service (night, Shabbat) | The assistant suggests a later time or more walking, or says *"No service"* + next departure |
-| Reliability not stored yet | The card shows a loading skeleton while transit fetches from Stride |
+| No ride history yet (a new machine, under 7 days of it) | The card says there are no figures yet; it never shows a loading animation |
 | Bus already passed the stop | Show the next bus |
 | Off-topic or abusive message | A short reply that it only helps with bus trips |
 
@@ -156,7 +156,7 @@ All tables belong to `transit`. `assistant` keeps conversation state in memory o
 | Data | Tables (key fields) |
 |---|---|
 | Schedule (loaded nightly at 05:30 from the Ministry of Transport GTFS file; buses only; replaced atomically) | schema `gtfs`: `routes` (line_ref, agency_id, short_name, long_name), `stops` (id, code, name, name_en, city_he, city_en, lat, lon; `code` is the public stop id, shared by a station's platforms; trigram indexes on both names), `calendar` (service_id, weekdays, start/end date), `trips` (id, line_ref, service_id, headsign, direction_id, shape_id), `shapes` (id, lats, lons: the road each trip follows), `stop_times` (trip_id, seq, stop_id, arrival_s, departure_s, pickup/drop-off type; times are seconds since the service day's midnight and may exceed 24 h; index `(stop_id, departure_s)`), `feed` (last load) |
-| Reliability | `stop_stats` (line_ref, stop_id, hour, day_type, on_time_pct, median_delay, p90_delay, n_buses, computed_at). Results only; a row older than 1 day is recomputed |
+| Reliability | `ride_history` (line_ref, stop_code, day, start_min[], observed_s[], planned_s[]): one row per line, stop and day, a bus per place in the lists; partitioned by day, the newest 30 days, about 2.7 GB. `gtfs.line_first_stops`: each line's first two stops, filled by every timetable load. `history_days` (day, revision, n_rows, imported_at): the days that are in. The percentages are worked out when asked for and kept in memory until a new day comes in |
 
 ## 7. Cloud architecture (AWS)
 
@@ -175,7 +175,7 @@ flowchart LR
 
 | AWS | Used for |
 |---|---|
-| EC2 (`t3.xlarge`, 50 GiB) + Elastic IP, created by the CloudFormation template `deploy/aws.yml` ([deploy/README.md](../deploy/README.md)) | `web` on port 80 (Node), `assistant` and `transit` (uv), one systemd unit each, plus a timer that loads the timetable at 05:30 Israel time and one that refreshes the map (Israel from Protomaps' daily build, about 190 MB, in `/var/lib/punto/map`) on the 1st of each month, and one that rebuilds the walking routes on the 2nd (OSRM in Docker as `punto-osrm`, on 127.0.0.1:5000, from Geofabrik's Israel extract, in `/var/lib/punto/walking`; then `punto-footpaths` writes the real walks between stops); PostgreSQL installed on the instance (apt); self-hosted Langfuse with Docker Compose from its repository (a pinned release), its web on port 3001, public through its own CloudFront address by the owner's choice (sign-up off after the first account), its other ports on 127.0.0.1 ([langfuse.md](langfuse.md)). `deploy/setup.sh` sets it all up on first boot and can be re-run. Open ports: 22 (SSH, key-only), and 80 (web) and 3001 (Langfuse) to CloudFront only; everything else listens on 127.0.0.1 |
+| EC2 (`t3.xlarge`, 50 GiB) + Elastic IP, created by the CloudFormation template `deploy/aws.yml` ([deploy/README.md](../deploy/README.md)) | `web` on port 80 (Node), `assistant` and `transit` (uv), one systemd unit each, plus a timer that loads the timetable at 05:30 Israel time and one that refreshes the map (Israel from Protomaps' daily build, about 190 MB, in `/var/lib/punto/map`) on the 1st of each month, and one that rebuilds the walking routes on the 2nd (OSRM in Docker as `punto-osrm`, on 127.0.0.1:5000, from Geofabrik's Israel extract, in `/var/lib/punto/walking`; then `punto-footpaths` writes the real walks between stops), and one that imports the ride history's new days from S3 at every boot and every 30 minutes (`punto-history`); PostgreSQL installed on the instance (apt); self-hosted Langfuse with Docker Compose from its repository (a pinned release), its web on port 3001, public through its own CloudFront address by the owner's choice (sign-up off after the first account), its other ports on 127.0.0.1 ([langfuse.md](langfuse.md)). `deploy/setup.sh` sets it all up on first boot and can be re-run. Open ports: 22 (SSH, key-only), and 80 (web) and 3001 (Langfuse) to CloudFront only; everything else listens on 127.0.0.1 |
 | S3 (`punto-history-<account>`), in the same template | The ride history, one file per day, written nightly by GitHub Actions and kept 40 days. The server only reads it |
 | CloudFront, in the same template | HTTPS on a free `https://….cloudfront.net` address, so browsers give the rider's location, with a second address for Langfuse. It caches only what is the same for everyone: built files, map tiles, fonts and icons. Pages, the chat and live data always come from the machine |
 
@@ -186,7 +186,7 @@ flowchart LR
 | Trigger | Steps |
 |---|---|
 | Every PR (branches from day 1, never push to `main`) | Python: ruff → pytest with coverage gate. web: lint → type check → build. Dependency audit, OpenAPI files in `contracts/openapi/` up to date, Playwright |
-| Merge to `main` | SSH to EC2: pull, `uv sync --locked` in each Python service, `npm ci && npm run build`, restart units, `/health` on every service (fails the job) |
+| Merge to `main` | SSH to EC2: pull, `uv sync --locked` in each Python service, migrate, import the ride history's new days, `npm ci` (when the packages changed) and `npm run build`, restart units, `/health` on every service (fails the job) |
 | Every night, 04:30 UTC (`history.yml`) | Downloads the raw bus positions of the missing days from Stride, works out when each bus was at each stop, and saves one file per day to S3, with the server on or off ([ride-history design](superpowers/specs/2026-12-22-ride-history-design.md)). AWS access through GitHub's identity provider, no stored keys |
 
 ## 9. Test plan
@@ -195,7 +195,7 @@ flowchart LR
 |---|---|
 | Planner | Tiny hand-made schedule with known answers: direct, *arrive by*, no route, no service; each `sort`; bad `sort` → `VALIDATION` |
 | Route colour | Table-driven, every row of the colour table: changes safe / tight / likely miss / no history × first bus live / old GPS / missing × on time ≥ / < 70%; a later bus not started yet alone never lowers it |
-| Reliability | Saved Stride sample with a known answer (6 of 10 within 5 min → 60%); < 20 buses → "not enough data"; a point > 200 m ignored; stored result reused, older than 1 day recomputed |
+| Reliability | Hand-made buses with a known answer (6 of 10 within 5 min → 60%); < 20 buses → "not enough data"; a bus > 200 m away ignored; the days imported from files: newest first, a higher revision replaces a day, a broken file changes nothing, an old day goes only when replaced; read from memory until a new day or timetable; never a Stride request |
 | Live matching | A saved live ride is matched to the right scheduled trip by line + start time |
 | Walking | `walking.py` against saved OSRM answers (distances with the snap, a far snap = no answer, split calls, no route, timeouts and errors → unavailable); `load_footpaths` keeps real walks ≤ 600 m, drops a 300 m-straight / 900 m-real pair, keeps the estimate where OSRM can't answer, writes nothing when OSRM is down; the planner uses footpaths only for their own feed and rebuilds on a new run; a plan's first/last walks and walk-only are real, a far stop is dropped unless chosen, everything falls back to the estimate on a timeout; `/v1/walk-paths` route, straight fallback (not cached), outside Israel / over 3 km → `VALIDATION`; the trip map draws each walk along its path |
 | transit APIs + MCP | `TestClient` per endpoint and each MCP tool, happy path + errors; Stride and Nominatim mocked with saved responses; timeout / 500 → `UNAVAILABLE` |
@@ -204,6 +204,6 @@ flowchart LR
 
 ## 10. Future: non-functional requirements (to do)
 
-- [ ] Chat reply starts < 3 s; reliability < 1 s when stored, < 10 s the first time
+- [ ] Chat reply starts < 3 s; reliability < 100 ms
 - [ ] Degrade, don't fail: Stride down → timetable minutes (dashed mark), route at most orange; reliability unavailable → *"not available"*; LLM down → a plain search form (destination dropdown + time) replaces the chat
 - [ ] All Stride access in one file

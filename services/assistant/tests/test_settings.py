@@ -7,8 +7,8 @@ def test_defaults(settings):
         "transit_mcp_url": "http://127.0.0.1:8001/mcp",
         "transit_timeout_s": 15,
         "aws_region": "eu-north-1",
-        "model_id": "eu.anthropic.claude-sonnet-5-5",
-        "model_fallback_id": "eu.anthropic.claude-sonnet-5",
+        "model_id": "eu.anthropic.claude-haiku-5-5",
+        "model_fallback_id": "eu.anthropic.claude-haiku-5-5",
         "model_effort": "low",
         "model_max_tokens": 2000,
         "model_timeout_s": 20,
@@ -27,8 +27,8 @@ def test_defaults(settings):
 
 
 def test_environment_wins(monkeypatch):
-    monkeypatch.setenv("MODEL_ID", "eu.anthropic.claude-haiku-5-5")
-    assert Settings(_env_file=None).model_id == "eu.anthropic.claude-haiku-5-5"
+    monkeypatch.setenv("MODEL_ID", "eu.anthropic.claude-opus-5-5")
+    assert Settings(_env_file=None).model_id == "eu.anthropic.claude-opus-5-5"
 
 
 def test_get_settings_is_cached():

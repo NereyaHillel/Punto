@@ -189,8 +189,6 @@ def test_stop_reliability(reliability_client):
     client = reliability_client
     client.app.state.now = lambda: datetime(*PLANNER_NOW, tzinfo=TZ)
     args = {"line_ref": 106, "stop_code": 30003, "at": "2026-12-07T09:20:00"}
-    assert answer(client, "stop_reliability", args)["status"] == "calculating"
-    client.finish()
     got = answer(client, "stop_reliability", args)
     url = "/v1/reliability?line=106&stop=30003&at=2026-12-07T09:20:00"
     assert got == client.get(url).json()
