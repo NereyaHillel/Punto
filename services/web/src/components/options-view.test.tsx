@@ -195,7 +195,8 @@ describe("journey cards", () => {
     const open = within(card(0));
     expect(open.getByText("יורדים בבן גוריון/האלה (12:45)")).toBeTruthy();
     expect(open.getByText("4 דק' לפני האוטובוס הבא")).toBeTruthy();
-    expect(open.getByText("יורדים בשוהם מרכז. מגיעים 12:56.")).toBeTruthy();
+    expect(open.getByText("יורדים בשוהם מרכז (12:54)")).toBeTruthy();
+    expect(open.getByText("הולכים 2 דק' ליעד · מגיעים 12:56")).toBeTruthy();
   });
 
   it("says how many options there are", () => {

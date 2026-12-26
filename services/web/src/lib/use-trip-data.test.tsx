@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { JOURNEY, RIDING } from "@/lib/trip-samples";
+import { JOURNEY, RIDING, RIDING_173, WAITING_444 } from "@/lib/trip-samples";
 import { type Trip, useTripData } from "@/lib/use-trip-data";
 
 const FIRST: Trip = { journey: JOURNEY, startedAt: "2026-12-09T12:34:00+02:00" };
@@ -47,4 +47,22 @@ it("closing the trip stops the refresh", async () => {
   const asked = vi.mocked(fetch).mock.calls.length;
   await act(() => vi.advanceTimersByTimeAsync(90_000));
   expect(vi.mocked(fetch).mock.calls.length).toBe(asked);
+});
+
+it("the map has the walk from the start to the first stop, until that bus is boarded", async () => {
+  const HOME: [number, number] = [32.1, 34.8];
+  const map = async () => {
+    const { result } = renderHook(() => useTripData(FIRST, undefined, HOME));
+    await waitFor(() => expect(result.current?.map).toBeTruthy());
+    return result.current!.map!;
+  };
+  expect(await map()).toMatchObject({ origin: null, walks: [expect.anything()] }); // boarded: only the change
+  const [board, ...others] = RIDING_173.stops;
+  const legs = [{ ...RIDING_173, stops: [{ ...board, passed: false }, ...others] }, WAITING_444];
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) =>
+    String(input).includes("journey-trackings") ? Response.json({ ...RIDING, legs }) : new Response("no", { status: 503 })));
+  const before = await map();
+  expect(before.origin).toEqual(HOME);
+  expect(before.walks).toHaveLength(2);
+  expect(before.walks[0]).toEqual([HOME, [board.lat, board.lon]]);
 });

@@ -91,8 +91,9 @@ export function Chat() {
     wasBusy.current = state.busy;
   }, [state.busy]);
 
-  const data = useTripData(trip, lastDestination(state) ?? undefined);
   const places = shownPlaces(state);
+  const from = places?.origin;
+  const data = useTripData(trip, lastDestination(state) ?? undefined, from ? [from.lat, from.lon] : undefined);
   const write = () => field.current?.focus();
   const [example, setExample] = useState({ text: "", taps: 0 });
 

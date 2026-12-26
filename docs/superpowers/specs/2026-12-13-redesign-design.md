@@ -12,6 +12,7 @@ The owner asked for a more professional look, free of the earlier rules. Where t
 - **PC sidebar** is light, not dark. The dark header stays, for a trip being followed.
 - **Chat:** the assistant's words are plain text on the page; only the rider's are in a bubble.
 - **Open card:** one vertical line with the trip screen's rows (`trip-row.tsx`), and no bar above it: the bar is for closed cards. Closed cards show their trust without a coloured band.
+- **The walk to the first stop** is the first row of the open card and of the trip screen, and is drawn on the trip's map, until the first bus has left that stop. The open card ends with the walk to the destination, as the trip screen does.
 - **A new list of routes** shows from its top, not its end.
 - **Opening:** three example requests. A tap writes one in the message box and sends nothing.
 - **PC map:** the open card's route is drawn on it (`use-route-preview.ts`), as PR 2 below describes. Confirming the places on the big map is still not built.
