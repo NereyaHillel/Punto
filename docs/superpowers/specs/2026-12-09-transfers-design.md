@@ -84,6 +84,7 @@ Picked **A** (user). B was the cheaper first try; the user chose to go straight 
 - **Range RAPTOR** over the request window (`plan_window_minutes`, 60): for each departure time from the latest to the earliest, rounds 1..`journey_max_buses` (3). Each round rides the patterns touched in the previous round, then relaxes footpaths. A transfer needs `arrival + walk + transfer_min_slack_minutes (3) ≤ departure`.
 - `arrive_by` runs the same search backwards (latest departure that arrives by the time).
 - **Result**: **every** journey found for each departure time of the range (not only the overall Pareto set), turned into journeys with their legs. Keeping them is what lets the rules below prefer a journey that leaves earlier for the same arrival with a roomier change. *(My call, from the builder check: no extra search criterion, so the speed target is not at risk. Cost: a roomier change at a **different** stop of the same lines is not looked for.)*
+- **Closer stops** (added 2026-12-26): the search boards a bus at the last stop that will do, so a separate step then keeps each journey's buses and picks the stops with the least walking, before the rules below: [closer-stops design](2026-12-26-closer-stops-design.md).
 - **No service in the window**: the search runs again from the window's end, one service date at a time up to the horizon, earliest arrival only, and the first journey found is `next_departure`.
 - **Speed target**: p95 **< 1.0 s** for one plan at a busy Tel Aviv origin, weekday 08:00, 60 min window, 3 buses, on the real feed. This is measured **first** (plan Task 1), before any other part is built. If plain numpy misses it, the builder stops and reports with numbers; the user then chooses (shorter window, fewer rounds, or a compiled helper).
 
@@ -168,7 +169,7 @@ The planner-live step keeps working on the **first leg**: a first bus that has a
 
 ### 10. Settings (new)
 
-`journey_max_buses` 3, `transfer_walk_max_m` 400, `transfer_min_slack_minutes` 3, `transfer_prefer_slack_minutes` 5, `transfer_tight_minutes` 5, `direct_keep_minutes` 15, `walk_only_max_minutes` 10, `journey_memory_budget_mb` 600, `journey_reload_check_minutes` 10, `journey_fallback_ahead_minutes` 180.
+`journey_max_buses` 3, `transfer_walk_max_m` 400, `transfer_min_slack_minutes` 3, `transfer_prefer_slack_minutes` 5, `transfer_tight_minutes` 5, `direct_keep_minutes` 15, `walk_only_max_minutes` 10, `journey_memory_budget_mb` 600, `journey_reload_check_minutes` 10, `journey_fallback_ahead_minutes` 180. Added by the closer-stops design: `closer_stop_max_extra_minutes` 2, `closer_stop_min_saving_m` 50.
 
 ## Delivery: two PRs
 

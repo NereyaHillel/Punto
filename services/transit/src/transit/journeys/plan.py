@@ -20,7 +20,8 @@ from transit.journeys.choose import (
     to_journey,
     with_times,
 )
-from transit.journeys.raptor import Access, search
+from transit.journeys.closer import Reach, closer_stops
+from transit.journeys.raptor import Access, Found, search
 from transit.journeys.store import JourneyStore, Snapshot
 from transit.journeys.trust import (
     Basis,
@@ -387,6 +388,18 @@ async def plan_journeys(
     if not egress:
         return empty("no_stops_near_destination")
 
+    async def closer(found: list[Found], reach: Reach) -> list[Found]:
+        """The same buses, from the stops with the least walking."""
+        return await asyncio.to_thread(
+            closer_stops,
+            found,
+            network,
+            access=walks.access,
+            egress=walks.egress,
+            reach=reach,
+            settings=settings,
+        )
+
     def journeys_of(found, on: date) -> list[Journey]:
         return [
             to_journey(
@@ -414,7 +427,12 @@ async def plan_journeys(
         req.time_type,
         settings,
     )
-    journeys = journeys_of(found, day)
+    reach = (
+        Reach(_seconds(req.time, day))  # not `start`, which looks back for late buses
+        if req.time_type == "depart_at"
+        else Reach(_seconds(now, day), _seconds(req.time, day))
+    )
+    journeys = journeys_of(await closer(found, reach), day)
 
     def pick(xs: list[Journey]) -> list[Journey]:
         return choose(
@@ -469,6 +487,7 @@ async def plan_journeys(
         found = await asyncio.to_thread(
             _search, snapshot, on, access, egress, max(t0, 0), 30 * 3600, "depart_at", settings, 1
         )
+        found = await closer(found, Reach(_seconds(after, on)))
         later = [x for x in journeys_of(found, on) if x.leave_at >= after]
         if later:
             first = min(later, key=lambda x: (x.arrive_at, len(x.legs)))

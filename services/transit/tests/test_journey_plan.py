@@ -11,11 +11,11 @@ from test_reliability_service import history_reads
 from transit.journeys import plan as plan_module
 from transit.journeys.plan import plan_journeys
 from transit.journeys.store import JourneyStore
-from transit.planner import PlanRequest
+from transit.planner import PlanRequest, distance_m, walk
 from transit.problems import Problem
 from transit.reliability import UNAVAILABLE, ReliabilityService
 from transit.settings import Settings
-from transit.trip_candidates import TZ, Live, Point
+from transit.trip_candidates import TZ, Live, Point, WalkRule
 
 pytestmark = pytest.mark.anyio
 
@@ -442,3 +442,95 @@ def test_the_app_builds_the_timetable_by_itself(journeys_db):
                 break
             time.sleep(0.05)
         assert client.app.state.journeys.snapshot() is not None
+
+
+# --- closer stops ------------------------------------------------------------------------------
+
+
+@pytest.fixture
+async def closer_store(journeys_db, journeys_engine, journeys_settings, tmp_path):
+    """The journeys feed with line 95, which passes O1 (100 m away), then O2 (200 m), on its
+    way to D1, and line 96, which comes back past O2, then O1."""
+    from gtfs_helpers import JOURNEYS, make_feed
+
+    from transit.timetable import load
+
+    def times(trip: str, *calls: tuple[int, str]) -> str:
+        last = len(calls)
+        return "".join(
+            f"{trip},{t}:00,{t}:00,{stop},{i},{int(i == last)},{int(i == 1)},{i}000\n"
+            for i, (stop, t) in enumerate(calls, 1)
+        )
+
+    more = {
+        "routes.txt": "1095,3,95,line 95,1095-1-0,3,\n1096,3,96,line 96,1096-1-0,3,\n",
+        "trips.txt": "1095,1,T95a,North,0,,1\n1095,1,T95b,North,0,,1\n1096,1,T96a,South,1,,1\n",
+        "stop_times.txt": times("T95a", (1, "08:00"), (2, "08:02"), (3, "08:40"))
+        + times("T95b", (1, "05:00"), (2, "05:02"), (3, "05:40"))
+        + times("T96a", (3, "08:00"), (2, "08:38"), (1, "08:40")),
+    }
+    files = {name: (JOURNEYS / name).read_text().rstrip() + "\n" + t for name, t in more.items()}
+    load(journeys_db, make_feed(tmp_path, files, name="closer.zip", source=JOURNEYS), today=MON)
+    s = JourneyStore(journeys_engine, journeys_settings)
+    await s.build_now(MON)
+    return s
+
+
+async def line_95(store, engine, settings, req, now):
+    got = await plan(store, engine, settings, req, now)
+    return next(o.journey for o in got.options if lines(o) == ("95",))
+
+
+async def test_plan_boards_at_the_closer_stop(closer_store, journeys_engine, journeys_settings):
+    got = await line_95(
+        closer_store,
+        journeys_engine,
+        journeys_settings,
+        request(at(MON, "07:45")),
+        at(MON, "07:30"),
+    )
+    assert got.legs[0].board.stop.code == 40001
+    rule = WalkRule(journeys_settings.walk_detour_factor, journeys_settings.walk_speed_kmh)
+    assert got.access == walk(distance_m(ORIGIN, Point(32.000899, 34.8)), rule)
+    assert got.leave_at == at(MON, "07:58")
+
+
+async def test_arrive_by_gets_off_at_the_closer_stop(
+    closer_store, journeys_engine, journeys_settings
+):
+    # The other way: searching backwards would get off at O2, the first that will do.
+    req = request(at(MON, "08:45"), origin=D, destination=ORIGIN, time_type="arrive_by")
+    got = await plan(closer_store, journeys_engine, journeys_settings, req, at(MON, "07:30"))
+    x = next(o.journey for o in got.options if lines(o) == ("96",))
+    assert x.legs[0].alight.stop.code == 40001 and x.arrive_at == at(MON, "08:42")
+
+
+async def test_next_departure_boards_at_the_closer_stop(
+    closer_store, journeys_engine, journeys_settings
+):
+    got = await plan(
+        closer_store,
+        journeys_engine,
+        journeys_settings,
+        request(at(SAT, "07:45")),
+        at(MON, "07:30"),
+    )
+    leg = got.next_departure.journey.legs[0]
+    assert (leg.trip_id, leg.board.stop.code) == ("T95b", 40001)
+
+
+async def test_a_late_bus_is_still_offered(
+    closer_store, journeys_engine, journeys_settings, monkeypatch
+):
+    def late(candidates):
+        return [
+            replace(c, board_s=c.board_s + 360, alight_s=c.alight_s + 360, live=Live(360, 2))
+            if c.trip_id == "T95a"
+            else c
+            for c in candidates
+        ], set()
+
+    monkeypatch.setattr(plan_module, "with_live", _fake_live(late))
+    now = at(MON, "08:01")  # the timetable's 08:00 has passed; the bus has not
+    got = await line_95(closer_store, journeys_engine, journeys_settings, request(now), now)
+    assert got.legs[0].board.time >= now + timedelta(minutes=got.access.walk_min)

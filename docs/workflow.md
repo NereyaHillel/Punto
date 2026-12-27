@@ -238,6 +238,12 @@ Two PRs: **PR 1, the deploy** (`feat/deploy`: [design](superpowers/specs/2026-12
 
 **Done when:** PR 1: one night's file lands in S3 by itself. PR 2: the design's tests pass, and cards on the live site show their percentage at once.
 
+## Step 14e: Closer stops
+
+**Goal:** a route starts, changes and ends at the stops with the least walking, on the same buses. Design: [2026-12-26-closer-stops-design.md](superpowers/specs/2026-12-26-closer-stops-design.md). One PR (`feat/closer-stops`, transit only).
+
+**Done when:** the design's tests pass, and no option in its 36 measured trips has a closer stop that the rules allow.
+
 ## Step 15: Non-functional (spec §10)
 
 - Chat reply starts < 3 s; reliability < 100 ms.
