@@ -34,6 +34,8 @@ PLACE_WORDS = {
     "checkpoint": ("צ'ק פוינט", "check point"),
     "bareket": ("ברקת", "bareket"),
     "shoham": ("שוהם", "shoham"),
+    "kikar_hamedina": ("כיכר המדינה", "hamedina"),
+    "central_station": ("מרכזית", "central"),
 }
 
 

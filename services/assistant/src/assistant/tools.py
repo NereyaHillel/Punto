@@ -37,8 +37,9 @@ class FindPlaces(_Args):
 
 class PlanTrip(_Args):
     origin: str | None = Field(
-        description="A `place` id from find_places, 'my_location' (the rider's position), or "
-        "'last_destination' (where their last trip ended). null: not said, or unchanged"
+        description="A `place` id from find_places whenever the rider named a start; else "
+        "'my_location' (the rider's position) or 'last_destination' (where their last trip "
+        "ended). null: not said, or unchanged"
     )
     destination: str | None = Field(
         description="A `place` id from find_places, or 'next_destination' (the remembered one). "

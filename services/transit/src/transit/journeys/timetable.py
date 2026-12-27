@@ -372,6 +372,22 @@ class AllTrips:
         """line_ref -> the line (its agency and public number)."""
         return {p.line.line_ref: p.line for p in self.patterns}
 
+    @functools.cached_property
+    def boarding(self) -> frozenset[int]:
+        """The stops where some bus takes riders on: not a trip's last stop, nor a stop
+        that only lets them off."""
+        ends = np.zeros(len(self.flat.p_stops), dtype=bool)
+        ends[self.flat.p_stop_start[1:] - 1] = True
+        return frozenset(self.flat.p_stops[self.flat.p_pick & ~ends].tolist())
+
+    @functools.cached_property
+    def alighting(self) -> frozenset[int]:
+        """The stops where some bus lets riders off: not a trip's first stop, nor a stop
+        that only takes them on (a bus station's departure platforms)."""
+        starts = np.zeros(len(self.flat.p_stops), dtype=bool)
+        starts[self.flat.p_stop_start[:-1]] = True
+        return frozenset(self.flat.p_stops[self.flat.p_drop & ~starts].tolist())
+
     def runs(self, service_date: date) -> np.ndarray:
         """bool per trip (numbered as in `flat`): does it run on this service date?"""
         active = self.active_services(service_date)

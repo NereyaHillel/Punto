@@ -15,4 +15,4 @@ uv run python -m evals.run --model eu.anthropic.claude-opus-5-5   # another mode
 **hand-set** arrivals and reliability (orange, GPS 12 minutes old, on time 62%) so the
 explanations are always about the same thing. The `find_place` answers for "ברקת",
 "שוהם" and "צ'ק פוינט תל אביב" (towns first) were recorded on 2026-12-11 for the
-place-choice cases.
+place-choice cases. Those for "כיכר המדינה" and "תחנה מרכזית תל אביב" were recorded on 2026-12-27.

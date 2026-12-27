@@ -525,6 +525,141 @@
         }
       ],
       "places_unavailable": false
+    },
+    "kikar_hamedina": {
+      "items": [
+        {
+          "code": 25887,
+          "name_he": "כיכר המדינה/ויצמן",
+          "name_en": "HaMedina Square/Weizmann",
+          "city_he": "תל אביב יפו",
+          "city_en": "Tel Aviv Yafo",
+          "lat": 32.084855,
+          "lon": 34.78948,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 25886,
+          "name_he": "כיכר המדינה/ויצמן",
+          "name_en": "HaMedina Square/Weizmann",
+          "city_he": "תל אביב יפו",
+          "city_en": "Tel Aviv Yafo",
+          "lat": 32.085362,
+          "lon": 34.789372,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 25914,
+          "name_he": "כיכר המדינה/ז'בוטינסקי",
+          "name_en": "Kikar Hamedina/Jabotinsky",
+          "city_he": "תל אביב יפו",
+          "city_en": "Tel Aviv Yafo",
+          "lat": 32.0863,
+          "lon": 34.791702,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 25913,
+          "name_he": "כיכר המדינה/ז'בוטינסקי",
+          "name_en": "Kikar Hamedina/Jabotinsky",
+          "city_he": "תל אביב יפו",
+          "city_en": "Tel Aviv Yafo",
+          "lat": 32.0864,
+          "lon": 34.792221,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 20466,
+          "name_he": "כיכר המדינה/אריה עקיבא",
+          "name_en": "HaMedina Square/Arye Akiva",
+          "city_he": "תל אביב יפו",
+          "city_en": "Tel Aviv Yafo",
+          "lat": 32.087673,
+          "lon": 34.790814,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "kind": "place",
+          "name": "כיכר המדינה, הצפון החדש - סביבת ככר המדינה, הצפון החדש, תל־אביב–יפו, נפת תל אביב, מחוז תל אביב, 6299802, ישראל",
+          "category": "place/square",
+          "lat": 32.0868637,
+          "lon": 34.7898471
+        }
+      ],
+      "places_unavailable": false
+    },
+    "central_station": {
+      "items": [
+        {
+          "kind": "town",
+          "name_he": "תל אביב יפו",
+          "name_en": "Tel Aviv Yafo",
+          "lat": 32.07777621629486,
+          "lon": 34.78867124248299,
+          "stops": 958
+        },
+        {
+          "code": 28624,
+          "name_he": "ת.מרכזית תל אביב קומה 6/רציפים",
+          "name_en": "Tel Aviv Central Bus Station 6th Floor/Platforms",
+          "city_he": "תל אביב יפו",
+          "city_en": "Tel Aviv Yafo",
+          "lat": 32.056487,
+          "lon": 34.779648,
+          "platforms": 7,
+          "kind": "stop"
+        },
+        {
+          "code": 25070,
+          "name_he": "ת. מרכזית תל אביב/לוינסקי",
+          "name_en": "Tel Aviv Central Station/Levinsky",
+          "city_he": "תל אביב יפו",
+          "city_en": "Tel Aviv Yafo",
+          "lat": 32.05693,
+          "lon": 34.779058,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 23013,
+          "name_he": "ת.מרכזית תל אביב קומה 7/הורדה",
+          "name_en": "Tel Aviv Central Bus Station 7th Floor/Alight",
+          "city_he": "תל אביב יפו",
+          "city_en": "Tel Aviv Yafo",
+          "lat": 32.055636,
+          "lon": 34.780466,
+          "platforms": 1,
+          "kind": "stop"
+        },
+        {
+          "code": 22955,
+          "name_he": "ת.מרכזית תל אביב קומה 7/רציפים",
+          "name_en": "Tel Aviv Central Bus Station 7th Floor/Platforms",
+          "city_he": "תל אביב יפו",
+          "city_en": "Tel Aviv Yafo",
+          "lat": 32.056413,
+          "lon": 34.779452,
+          "platforms": 4,
+          "kind": "stop"
+        },
+        {
+          "code": 28627,
+          "name_he": "ת.מרכזית תל אביב קומה 6/הורדה",
+          "name_en": "Tel Aviv Central Station 6th Floor/Alight",
+          "city_he": "תל אביב יפו",
+          "city_en": "Tel Aviv Yafo",
+          "lat": 32.055512,
+          "lon": 34.780335,
+          "platforms": 1,
+          "kind": "stop"
+        }
+      ],
+      "places_unavailable": false
     }
   },
   "next_buses": {

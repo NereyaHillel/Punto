@@ -85,6 +85,16 @@ async def short_walk_then_the_bus_hebrew(s):
     assert "options" in s.events, s.texts
 
 
+@case
+async def named_start_beats_my_location_hebrew(s):
+    """Both ends named without "from": the start is not where the rider is now."""
+    s.location = (32.0698, 34.7955)  # as when it went wrong on the live site
+    await s.say("כיכר המדינה לתחנה מרכזית תל אביב עכשיו")
+    assert s.confirmation, s.texts
+    assert "כיכר המדינה" in s.confirmation["origin"][0]["name"], s.confirmation
+    assert "מרכזית" in s.confirmation["destination"][0]["name"], s.confirmation
+
+
 # --- the second gate and the ride -------------------------------------------------------
 
 
