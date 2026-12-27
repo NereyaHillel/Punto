@@ -131,6 +131,21 @@ async def test_later_polls_ask_only_for_what_is_new(client, fake, clock):
     assert [p.lat for p in await client.live_positions(40)] == [32.5]
 
 
+async def test_a_bus_ahead_of_the_others_hides_nobody(client, fake, clock):
+    """Stride is ~12 minutes behind, but a few buses report minutes ahead of the rest. The
+    others must still be asked for, or they age until no bus in the country is live."""
+    fake.rows = [row(n, 40, ago(12)) for n in range(1, 10)] + [row(99, 5, ago(2))]
+    await client.poll()
+    for minute in range(1, 6):
+        clock.t = minute * 60
+        fake.rows += [row(n, 40, ago(12 - minute)) for n in range(1, 10)]
+        fake.rows.append(row(99, 5, ago(2 - minute)))
+        await client.poll()
+        positions = await client.live_positions(40)
+        assert {p.recorded_at for p in positions} == {ago(12 - minute)}
+    assert len(positions) == 9
+
+
 async def test_a_full_page_is_followed_by_the_next(client, fake, clock, monkeypatch):
     monkeypatch.setattr(stride, "PAGE_LIMIT", 2)
     await client.poll()
