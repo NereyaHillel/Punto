@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     reliability_min_buses: int = 20
     gps_max_distance_m: float = 200
     reliability_colour_max_age_days: float = 7  # history that ended before: no bus is green
+    # A bus is expected to lose this share of what its line usually loses on the way to the
+    # stop (typical-delay design). Less than all of it: a bus that comes early is missed.
+    eta_typical_loss_share: float = 0.75
 
     # Ride history (ride-history design): downloaded nightly on GitHub Actions into S3.
     history_bucket: str | None = None

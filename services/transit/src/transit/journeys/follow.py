@@ -72,6 +72,7 @@ async def follow_journey(
                 engine,
                 stride,
                 lines,
+                reliability,
                 trip_id=ref.trip_id,
                 service_date=ref.service_date,
                 now=now,

@@ -244,6 +244,15 @@ Two PRs: **PR 1, the deploy** (`feat/deploy`: [design](superpowers/specs/2026-12
 
 **Done when:** the design's tests pass, and no option in its 36 measured trips has a closer stop that the rules allow.
 
+## Step 14f: Typical delay
+
+**Goal:** arrival times expect the time a line usually loses on the way, at each hour. Design: [2026-12-27-typical-delay-design.md](superpowers/specs/2026-12-27-typical-delay-design.md). One PR (`feat/typical-delay`, transit only).
+
+- `python -m transit.replay_eta` measures it on past rides. Run it again with 30 days of history.
+- Later: the colour rules and the 15-minute GPS limit, by how often the ETA is right.
+
+**Done when:** the design's tests pass, and the replay meets its targets.
+
 ## Step 15: Non-functional (spec §10)
 
 - Chat reply starts < 3 s; reliability < 100 ms.

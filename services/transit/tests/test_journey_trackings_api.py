@@ -13,7 +13,7 @@ from test_problems import assert_problem
 
 from transit.api import get_now
 from transit.journeys import check as check_module
-from transit.live import PassedBus
+from transit.live import Located, PassedBus
 from transit.stride import StrideUnavailable
 from transit.trip_candidates import TZ
 
@@ -153,6 +153,21 @@ def test_after_midnight_journey(follow):
         "2026-12-08T00:40:00+02:00",
         "2026-12-08T01:05:00+02:00",
     ]
+
+
+def test_a_long_ride_still_knows_its_bus_is_late(follow, monkeypatch):
+    """Arrivals forgets a bus 90 minutes after its boarding time; the rider is still on it."""
+
+    async def on_the_way(engine, stride, *, trip_id, **_):
+        return Located(0, 0.5, 540) if trip_id == "T21a" else None
+
+    async def late(reliability, bus, **_):
+        return dict.fromkeys(bus.targets, 540)
+
+    monkeypatch.setattr(check_module, "locate_trip", on_the_way)
+    monkeypatch.setattr(check_module, "delays_at", late)
+    body = ok(follow(at("08:10"), by_line={}, started=at("07:55")))
+    assert body["missed"] == {"kind": "change", "fallback_min": 12}
 
 
 GONE = PassedBus("T21a", MON, at("08:00"), at("08:00"), 0, True)

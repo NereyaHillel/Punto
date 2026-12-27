@@ -9,6 +9,7 @@ from history_helpers import figure_days, write_history
 from test_reliability_service import history_reads
 
 from transit.journeys import plan as plan_module
+from transit.journeys.choose import LegCall
 from transit.journeys.plan import plan_journeys
 from transit.journeys.store import JourneyStore
 from transit.planner import PlanRequest, distance_m, walk
@@ -251,11 +252,40 @@ async def test_no_stops_near_destination(store, journeys_engine, journeys_settin
 
 
 def _fake_live(change):
-    async def fake(engine, stride, candidates, *, chosen, missed, settings, now):
+    async def fake(engine, stride, reliability, candidates, *, chosen, missed, settings, now):
         await stride.live_positions_within({c.line_ref for c in chosen}, 1)
         return change(candidates)
 
     return fake
+
+
+async def test_routes_on_one_bus_keep_their_own_stops(
+    store, journeys_engine, journeys_settings, monkeypatch
+):
+    got = await plan(
+        store, journeys_engine, journeys_settings, request(at(MON, "07:45")), at(MON, "07:30")
+    )
+    one = next(o.journey for o in got.options if lines(o) == ("10",))
+    off = one.legs[0].alight
+    earlier = LegCall(
+        replace(off.stop, code=1),
+        off.time - timedelta(minutes=7),
+        off.scheduled_time - timedelta(minutes=7),
+    )
+    other = replace(one, legs=(replace(one.legs[0], alight=earlier),))
+
+    def a_minute_late(candidates):
+        return [
+            replace(c, board_s=c.board_s + 60, alight_s=c.alight_s + 60, live=Live(60, 2))
+            for c in candidates
+        ], set()
+
+    monkeypatch.setattr(plan_module, "with_live", _fake_live(a_minute_late))
+    kept, _ = await plan_module._live_first_bus(
+        None, QuietStride(), None, [one, other], [one], [], settings=journeys_settings, now=None
+    )
+    late = [x.legs[0].alight.time for x in kept]
+    assert late == [off.time + timedelta(minutes=1), earlier.time + timedelta(minutes=1)]
 
 
 async def test_first_bus_gone_is_replaced(store, journeys_engine, journeys_settings, monkeypatch):

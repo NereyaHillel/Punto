@@ -196,6 +196,19 @@ def store_figure(db_url: str, last: date, late: int) -> None:
     write_history(db_url, days, imported_at=at(11, "08:00"))
 
 
+def store_medians(db_url: str, medians: dict[int, int]) -> None:
+    """Line 106 is this many seconds late at these stops on Friday mornings. (The figure of
+    a line's first stop is measured at its second: 30002 has that of 30003.)"""
+    planned = {30003: 1200, 30001: 2400, 30005: 3000}
+    friday, last = date(2026, 12, 4), date(2026, 12, 10)
+    days: dict = {}
+    for code, late in medians.items():
+        week = figure_days((106, code), friday, 540, planned[code], [late] * 25, last)
+        for day, pairs in week.items():
+            days.setdefault(day, {}).update(pairs)
+    write_history(db_url, days, imported_at=at(11, "08:00"))
+
+
 def test_reliable_line_turns_green(arrivals_client, stride, planner_db):
     store_figure(planner_db, date(2026, 12, 10), late=5)
     stride.respond(200, json=[ride("09:15")])
@@ -215,6 +228,26 @@ def test_old_figure_is_not_green(arrivals_client, stride, planner_db):
     stride.respond(200, json=[ride("09:15")])
     bus = only_bus(get(arrivals_client, at(11, "09:25")))
     assert (bus["colour"], bus["on_time_pct"]) == ("orange", None)
+
+
+def test_the_usual_delay_on_the_way_is_expected(arrivals_client, stride, planner_db):
+    store_medians(planner_db, {30003: 0, 30001: 240})
+    stride.respond(200, json=[ride("09:15")])
+    bus = only_bus(get(arrivals_client, at(11, "09:25")))
+    # 5 minutes late now, and 75% of the usual 4 on the way
+    assert (bus["eta"][11:16], bus["delay_min"]) == ("09:48", 8)
+
+
+def test_a_bus_that_may_have_passed_did_so_by_the_expected_delay(
+    arrivals_client, stride, planner_db
+):
+    store_medians(planner_db, {30003: 0, 30001: 240})
+    # Halfway from A2 to A1, 5 minutes late; 75% of the usual 2 on the rest of the way.
+    stride.respond(200, json=[ride("09:35", lat=HALFWAY_A2_A1)])
+    assert only_bus(get(arrivals_client, at(11, "09:46")))["minutes"] == 1
+    body = get(arrivals_client, at(11, "09:48"))
+    [gone] = body["passed"]
+    assert body["buses"] == [] and gone["delay_min"] == 6
 
 
 def test_line_without_history_is_orange(arrivals_client, stride):

@@ -218,6 +218,9 @@ def journeys_client(journeys_db, make_client):
 class QuietStride:
     """Stride that answers for every line, with no buses on the road."""
 
+    async def live_positions(self, line_ref):
+        return []
+
     async def live_positions_within(self, line_refs, seconds):
         return {line: [] for line in line_refs}
 

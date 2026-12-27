@@ -11,6 +11,8 @@ from datetime import date, datetime
 import httpx
 import pytest
 from mcp_helpers import answer, list_tools
+from test_arrivals_api import store_medians
+from test_reliability_service import history_reads
 
 from transit.live import Located, TripStop
 from transit.planner_live import shifted
@@ -213,7 +215,9 @@ def test_a_loop_bus_is_gone_only_for_the_call_it_passed(board_s, kept):
     stop = StopPoint(5, "x", None, 32.0, 34.8)
     c = Candidate("t", date(2026, 12, 7), 1, 1, "1", "h", stop, board_s, stop, 400)
     now = datetime(2026, 12, 7, 0, 1, tzinfo=TZ)
-    got = shifted(c, LOOP, Located(0, 0.5, 0), gps_age_min=1, now=now)
+    got = shifted(
+        c, LOOP, Located(0, 0.5, 0), board_delay_s=0, alight_delay_s=0, gps_age_min=1, now=now
+    )
     assert (got is not None) is kept
 
 
@@ -263,3 +267,55 @@ def test_a_late_bus_whose_timetable_time_is_a_short_walk_away(arrivals_client, s
 def test_the_tool_says_what_live_means(arrivals_client):
     [tool] = [t for t in list_tools(arrivals_client) if t.name == "plan_journey"]
     assert "delay_min" in tool.description
+
+
+def test_the_plan_and_the_card_agree(arrivals_client, stride, planner_db):
+    store_medians(planner_db, {30003: 0, 30001: 240, 30005: 480})
+    positions(stride, LATE)
+    got = option(plan(arrivals_client, at(11, "09:22"), A2, FAR), "6")
+    assert (clock(got["board"]["time"]), got["delay_min"]) == ("09:25", 5)
+    assert clock(got["alight"]["time"]) == "10:01"  # 09:50, 5 late now, 6 on the way
+    for code in (got["board"]["code"], 30001):
+        card = arrivals_client.get(f"/v1/stops/{code}/arrivals?line=106").json()["buses"][0]
+        expected = {30003: ("09:25", 5), 30001: ("09:48", 8)}[code]
+        assert (clock(card["eta"]), card["delay_min"]) == expected
+
+
+def test_all_live_buses_are_read_in_one_go(arrivals_client, stride, planner_db):
+    """Two live trips of a line: one question about the history's state, not one each."""
+    two = {102: [seen(1, at(7, "08:05"), at(7, "08:12")), seen(2, at(7, "08:35"), at(7, "08:12"))]}
+    positions(stride, two)
+    engine = arrivals_client.app.state.engine
+    with history_reads(engine, "history_days") as reads:
+        plan(arrivals_client, at(7, "08:14"), B1, A2)
+    assert len(reads) == 2  # the live buses, then the cards' figures
+
+
+RIDE = Candidate(
+    "t",
+    date(2026, 12, 7),
+    1,
+    1,
+    "1",
+    "h",
+    StopPoint(5, "x", None, 32.0, 34.8),
+    100,
+    StopPoint(7, "y", None, 32.02, 34.8),
+    400,
+)
+
+
+def test_each_end_has_its_own_delay():
+    on_time = datetime(2026, 12, 7, 0, 1, tzinfo=TZ)
+    waiting = Located(0, 0.0, 0, at_terminal=True)
+    got = shifted(
+        RIDE, LOOP, waiting, board_delay_s=300, alight_delay_s=480, gps_age_min=1, now=on_time
+    )
+    assert (got.board_s, got.alight_s, got.live.delay_s) == (400, 880, 300)
+
+
+def test_a_bus_due_now_at_its_first_stop_keeps_the_ride_length():
+    late = datetime(2026, 12, 7, 0, 5, tzinfo=TZ)  # 300 s; it was due at 100
+    waiting = Located(0, 0.0, 0, at_terminal=True)
+    got = shifted(RIDE, LOOP, waiting, board_delay_s=0, alight_delay_s=60, gps_age_min=1, now=late)
+    assert (got.board_s, got.alight_s) == (300, 660)

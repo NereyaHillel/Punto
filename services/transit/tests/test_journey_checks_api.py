@@ -8,7 +8,7 @@ import pytest
 from test_problems import assert_problem
 
 from transit.journeys import check as check_module
-from transit.live import Arrivals, Bus, PassedBus
+from transit.live import Arrivals, Bus, Located, PassedBus
 from transit.trip_candidates import TZ
 
 MON = date(2026, 12, 7)
@@ -36,7 +36,7 @@ def at(hhmm: str) -> datetime:
     return datetime(2026, 12, 7, int(h), int(m), tzinfo=TZ)
 
 
-def bus(trip: str, scheduled: str, delay: int | None, age: int | None) -> Bus:
+def bus(trip: str, scheduled: str, delay: int | None, age: int | None, located=None) -> Bus:
     eta = at(scheduled) + timedelta(minutes=delay or 0)
     return Bus(
         trip,
@@ -48,6 +48,7 @@ def bus(trip: str, scheduled: str, delay: int | None, age: int | None) -> Bus:
         age,
         None,
         "red",
+        located,
     )
 
 
@@ -104,6 +105,66 @@ def test_live_delay_breaks_change(check):
     assert c["slack_min"] == 5 - 9 and c["risk"] == "likely_miss" and c["fallback_min"] == 12
     assert body["trust"] == "red" and body["trust_reason"]["kind"] == "change_risk"
     assert body["catchable"] is False
+
+
+SECOND_BUSES = [bus("T22a", "08:20", None, None), bus("T22b", "08:32", None, None)]
+
+
+@pytest.fixture
+def late_at_the_change(monkeypatch):
+    """How late the first bus is expected where the rider gets off, in minutes."""
+
+    def set_to(minutes: int):
+        async def fake(reliability, bus, **_):
+            assert bus.line_ref == 1021 and [bus.stops[i].code for i in bus.targets] == [40010]
+            return dict.fromkeys(bus.targets, minutes * 60)
+
+        monkeypatch.setattr(check_module, "delays_at", fake)
+
+    return set_to
+
+
+@pytest.mark.parametrize(("late", "catchable"), [(0, True), (9, False)])
+def test_a_change_breaks_by_the_expected_delay(check, late_at_the_change, late, catchable):
+    late_at_the_change(late)
+    on_time_now = bus("T21a", "08:00", 0, 2, Located(0, 0.0, 0, at_terminal=True))
+    body = check({1021: ([on_time_now], []), 1022: (SECOND_BUSES, [])}).json()
+    assert body["legs"][0]["delay_min"] == 0
+    assert body["connections"][0]["slack_min"] == 5 - late
+    assert body["catchable"] is catchable
+
+
+def test_riding_a_late_bus_counts_for_the_change(check, late_at_the_change):
+    late_at_the_change(9)
+    riding = PassedBus("T21a", MON, at("08:00"), at("08:04"), 4, True, Located(0, 0.5, 240))
+    body = check({1021: ([], [riding]), 1022: (SECOND_BUSES, [])}).json()
+    assert body["legs"][0]["passed"] == "yes"
+    assert body["connections"][0]["slack_min"] == 5 - 9
+
+
+def test_a_change_already_made_stays_fine(check, late_at_the_change):
+    # Both buses run 9 minutes late. The first is past the change stop: how late it is now
+    # says nothing about when it got there.
+    late_at_the_change(9)
+    first = PassedBus("T21a", MON, at("08:00"), at("08:09"), 9, True, Located(50, 0.5, 540))
+    second = PassedBus("T22a", MON, at("08:20"), at("08:29"), 9, True)
+    body = check({1021: ([], [first]), 1022: ([], [second])}).json()
+    assert body["connections"][0]["slack_min"] >= 5
+    assert (body["trust_reason"] or {}).get("kind") != "change_risk"
+
+
+def test_the_next_bus_may_be_late_too(check, late_at_the_change):
+    # Still on the first bus; the second is due 9 minutes late and may just have left.
+    late_at_the_change(9)
+    first = PassedBus("T21a", MON, at("08:00"), at("08:09"), 9, True, Located(0, 0.5, 540))
+    second = PassedBus("T22a", MON, at("08:20"), at("08:29"), 9, False)
+    body = check({1021: ([], [first]), 1022: ([], [second])}).json()
+    assert body["connections"][0]["slack_min"] == 5
+
+
+def test_without_a_position_the_boarding_delay_is_used(check):
+    body = check({1021: ([bus("T21a", "08:00", 3, 2)], []), 1022: (SECOND_BUSES, [])}).json()
+    assert body["connections"][0]["slack_min"] == 5 - 3
 
 
 def test_passed_first_bus(check):

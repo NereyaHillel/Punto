@@ -3,7 +3,7 @@
 import pytest
 
 from transit.live import TripStop
-from transit.tracking import place_at
+from transit.tracking import moved, place_at
 
 
 def stop(seq, arr, dep):
@@ -31,3 +31,10 @@ def test_place_at(seconds, expected):
 def test_no_travel_time_between_stops():
     stops = [stop(1, 100, 100), stop(2, 100, 100), stop(3, 200, 200)]
     assert place_at(stops, 100) == (1, 0.0, "on_route")
+
+
+def test_moved_never_goes_back():
+    # 15 minutes late at a stop with a figure; the next stops have none.
+    stops = [stop(1, 0, 0), stop(2, 600, 630), stop(3, 1200, 1200)]
+    got = [(s.arrival_s, s.departure_s) for s in moved(stops, [900, 0, 0])]
+    assert got == [(900, 900), (900, 900), (1200, 1200)]

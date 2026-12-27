@@ -7,7 +7,8 @@ from datetime import date
 
 import pytest
 from conftest import PLANNER_TODAY, road_feed
-from test_arrivals_api import at, ride
+from test_arrivals_api import at, only_bus, ride, store_medians
+from test_arrivals_api import get as card
 from test_problems import assert_problem
 
 from transit.timetable import load
@@ -47,6 +48,42 @@ def test_live_bus(arrivals_client, stride):
     assert [s["expected_at"][11:16] for s in stops] == ["09:05", "09:25", "09:45", "09:55"]
     assert [s["passed"] for s in stops] == [True, True, False, False]
     assert stops[0]["name_he"] == "תחנה ב1" and stops[0]["lat"] == 31.9991
+
+
+def test_stops_ahead_expect_the_usual_delay(arrivals_client, stride, planner_db):
+    store_medians(planner_db, {30003: 0, 30001: 240, 30005: 480})
+    stride.respond(200, json=[ride("09:15")])
+    body = get(arrivals_client, at(11, "09:25"))
+    assert body["bus"]["delay_min"] == 5  # now
+    expected = [s["expected_at"][11:16] for s in body["stops"]]
+    assert expected == ["09:05", "09:25", "09:48", "10:01"]
+    assert only_bus(card(arrivals_client, at(11, "09:25")))["eta"][11:16] == "09:48"
+
+
+def test_the_times_never_go_backwards(arrivals_client, stride, planner_db):
+    store_medians(planner_db, {30003: 0, 30001: 1200})  # nothing known about the last stop
+    stride.respond(200, json=[ride("09:15")])
+    stops = get(arrivals_client, at(11, "09:25"))["stops"]
+    assert [s["expected_at"][11:16] for s in stops[2:]] == ["10:00", "10:00"]
+
+
+def test_the_bus_is_drawn_by_the_expected_times(arrivals_client, stride, planner_db):
+    store_medians(planner_db, {30003: 0, 30001: 240, 30005: 480})
+    # Halfway from A2 to A1 at 09:35: 5 minutes late, so due at A1 at 09:46:30.
+    stride.respond(200, json=[ride("09:35", lat=32.02385)])
+    before = get(arrivals_client, at(11, "09:46"))
+    a1 = before["stops"][2]
+    assert a1["expected_at"][11:19] == "09:46:30" and not a1["passed"]
+    assert before["bus"]["lat"] > a1["lat"]  # still on its way there, from the north
+    after = get(arrivals_client, at(11, "09:47"))
+    assert after["stops"][2]["passed"] and after["bus"]["lon"] > a1["lon"]
+
+
+def test_the_bus_is_never_drawn_behind_its_gps(arrivals_client, stride, planner_db):
+    store_medians(planner_db, {30003: 0, 30001: 240, 30005: 480})
+    stride.respond(200, json=[ride("09:35", lat=32.02385)])
+    bus = get(arrivals_client, at(11, "09:35"))["bus"]
+    assert where(bus) == pytest.approx((32.02385, 34.8), abs=1e-5)
 
 
 def test_schedule_only_bus_is_estimated(arrivals_client, stride):

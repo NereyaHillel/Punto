@@ -20,6 +20,7 @@ from transit.trip_candidates import (
     runs_on,
     service_windows,
 )
+from transit.typical_delay import OnTheRoad, delays_for
 
 # Segments within this of the nearest one are a tie (a street driven both ways): the
 # one whose timetable time is closest to now wins.
@@ -223,6 +224,7 @@ class PassedBus:
     expected_at: datetime  # when it got there, by its delay
     delay_min: int
     seen_past: bool  # its GPS was beyond the stop; else only the estimate says it passed
+    located: Located | None = None  # where that GPS was on the trip
 
 
 @dataclass(frozen=True)
@@ -236,6 +238,7 @@ class Bus:
     gps_age_min: int | None
     on_time_pct: float | None
     colour: Colour
+    located: Located | None = None  # where its GPS was on the trip
 
 
 @dataclass(frozen=True)
@@ -298,6 +301,42 @@ async def line_at_stop(conn: AsyncConnection, code: int, line_ref: int):
     return stop
 
 
+async def locate_trip(
+    engine: AsyncEngine,
+    stride: StrideClient,
+    *,
+    line_ref: int,
+    trip_id: str,
+    service_date: date,
+    stops: list[TripStop],
+    now: datetime,
+    settings: Settings,
+) -> Located | None:
+    """Where one trip's bus was last seen; None if it wasn't, or Stride is down."""
+    try:
+        positions = await stride.live_positions(line_ref)
+    except StrideUnavailable:
+        return None
+    if not positions:
+        return None
+    async with engine.connect() as conn:
+        matched = await match_rides(conn, line_ref, positions, [service_date])
+    position = matched.get((trip_id, service_date))
+    return believed(stops, service_date, position, now, settings) if position else None
+
+
+@dataclass(frozen=True)
+class _Seen:
+    """A live bus and the rider's stop on its trip."""
+
+    position: LivePosition
+    located: Located
+    stops: list[TripStop]
+    index: int  # the rider's stop in `stops`
+    passed: bool  # its GPS was already beyond that stop
+    delay_s: int  # expected there
+
+
 async def arrivals(
     engine: AsyncEngine,
     stride: StrideClient,
@@ -340,7 +379,7 @@ async def arrivals(
             live = "unavailable"
     positions = [p for p in positions if p.recorded_at <= now]
 
-    delays: dict[tuple[str, date], tuple[LivePosition, Located, list[TripStop]]] = {}
+    found: dict[tuple[str, date], tuple[LivePosition, Located, list[TripStop]]] = {}
     if positions:
         async with engine.connect() as conn:
             dates = sorted({day for _, day in calls})
@@ -351,38 +390,61 @@ async def arrivals(
                 stops = await trip_stops(conn, key[0])
                 located = believed(stops, key[1], position, now, settings)
                 if located:
-                    delays[key] = (position, located, stops)
+                    found[key] = (position, located, stops)
+
+    # Where the rider's stop is on each live bus's trip, and how late it is expected there.
+    asked: dict[tuple[str, date], tuple[int, bool]] = {}
+    for key, (_, located, stops) in found.items():
+        index = next_stop_index(stops, code, located)
+        passed_it = index is None  # already left the rider's stop
+        if passed_it:
+            index = next_stop_index(stops, code, None)
+            if index is None:
+                continue
+        asked[key] = index, passed_it
+    late = await delays_for(
+        reliability,
+        {
+            key: OnTheRoad(line_ref, found[key][2], key[1], found[key][1], [index])
+            for key, (index, _) in asked.items()
+        },
+        settings=settings,
+        now=now,
+    )
+    delays = {
+        key: _Seen(*found[key], index, passed_it, late[key][index])
+        for key, (index, passed_it) in asked.items()
+    }
 
     buses: list[tuple[Bus, str]] = []
     passed: list[PassedBus] = []
 
-    def gone(key: tuple[str, date], index: int, *, seen_past: bool) -> None:
-        _, located, stops = delays[key]
-        scheduled = instant(key[1], stops[index].departure_s)
+    def gone(key: tuple[str, date], *, seen_past: bool) -> None:
+        bus = delays[key]
+        scheduled = instant(key[1], bus.stops[bus.index].departure_s)
         passed.append(
             PassedBus(
                 key[0],
                 key[1],
                 scheduled,
-                scheduled + timedelta(seconds=located.delay_s),
-                round(located.delay_s / 60),
+                scheduled + timedelta(seconds=bus.delay_s),
+                round(bus.delay_s / 60),
                 seen_past,
+                bus.located,
             )
         )
 
     for key, call in calls.items():
         trip_id, day = key
         age = delay_min = None
-        if key in delays:
-            position, located, stops = delays[key]
-            index = next_stop_index(stops, code, located)
-            if index is None:  # already left the rider's stop
-                if (first := next_stop_index(stops, code, None)) is not None:
-                    gone(key, first, seen_past=True)
+        seen = delays.get(key)
+        if seen:
+            if seen.passed:
+                gone(key, seen_past=True)
                 continue
-            scheduled = instant(day, stops[index].departure_s)
-            eta = scheduled + timedelta(seconds=located.delay_s)
-            age, delay_min = _age_min(position, now), round(located.delay_s / 60)
+            scheduled = instant(day, seen.stops[seen.index].departure_s)
+            eta = scheduled + timedelta(seconds=seen.delay_s)
+            age, delay_min = _age_min(seen.position, now), round(seen.delay_s / 60)
         else:
             upcoming = [t for t in call.times if t >= now]
             if not upcoming:
@@ -391,8 +453,8 @@ async def arrivals(
         if eta < now:
             # Its last GPS was still before the stop. Say it may have passed, except at
             # the first stop, where a bus that reported from there hasn't gone yet.
-            if key in delays and not delays[key][1].at_terminal:
-                gone(key, index, seen_past=False)
+            if seen and not seen.located.at_terminal:
+                gone(key, seen_past=False)
             continue
         figure = usable_figure(report, scheduled, settings=settings, now=now)
         on_time = figure.on_time_pct if figure else None
@@ -412,6 +474,7 @@ async def arrivals(
                 stale=settings.gps_stale_minutes,
                 on_time_green=settings.on_time_pct_green,
             ),
+            located=seen.located if seen else None,
         )
         buses.append((bus, call.headsign))
     buses.sort(key=lambda item: (item[0].eta, item[0].trip_id))

@@ -168,6 +168,10 @@ def _candidate(leg: Leg) -> Candidate:
     )
 
 
+def _ride(leg: Leg) -> tuple[str, date, int, int]:
+    return leg.trip_id, leg.service_date, leg.board.stop.code, leg.alight.stop.code
+
+
 def _shift(leg: Leg, c: Candidate) -> Leg:
     return replace(
         leg,
@@ -182,6 +186,7 @@ def _shift(leg: Leg, c: Candidate) -> Leg:
 async def _live_first_bus(
     engine,
     stride,
+    reliability,
     journeys: list[Journey],
     chosen: list[Journey],
     missed: list[Journey],
@@ -190,23 +195,25 @@ async def _live_first_bus(
     now,
 ) -> tuple[list[Journey], _Recorder]:
     recorder = _Recorder(stride)
-    firsts = {(x.legs[0].trip_id, x.legs[0].service_date): _candidate(x.legs[0]) for x in journeys}
+    # Two routes can take the same bus between different stops: each keeps its own times.
+    firsts = {_ride(x.legs[0]): _candidate(x.legs[0]) for x in journeys}
     adjusted, gone = await with_live(
         engine,
         recorder,
+        reliability,
         list(firsts.values()),
-        chosen=[firsts[(x.legs[0].trip_id, x.legs[0].service_date)] for x in chosen],
-        missed=[firsts[(x.legs[0].trip_id, x.legs[0].service_date)] for x in missed],
+        chosen=[firsts[_ride(x.legs[0])] for x in chosen],
+        missed=[firsts[_ride(x.legs[0])] for x in missed],
         settings=settings,
         now=now,
     )
-    by_key = {(c.trip_id, c.service_date): c for c in adjusted}
+    by_ride = {(c.trip_id, c.service_date, c.board.code, c.alight.code): c for c in adjusted}
     kept = []
     for x in journeys:
-        key = (x.legs[0].trip_id, x.legs[0].service_date)
-        if key in gone:
+        first = x.legs[0]
+        c = by_ride.get(_ride(first))
+        if c is None and (first.trip_id, first.service_date) in gone:
             continue  # its first bus has left
-        c = by_key.get(key)
         if c is not None and c.live is not None:
             x = with_times(x, (_shift(x.legs[0], c), *x.legs[1:]))
             if x.connections and x.connections[0].slack_min < settings.transfer_min_slack_minutes:
@@ -445,7 +452,7 @@ async def plan_journeys(
     if stride and journeys:
         missed = [x for x in journeys if not is_catchable(x, req.time, req.time_type, now)]
         journeys, recorder = await _live_first_bus(
-            engine, stride, journeys, chosen, missed, settings=settings, now=now
+            engine, stride, reliability, journeys, chosen, missed, settings=settings, now=now
         )
         live_lines = recorder.answered
         chosen = pick(journeys)
