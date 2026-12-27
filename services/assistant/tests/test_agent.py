@@ -245,6 +245,8 @@ def reason(kind, **facts) -> dict:
         ("orange", reason("line_reliability", on_time_pct=50), "reason_line"),
         ("orange", reason("first_bus_gps"), "reason_gps_none"),
         ("orange", reason("first_bus_gps", gps_age_min=18), "reason_gps_old"),
+        ("orange", reason("line_varies"), "reason_line_varies"),
+        ("orange", reason("bus_far", gps_age_min=14), "reason_bus_far"),
         ("orange", reason("no_history"), "reason_no_history"),
         ("red", reason("first_bus_missing"), "reason_missing"),
         ("orange", reason("live_unavailable"), "reason_live_unavailable"),

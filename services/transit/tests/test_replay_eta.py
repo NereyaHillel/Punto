@@ -25,15 +25,30 @@ def folder(tmp_path):
 
 
 def test_replay_counts(folder):
-    rows = replay(DirStore(folder), [LEARN], [TEST], Settings(_env_file=None))
+    rows, _ = replay(DirStore(folder), [LEARN], [TEST], Settings(_env_file=None))
     [row] = [r for r in rows if (r.wait_min, r.gps_age_min) == (5, 20)]
     # At stop 11 both are right; at stop 12 today's rule is 4 minutes off, the new one 1.
     assert sorted(row.now_s) == [0, 240] and sorted(row.new_s) == [0, 60]
 
 
-def test_prints_a_table(folder, capsys):
+def test_replay_colours(folder, monkeypatch):
+    monkeypatch.setattr(replay_eta, "MOMENTS", 500)
+    _, moments = replay(DirStore(folder), [LEARN], [TEST], Settings(_env_file=None))
+    # Every bus did the same: steady at stops 11 and 12, and on time there (0 and 4 minutes).
+    assert {m.gps_age_min for m in moments if m.green_before} == {2, 14}
+    assert all(m.green_after == (m.gps_age_min + m.minutes <= 20) for m in moments)
+    assert {m.green_after for m in moments} == {True, False}
+    # Right at stop 11, at most 4 minutes off at stop 12; also when the bus is due now.
+    assert all(0 <= m.late_s <= 240 and 0 <= m.minutes <= 20 for m in moments)
+    assert min(m.minutes for m in moments) == 0
+
+
+def test_prints_a_table(folder, capsys, monkeypatch):
+    monkeypatch.setattr(replay_eta, "MOMENTS", 500)
     main(["--learn", str(LEARN), "--test", str(TEST), "--dir", str(folder)])
-    assert "GPS 20 min" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "GPS 20 min" in printed and "green before" in printed
+    assert "GPS age + minutes over 15" in printed
 
 
 def test_replay_leaves_out_a_ride_seen_out_of_order(tmp_path):
@@ -44,13 +59,13 @@ def test_replay_leaves_out_a_ride_seen_out_of_order(tmp_path):
         pairs = {(7, code): [(480, seen, plan)] for code, (plan, seen) in broken.items()}
         pairs |= {(8, code): [(480, seen, plan)] for code, (plan, seen) in RIDE.items()}
         put_day(store, day, pairs)
-    rows = replay(store, [LEARN], [TEST], Settings(_env_file=None))
+    rows, _ = replay(store, [LEARN], [TEST], Settings(_env_file=None))
     assert {len(row.now_s) for row in rows} == {2}  # stops 11 and 12 of line 8
 
 
 def test_replay_takes_a_sample_of_many_arrivals(folder, monkeypatch):
     monkeypatch.setattr(replay_eta, "MAX_ARRIVALS", 1)
-    rows = replay(DirStore(folder), [LEARN], [TEST], Settings(_env_file=None))
+    rows, _ = replay(DirStore(folder), [LEARN], [TEST], Settings(_env_file=None))
     assert {len(row.now_s) for row in rows} == {1}
 
 
@@ -70,7 +85,7 @@ def ran(monkeypatch):
 
     def fake(store, learn, test, settings):
         seen.update(store=store, learn=learn, test=test, settings=settings)
-        return []
+        return [], []
 
     monkeypatch.setattr(replay_eta, "replay", fake)
     # Not the developer's own .env.

@@ -9,6 +9,7 @@ red. Each bus's `source` says how its minutes are known; it is not the colour.
 from dataclasses import dataclass
 from typing import Literal
 
+from transit.green import why_not_green
 from transit.reliability import Figure
 from transit.settings import Settings
 
@@ -23,6 +24,8 @@ type ReasonKind = Literal[
     "first_bus_missing",
     "live_unavailable",
     "no_history",
+    "line_varies",
+    "bus_far",
 ]
 
 
@@ -47,6 +50,9 @@ class FirstBus:
     started_min_ago: float  # negative: its trip hasn't started yet
     live_available: bool
     checked: bool = True  # live data was looked at for this very bus: "missing" means something
+    minutes: int = 0  # until it is expected at the rider's stop
+    may_have_passed: bool = False  # by our time it did; its last GPS was before the stop
+    boarded: bool = False  # the rider is on it: only what is ahead of them counts
 
 
 @dataclass(frozen=True)
@@ -67,6 +73,7 @@ class LineFacts:
     on_time_pct: int | None  # None = no usable figure
     stop_name_he: str | None = None
     stop_name_en: str | None = None
+    steady_pct: int | None = None  # of the same figure; asked of the first line only
 
 
 def source(gps_age_min: int | None, settings: Settings) -> Source:
@@ -119,7 +126,8 @@ def route_trust(
         if risk == "likely_miss":
             return "red", _change_reason(c, risk)
     if (
-        first.live_available
+        not first.boarded
+        and first.live_available
         and first.checked
         and first.gps_age_min is None
         and first.started_min_ago > settings.gps_stale_minutes
@@ -139,7 +147,7 @@ def route_trust(
                 stop_name_he=c.stop_name_he,
                 stop_name_en=c.stop_name_en,
             )
-    for line in lines:
+    for line in lines[1:] if first.boarded else lines:
         if line.on_time_pct is None:
             return "orange", Reason(
                 "no_history",
@@ -148,7 +156,22 @@ def route_trust(
                 stop_name_he=line.stop_name_he,
                 stop_name_en=line.stop_name_en,
             )
-    for line in lines:
+    # The first bus is live, so what counts is whether our time for it is usually right. A
+    # later bus is known by its timetable: does its line keep to it?
+    why = None
+    if not first.boarded:
+        why = why_not_green(first.gps_age_min, first.minutes, lines[0].steady_pct, settings)
+        if first.may_have_passed:
+            why = why or "first_bus_gps"
+    if why == "line_varies":
+        return "orange", Reason(
+            why,
+            stop_code=lines[0].stop_code,
+            line=lines[0].line,
+            stop_name_he=lines[0].stop_name_he,
+            stop_name_en=lines[0].stop_name_en,
+        )
+    for line in lines[1:]:
         if line.on_time_pct < settings.on_time_pct_green:
             return "orange", Reason(
                 "line_reliability",
@@ -158,6 +181,6 @@ def route_trust(
                 stop_name_he=line.stop_name_he,
                 stop_name_en=line.stop_name_en,
             )
-    if first.gps_age_min is None or first.gps_age_min > settings.gps_fresh_minutes:
-        return "orange", Reason("first_bus_gps", gps_age_min=first.gps_age_min)
+    if why:
+        return "orange", Reason(why, gps_age_min=first.gps_age_min)
     return "green", None

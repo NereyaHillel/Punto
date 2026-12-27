@@ -7,28 +7,22 @@ from transit.settings import Settings
 
 
 @pytest.mark.parametrize(
-    ("age", "pct", "expected"),
+    ("age", "minutes", "steady", "expected"),
     [
-        (10, 80, "green"),
-        (10, 50, "orange"),
-        (10, None, "orange"),
-        (20, 80, "orange"),
-        (20, 50, "orange"),
-        (20, None, "orange"),
-        (30, 80, "red"),
-        (30, 50, "red"),
-        (30, None, "red"),
-        (None, 80, "red"),
-        (None, 50, "red"),
-        (None, None, "red"),
-        (15, 70, "green"),
-        (16, 80, "orange"),
-        (25, 80, "orange"),
-        (26, 80, "red"),
+        (10, 5, 80, "green"),
+        (10, 10, 80, "green"),
+        (10, 11, 80, "orange"),
+        (20, 0, 80, "green"),
+        (10, 5, 69, "orange"),
+        (10, 5, None, "orange"),
+        (25, 0, 80, "orange"),
+        (26, 0, 80, "red"),
+        (None, 5, 80, "red"),
+        (None, 5, None, "red"),
     ],
 )
-def test_colour(age, pct, expected):
-    assert colour(age, pct, fresh=15, stale=25, on_time_green=70) == expected
+def test_colour(age, minutes, steady, expected):
+    assert colour(age, minutes, steady, Settings(_env_file=None)) == expected
 
 
 def test_settings_defaults_fit_stride_delay():

@@ -30,7 +30,13 @@ def test_facts():
             "n_buses": 84,
             "window_days": 30,
         },
-        "colour_rule": {"gps_fresh_min": 15, "gps_stale_min": 25, "on_time_pct_green": 70},
+        "colour_rule": {
+            "gps_fresh_min": 15,
+            "gps_stale_min": 25,
+            "on_time_pct_green": 70,
+            "steady_pct_green": 70,
+            "green_max_min": 20,
+        },
     }
     assert isinstance(RULE["on_time_pct_green"], float)  # and shown as 70, not 70.0
     assert facts_for(OPTION, arrivals(BUS), reliability(), "he")["stop"] == OPTION.stop_he

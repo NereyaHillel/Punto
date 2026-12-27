@@ -231,12 +231,17 @@ class PassedBusOut(BaseModel):
 
 
 class ColourRuleOut(BaseModel):
-    """The thresholds behind `colour`: green needs GPS no older than `gps_fresh_min` and
-    `on_time_pct` of at least `on_time_pct_green`; red means no GPS within `gps_stale_min`."""
+    """The thresholds behind `colour`. Green: the bus's GPS age plus `minutes` is at most
+    `green_max_min`, and at least `steady_pct_green` percent of the line's buses come within 5
+    minutes of its usual delay at the stop, however late that is. Red: no GPS within
+    `gps_stale_min`. A position up to `gps_fresh_min` old counts as live. On a route, later
+    buses need an `on_time_pct` of at least `on_time_pct_green`."""
 
     gps_fresh_min: float
     gps_stale_min: float
     on_time_pct_green: float
+    steady_pct_green: float
+    green_max_min: float
 
 
 class ArrivalsOut(BaseModel):
@@ -273,6 +278,8 @@ async def arrivals_answer(
             gps_fresh_min=settings.gps_fresh_minutes,
             gps_stale_min=settings.gps_stale_minutes,
             on_time_pct_green=settings.on_time_pct_green,
+            steady_pct_green=settings.steady_pct_green,
+            green_max_min=settings.green_max_minutes,
         ),
         buses=[
             BusOut(

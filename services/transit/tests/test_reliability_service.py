@@ -30,7 +30,10 @@ pytestmark = pytest.mark.anyio
 
 NOW = datetime(2026, 12, 7, 7, 30, tzinfo=TZ)
 B1, A2, A1 = 30002, 30003, 30001
-KNOWN = [Cell("sun_thu", -1, 60.0, 180, 720, 10), Cell("sun_thu", 9, 60.0, 180, 720, 10)]
+KNOWN = [
+    Cell("sun_thu", -1, 60.0, 180, 720, 10, 60.0),
+    Cell("sun_thu", 9, 60.0, 180, 720, 10, 60.0),
+]
 
 
 def sample(code=A2, line=106) -> dict:

@@ -14,11 +14,11 @@ from transit.journeys.trust import (
 from transit.reliability import Figure
 from transit.settings import Settings
 
-S = Settings(_env_file=None)  # fresh 15, stale 25, green 70%, tight default 5
+S = Settings(_env_file=None)  # GPS + minutes 20, steady and on time 70%, tight default 5
 
 
 def figure(median: int, p90: int, pct: int = 80) -> Figure:
-    return Figure("weekday", 8, "hour", pct, median, p90, 40)
+    return Figure("weekday", 8, "hour", pct, median, p90, 40, 80)
 
 
 def change(slack: int, median: int | None = 2, p90: int | None = 6, **kw) -> ChangeFacts:
@@ -26,8 +26,8 @@ def change(slack: int, median: int | None = 2, p90: int | None = 6, **kw) -> Cha
     return ChangeFacts(slack_min=slack, incoming_line="71", stop_code=40010, figure=fig, **kw)
 
 
-LIVE = FirstBus(gps_age_min=3, started_min_ago=10, live_available=True)
-GOOD = LineFacts("71", 40001, 80)
+LIVE = FirstBus(gps_age_min=3, started_min_ago=10, live_available=True, minutes=10)
+GOOD = LineFacts("71", 40001, 80, steady_pct=80)
 
 
 @pytest.mark.parametrize(
@@ -47,7 +47,7 @@ def test_connection_risk(slack, median, p90, expected):
 
 
 def test_figure_without_enough_buses_is_no_history():
-    thin = ChangeFacts(9, "71", 40010, Figure("weekday", 8, None, None, None, None, 3))
+    thin = ChangeFacts(9, "71", 40010, Figure("weekday", 8, None, None, None, None, 3, None))
     assert connection_risk(thin, S) == ("unknown", "default")
 
 
@@ -61,9 +61,38 @@ def test_green_needs_live_first_bus_good_lines_safe_changes():
 
 def test_direct_trip_green_and_orange():
     assert route_trust(LIVE, [GOOD], [], S) == ("green", None)
-    trust, reason = route_trust(LIVE, [LineFacts("71", 40001, 65)], [], S)
+    trust, reason = route_trust(LIVE, [LineFacts("71", 40001, 90, steady_pct=60)], [], S)
+    assert (trust, reason) == ("orange", Reason("line_varies", stop_code=40001, line="71"))
+
+
+def test_an_always_late_line_is_green_when_steady():
+    assert route_trust(LIVE, [LineFacts("71", 40001, 5, steady_pct=90)], [], S) == ("green", None)
+
+
+def test_a_far_bus_is_orange():
+    far = FirstBus(gps_age_min=14, started_min_ago=30, live_available=True, minutes=15)
+    assert route_trust(far, [GOOD], [], S) == ("orange", Reason("bus_far", gps_age_min=14))
+
+
+def test_on_the_bus_only_what_is_ahead_counts():
+    aboard = FirstBus(gps_age_min=None, started_min_ago=40, live_available=True, boarded=True)
+    unknown = LineFacts("71", 40001, None)
+    assert route_trust(aboard, [unknown], [], S) == ("green", None)
+    assert route_trust(aboard, [unknown, GOOD], [change(4)], S)[1].kind == "change_risk"
+    late_line = LineFacts("22", 40010, 50)
+    assert route_trust(aboard, [unknown, late_line], [change(9)], S)[1].kind == "line_reliability"
+
+
+def test_a_bus_that_may_have_passed_is_not_green():
+    maybe = FirstBus(gps_age_min=14, started_min_ago=40, live_available=True, may_have_passed=True)
+    assert route_trust(maybe, [GOOD], [], S) == ("orange", Reason("first_bus_gps", gps_age_min=14))
+
+
+def test_a_later_line_still_has_to_be_on_time():
+    later = LineFacts("22", 40010, 65, steady_pct=95)
+    trust, reason = route_trust(LIVE, [GOOD, later], [change(9)], S)
     assert trust == "orange"
-    assert reason == Reason("line_reliability", stop_code=40001, line="71", on_time_pct=65)
+    assert reason == Reason("line_reliability", stop_code=40010, line="22", on_time_pct=65)
 
 
 def test_later_bus_without_gps_stays_green():
@@ -112,16 +141,18 @@ def test_first_bus_not_started_yet_is_orange_for_gps():
 
 
 def test_old_gps_is_orange():
-    first = FirstBus(gps_age_min=18, started_min_ago=30, live_available=True)
+    first = FirstBus(gps_age_min=26, started_min_ago=30, live_available=True)
     trust, reason = route_trust(first, [GOOD], [], S)
-    assert (trust, reason) == ("orange", Reason("first_bus_gps", gps_age_min=18))
+    assert (trust, reason) == ("orange", Reason("first_bus_gps", gps_age_min=26))
 
 
 def test_reason_order():
-    old = FirstBus(gps_age_min=18, started_min_ago=30, live_available=True)
+    old = FirstBus(gps_age_min=26, started_min_ago=30, live_available=True)
     assert route_trust(old, [GOOD, GOOD], [change(4)], S)[1].kind == "change_risk"
-    bad_line = [LineFacts("71", 40001, 50), GOOD]
-    assert route_trust(old, bad_line, [change(9)], S)[1].kind == "line_reliability"
+    bad_line = [LineFacts("71", 40001, 50, steady_pct=50), LineFacts("22", 40010, 50)]
+    assert route_trust(old, bad_line, [change(9)], S)[1].kind == "line_varies"
+    late_line = [GOOD, LineFacts("22", 40010, 50)]
+    assert route_trust(old, late_line, [change(9)], S)[1].kind == "line_reliability"
     # red beats everything
     assert route_trust(old, bad_line, [change(4), change(1)], S)[0] == "red"
 

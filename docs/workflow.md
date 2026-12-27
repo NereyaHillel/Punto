@@ -249,7 +249,15 @@ Two PRs: **PR 1, the deploy** (`feat/deploy`: [design](superpowers/specs/2026-12
 **Goal:** arrival times expect the time a line usually loses on the way, at each hour. Design: [2026-12-27-typical-delay-design.md](superpowers/specs/2026-12-27-typical-delay-design.md). One PR (`feat/typical-delay`, transit only).
 
 - `python -m transit.replay_eta` measures it on past rides. Run it again with 30 days of history.
-- Later: the colour rules and the 15-minute GPS limit, by how often the ETA is right.
+- The colour rules that build on it are Step 14g.
+
+**Done when:** the design's tests pass, and the replay meets its targets.
+
+## Step 14g: Colour rules
+
+**Goal:** green means the time we show is usually right. Design: [2026-12-27-green-means-our-time-is-right-design.md](superpowers/specs/2026-12-27-green-means-our-time-is-right-design.md). One PR (`feat/colour-rules`: transit, and the new reasons in web and assistant).
+
+- `python -m transit.replay_eta` also shows how many buses are green and how often their time was right. Run it again with 30 days of history.
 
 **Done when:** the design's tests pass, and the replay meets its targets.
 

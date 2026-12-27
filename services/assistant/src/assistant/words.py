@@ -36,6 +36,16 @@ SENTENCES: dict[str, dict[str, str]] = {
         "en": "Line {line} is on time {pct}% of trips at {stop}.",
         "he": "קו {line} בזמן ב-{pct}% מהנסיעות ב{stop}.",
     },
+    "reason_line_varies": {
+        "en": "Line {line}'s arrival times at {stop} vary from trip to trip.",
+        "he": "זמני ההגעה של קו {line} בתחנה {stop} משתנים מנסיעה לנסיעה.",
+    },
+    "reason_bus_far": {
+        "en": (
+            "The first bus is still far away. Its time will be more accurate as it gets closer."
+        ),
+        "he": "האוטובוס הראשון עוד רחוק. הזמן יהיה מדויק יותר כשיתקרב.",
+    },
     "reason_gps_old": {
         "en": "The first bus was last seen {age} minutes ago.",
         "he": "האוטובוס הראשון נראה לאחרונה לפני {age} דק'.",

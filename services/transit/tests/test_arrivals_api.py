@@ -15,6 +15,8 @@ from transit.trip_candidates import TZ
 
 L6A_START = "2026-12-11T07:00:00+00:00"  # Friday 09:00 local
 
+HALFWAY_A2_A1 = 32.02385
+
 
 def at(day: int, hhmm: str) -> datetime:
     h, m = hhmm.split(":")
@@ -51,7 +53,13 @@ def test_live_bus(arrivals_client, stride):
         "line": {"line_ref": 106, "short_name": "6", "headsign": "Loop"},
         "live": "ok",
         "as_of": "2026-12-11T09:25:00+02:00",
-        "colour_rule": {"gps_fresh_min": 15, "gps_stale_min": 25, "on_time_pct_green": 70},
+        "colour_rule": {
+            "gps_fresh_min": 15,
+            "gps_stale_min": 25,
+            "on_time_pct_green": 70,
+            "steady_pct_green": 70,
+            "green_max_min": 20,
+        },
         "passed": [],
         "buses": [
             {
@@ -211,24 +219,27 @@ def store_medians(db_url: str, medians: dict[int, int]) -> None:
     write_history(db_url, days, imported_at=at(11, "08:00"))
 
 
-def test_reliable_line_turns_green(arrivals_client, stride, planner_db):
+@pytest.mark.parametrize(
+    ("late", "on_time", "expected"),
+    [(5, 80, "green"), (15, 40, "orange"), (25, 0, "green")],  # 25 of 25: always 10 min late
+)
+def test_a_steady_line_turns_green(arrivals_client, stride, planner_db, late, on_time, expected):
+    store_figure(planner_db, date(2026, 12, 10), late=late)
+    stride.respond(200, json=[ride("09:35", lat=HALFWAY_A2_A1)])
+    bus = only_bus(get(arrivals_client, at(11, "09:36")))
+    assert (bus["colour"], bus["on_time_pct"]) == (expected, on_time)
+
+
+def test_a_far_bus_of_a_steady_line_is_orange(arrivals_client, stride, planner_db):
     store_figure(planner_db, date(2026, 12, 10), late=5)
-    stride.respond(200, json=[ride("09:15")])
-    bus = only_bus(get(arrivals_client, at(11, "09:25")))
-    assert (bus["colour"], bus["on_time_pct"]) == ("green", 80)
-
-
-def test_unreliable_line_stays_orange(arrivals_client, stride, planner_db):
-    store_figure(planner_db, date(2026, 12, 10), late=15)
-    stride.respond(200, json=[ride("09:15")])
-    bus = only_bus(get(arrivals_client, at(11, "09:25")))
-    assert (bus["colour"], bus["on_time_pct"]) == ("orange", 40)
+    stride.respond(200, json=[ride("09:15")])  # expected 09:45, 30 minutes after it was seen
+    assert only_bus(get(arrivals_client, at(11, "09:25")))["colour"] == "orange"
 
 
 def test_old_figure_is_not_green(arrivals_client, stride, planner_db):
     store_figure(planner_db, date(2026, 12, 3), late=5)  # ended 8 days ago
-    stride.respond(200, json=[ride("09:15")])
-    bus = only_bus(get(arrivals_client, at(11, "09:25")))
+    stride.respond(200, json=[ride("09:35", lat=HALFWAY_A2_A1)])
+    bus = only_bus(get(arrivals_client, at(11, "09:36")))
     assert (bus["colour"], bus["on_time_pct"]) == ("orange", None)
 
 
@@ -257,9 +268,6 @@ def test_line_without_history_is_orange(arrivals_client, stride):
     assert only_bus(get(arrivals_client, at(11, "09:25")))["colour"] == "orange"
 
 
-HALFWAY_A2_A1 = 32.02385
-
-
 def test_early_bus_whose_eta_has_passed_is_not_listed(arrivals_client, stride):
     # Halfway from A2 to A1 (due there 09:30) already at 09:25: 5 min early, so it was
     # due at the rider's stop at 09:35.
@@ -282,8 +290,10 @@ def test_ride_of_a_trip_outside_the_window_is_ignored(arrivals_client, stride):
 
 def test_colour_rule_follows_the_settings(arrivals_client, stride):
     state = arrivals_client.app.state
-    state.settings = state.settings.model_copy(update={"on_time_pct_green": 80})
-    assert get(arrivals_client, at(11, "09:25"))["colour_rule"]["on_time_pct_green"] == 80
+    changed = {"on_time_pct_green": 80, "green_max_minutes": 30}
+    state.settings = state.settings.model_copy(update=changed)
+    rule = get(arrivals_client, at(11, "09:25"))["colour_rule"]
+    assert (rule["on_time_pct_green"], rule["green_max_min"]) == (80, 30)
 
 
 def test_a_late_bus_still_at_the_first_stop_has_not_passed(arrivals_client, stride):

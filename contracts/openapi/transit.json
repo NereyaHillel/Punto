@@ -197,7 +197,7 @@
         "type": "string"
       },
       "ColourRuleOut": {
-        "description": "The thresholds behind `colour`: green needs GPS no older than `gps_fresh_min` and\n`on_time_pct` of at least `on_time_pct_green`; red means no GPS within `gps_stale_min`.",
+        "description": "The thresholds behind `colour`. Green: the bus's GPS age plus `minutes` is at most\n`green_max_min`, and at least `steady_pct_green` percent of the line's buses come within 5\nminutes of its usual delay at the stop, however late that is. Red: no GPS within\n`gps_stale_min`. A position up to `gps_fresh_min` old counts as live. On a route, later\nbuses need an `on_time_pct` of at least `on_time_pct_green`.",
         "properties": {
           "gps_fresh_min": {
             "title": "Gps Fresh Min",
@@ -207,15 +207,25 @@
             "title": "Gps Stale Min",
             "type": "number"
           },
+          "green_max_min": {
+            "title": "Green Max Min",
+            "type": "number"
+          },
           "on_time_pct_green": {
             "title": "On Time Pct Green",
+            "type": "number"
+          },
+          "steady_pct_green": {
+            "title": "Steady Pct Green",
             "type": "number"
           }
         },
         "required": [
           "gps_fresh_min",
           "gps_stale_min",
-          "on_time_pct_green"
+          "on_time_pct_green",
+          "steady_pct_green",
+          "green_max_min"
         ],
         "title": "ColourRuleOut",
         "type": "object"
@@ -1062,7 +1072,9 @@
           "first_bus_gps",
           "first_bus_missing",
           "live_unavailable",
-          "no_history"
+          "no_history",
+          "line_varies",
+          "bus_far"
         ],
         "type": "string"
       },

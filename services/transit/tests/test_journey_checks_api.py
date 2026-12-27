@@ -8,7 +8,9 @@ import pytest
 from test_problems import assert_problem
 
 from transit.journeys import check as check_module
-from transit.live import Arrivals, Bus, Located, PassedBus
+from transit.live import Arrivals, Bus, Located, PassedBus, colour
+from transit.reliability import Cell, Report, Run
+from transit.settings import Settings
 from transit.trip_candidates import TZ
 
 MON = date(2026, 12, 7)
@@ -93,6 +95,31 @@ def test_check_two_legs_live_first(check):
     assert body["catchable"] is True
 
 
+def make_every_line_steady(client, monkeypatch) -> None:
+    """Always 10 minutes late: never on time, but steady."""
+    always_late = Cell("sun_thu", 8, 0.0, 600, 660, 25, 100.0)
+    report = Report("ready", Run(NOW, MON - timedelta(days=7), MON), [always_late])
+
+    async def reports(pairs):
+        return dict.fromkeys(pairs, report)
+
+    monkeypatch.setattr(client.app.state.reliability, "reports", reports)
+
+
+@pytest.mark.parametrize(
+    ("expected_at", "age", "trust"),
+    [("07:36", 14, "green"), ("07:37", 14, "orange"), ("07:50", 2, "orange")],
+)
+def test_the_first_bus_has_the_colour_of_its_stops_list(
+    check, journeys_client, monkeypatch, expected_at, age, trust
+):
+    make_every_line_steady(journeys_client, monkeypatch)
+    coming = bus("T21a", expected_at, 0, age)
+    body = check({1021: ([coming], [])}, legs=LEGS[:1]).json()
+    assert body["trust"] == trust
+    assert colour(age, coming.minutes, 100, Settings(_env_file=None)) == trust
+
+
 def test_live_delay_breaks_change(check):
     r = check(
         {
@@ -173,10 +200,14 @@ def test_passed_first_bus(check):
     assert body["legs"][0]["passed"] == "yes" and body["catchable"] is False
 
 
-def test_maybe_passed(check):
-    maybe = PassedBus("T21a", MON, at("08:00"), at("08:00"), 0, False)
-    body = check({1021: ([], [maybe])}).json()
+def test_maybe_passed(check, journeys_client, monkeypatch):
+    make_every_line_steady(journeys_client, monkeypatch)
+    maybe = PassedBus("T21a", MON, at("07:25"), at("07:29"), 4, False, gps_age_min=14)
+    body = check({1021: ([], [maybe])}, legs=LEGS[:1]).json()
     assert body["legs"][0]["passed"] == "maybe"
+    # It was seen, 14 minutes ago: not "isn't seen", and not green either.
+    assert (body["trust"], body["trust_reason"]["kind"]) == ("orange", "first_bus_gps")
+    assert body["trust_reason"]["gps_age_min"] == 14
 
 
 def test_live_unavailable(check):

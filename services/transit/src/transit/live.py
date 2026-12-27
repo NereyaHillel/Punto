@@ -9,6 +9,7 @@ from typing import Literal
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from transit.green import minutes_until, why_not_green
 from transit.problems import Problem
 from transit.reliability import ReliabilityService, usable_figure
 from transit.settings import Settings
@@ -30,20 +31,12 @@ type Colour = Literal["green", "orange", "red"]
 
 
 def colour(
-    gps_age_min: float | None,
-    on_time_pct: float | None,
-    *,
-    fresh: float,
-    stale: float,
-    on_time_green: float,
+    gps_age_min: float | None, minutes: int, steady_pct: float | None, settings: Settings
 ) -> Colour:
-    """Red: no GPS or too old. Green: fresh GPS and a line usually on time. Else orange
-    (including no reliability data: nothing vouches for the line)."""
-    if gps_age_min is None or gps_age_min > stale:
+    """Red: no GPS or too old. Green: its time can be counted on (green.py). Else orange."""
+    if gps_age_min is None or gps_age_min > settings.gps_stale_minutes:
         return "red"
-    if gps_age_min <= fresh and on_time_pct is not None and on_time_pct >= on_time_green:
-        return "green"
-    return "orange"
+    return "orange" if why_not_green(gps_age_min, minutes, steady_pct, settings) else "green"
 
 
 @dataclass(frozen=True)
@@ -225,6 +218,7 @@ class PassedBus:
     delay_min: int
     seen_past: bool  # its GPS was beyond the stop; else only the estimate says it passed
     located: Located | None = None  # where that GPS was on the trip
+    gps_age_min: int | None = None
 
 
 @dataclass(frozen=True)
@@ -431,6 +425,7 @@ async def arrivals(
                 round(bus.delay_s / 60),
                 seen_past,
                 bus.located,
+                _age_min(bus.position, now),
             )
         )
 
@@ -457,23 +452,17 @@ async def arrivals(
                 gone(key, seen_past=False)
             continue
         figure = usable_figure(report, scheduled, settings=settings, now=now)
-        on_time = figure.on_time_pct if figure else None
+        minutes = minutes_until(eta, now)
         bus = Bus(
             trip_id=trip_id,
             service_date=day,
             scheduled_at=scheduled,
             eta=eta,
-            minutes=math.ceil((eta - now).total_seconds() / 60),
+            minutes=minutes,
             delay_min=delay_min,
             gps_age_min=age,
-            on_time_pct=on_time,
-            colour=colour(
-                age,
-                on_time,
-                fresh=settings.gps_fresh_minutes,
-                stale=settings.gps_stale_minutes,
-                on_time_green=settings.on_time_pct_green,
-            ),
+            on_time_pct=figure.on_time_pct if figure else None,
+            colour=colour(age, minutes, figure.steady_pct if figure else None, settings),
             located=seen.located if seen else None,
         )
         buses.append((bus, call.headsign))
