@@ -44,7 +44,7 @@ log = logging.getLogger(__name__)
 
 RETRY_AFTER_S = (5, 30)  # Stride's odd HTTP 500s pass within seconds
 FIRST_SLICE = timedelta(minutes=1)  # what one request asks for, until we know how full it is
-MIN_SLICE = timedelta(seconds=15)  # still too wide at this length: a failure
+MIN_SLICE = timedelta(seconds=1)  # still too wide at this length: a failure
 
 
 class StrideDown(Exception):

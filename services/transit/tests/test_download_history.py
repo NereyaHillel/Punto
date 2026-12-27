@@ -243,6 +243,18 @@ async def test_too_wide_is_halved(stride, store, job):
     assert table(store) == ALL
 
 
+async def test_a_stuck_feed_is_asked_for_a_few_seconds_at_a_time(stride, store, job):
+    # 14 December 2026: for 20 seconds Stride's feed repeated the same positions, and 15
+    # seconds held more than one answer does.
+    def fail(since, until):
+        stuck = at_eight(since, until) and until - since > timedelta(seconds=4)
+        return StrideTooWide("full") if stuck else None
+
+    stride.fail = fail
+    assert await job(stride, store).run(D21) == 0
+    assert table(store) == ALL
+
+
 async def test_always_too_wide_leaves_the_day_for_the_next_run(stride, store, job):
     stride.fail = lambda since, until: StrideTooWide("slow") if at_eight(since, until) else None
     assert await job(stride, store).run() == 1

@@ -115,7 +115,7 @@ Needs no database, so it runs the same on GitHub Actions and on a laptop. All St
 - The planned time is the timetable's.
 
 - **Files:** `days/v1/<date>.r<revision>.csv.gz` (one row per line and stop, ready for PostgreSQL `COPY`) and `days/v1/<date>.json` (row count, trips in the timetable, trips seen, checksum, a revision number).
-- **Failures:** two more tries after a pause on transient errors (Stride gives odd HTTP 500s that pass within seconds), none on a statement timeout or a full answer (15,000 rows, so cut short): that request is halved, down to 15 seconds, then its half hour is left for the next run. After 5 failed requests in a row the run fails: Stride is down.
+- **Failures:** two more tries after a pause on transient errors (Stride gives odd HTTP 500s that pass within seconds), none on a statement timeout or a full answer (15,000 rows, so cut short): that request is halved, down to 1 second (on 14 December 2026 the feed got stuck and 15 seconds held too many rows), then its half hour is left for the next run. After 5 failed requests in a row the run fails: Stride is down.
 - **A thin day:** if under 25% of the day's trips were seen, the day is published but downloaded again on later nights until it is 3 days old, with a higher revision. Stride may have been down and caught up.
 - **Time limit:** a run stops cleanly after `history_max_hours` (**5**); GitHub ends a job at 6.
 
