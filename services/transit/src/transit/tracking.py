@@ -1,7 +1,8 @@
 """Following one trip: its stops and where the bus is now, live or estimated (step 7
 design: docs/superpowers/specs/2026-12-08-trip-tracking-design.md)."""
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Literal
 
@@ -10,10 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from transit.live import Located, TripStop, believed, match_rides
 from transit.problems import Problem
+from transit.reliability import ReliabilityService
 from transit.route_line import LineCache, RouteLine, build_line
 from transit.settings import Settings
 from transit.stride import LivePosition, StrideClient, StrideUnavailable
 from transit.trip_candidates import TZ, instant, runs_on
+from transit.typical_delay import OnTheRoad, delays_at
 
 type State = Literal["not_started", "on_route", "finished"]
 
@@ -30,6 +33,17 @@ def place_at(stops: list[TripStop], seconds: float) -> tuple[int, float, State]:
     if seconds >= end:
         return leg, 1.0, "on_route"
     return leg, (seconds - start) / (end - start), "on_route"
+
+
+def moved(stops: list[TripStop], delays: list[int]) -> list[TripStop]:
+    """The stops at their expected times, never earlier than the stop before: one without
+    a figure keeps the bus's delay now, which can be less than the last one's."""
+    found, reached = [], -math.inf
+    for s, delay in zip(stops, delays, strict=True):
+        arrival = max(reached, s.arrival_s + delay)
+        reached = max(arrival, s.departure_s + delay)
+        found.append(replace(s, arrival_s=arrival, departure_s=reached))
+    return found
 
 
 @dataclass(frozen=True)
@@ -147,6 +161,7 @@ async def tracking(
     engine: AsyncEngine,
     stride: StrideClient,
     lines: LineCache,
+    reliability: ReliabilityService,
     *,
     trip_id: str,
     service_date: date,
@@ -187,8 +202,22 @@ async def tracking(
         if position:
             located = believed(stops, service_date, position, now, settings)
 
-    delay = timedelta(seconds=located.delay_s if located else 0)
-    leg, fraction, state = place_at(stops, (now - delay - instant(service_date, 0)).total_seconds())
+    delays = [0] * len(stops)
+    if located:
+        every = range(len(stops))
+        late = await delays_at(
+            reliability,
+            OnTheRoad(trip.line_ref, stops, service_date, located, every),
+            settings=settings,
+            now=now,
+        )
+        delays = [late[i] for i in every]
+    expected_stops = moved(stops, delays)
+    leg, fraction, state = place_at(
+        expected_stops, (now - instant(service_date, 0)).total_seconds()
+    )
+    if located and (leg, fraction) < (located.segment, located.fraction):
+        leg, fraction = located.segment, located.fraction  # it was already there
     lat, lon = line.along(leg, fraction)
     seen = position if located else None
     bus = TrackBus(
@@ -202,9 +231,10 @@ async def tracking(
     )
 
     def called(i: int, stop: TripStop) -> TrackStop:
-        seconds = stop.arrival_s if i == len(stops) - 1 else stop.departure_s
-        scheduled = instant(service_date, seconds)
-        expected = scheduled + delay
+        def at(s: TripStop) -> datetime:
+            return instant(service_date, s.arrival_s if i == len(stops) - 1 else s.departure_s)
+
+        scheduled, expected = at(stop), at(expected_stops[i])
         name, name_en = names[i]
         return TrackStop(
             stop.code, name, name_en, stop.lat, stop.lon, scheduled, expected, expected < now

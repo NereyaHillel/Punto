@@ -13,13 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from transit.journeys.choose import Connection, Journey, Leg, LegCall, next_bus_after
 from transit.journeys.plan import PlannedOption, judge, pairs_of
 from transit.journeys.timetable import LineInfo, change_walk
-from transit.live import Arrivals, Bus, PassedBus, arrivals, trip_stops
+from transit.live import Arrivals, Bus, PassedBus, arrivals, locate_trip, trip_stops
 from transit.planner import Walk, distance_m, walk
 from transit.problems import Problem
 from transit.reliability import ReliabilityService
 from transit.settings import Settings
 from transit.stride import StrideClient
 from transit.trip_candidates import Live, Point, StopPoint, WalkRule, instant
+from transit.typical_delay import OnTheRoad, delays_at
 
 
 @dataclass(frozen=True)
@@ -146,7 +147,33 @@ async def check_journey(
         delay = (
             timedelta(minutes=bus.delay_min) if bus and bus.delay_min is not None else timedelta(0)
         )
+        # Where the rider gets off it may be later still. A bus they are already on counts
+        # too, until it gets there: after that the change is behind them.
+        alight_delay = delay
+        seen_bus = bus or gone
+        located = seen_bus.located if seen_bus else None
+        if seen_bus is None and live.live == "ok" and sched_board < now:
+            # A long ride: arrivals forgets a bus some time after its boarding time.
+            located = await locate_trip(
+                engine,
+                stride,
+                line_ref=ref.line_ref,
+                trip_id=ref.trip_id,
+                service_date=ref.service_date,
+                stops=stops,
+                now=now,
+                settings=settings,
+            )
+        if located and (located.at_terminal or located.segment < a):
+            late = await delays_at(
+                reliability,
+                OnTheRoad(ref.line_ref, stops, ref.service_date, located, [a]),
+                settings=settings,
+                now=now,
+            )
+            alight_delay = timedelta(seconds=late[a])
         eta = bus.eta if bus else sched_board
+        boards = gone.expected_at if gone else eta
         states.append(
             LegState(
                 minutes=bus.minutes if bus else max(0, int((eta - now).total_seconds() // 60)),
@@ -164,8 +191,8 @@ async def check_journey(
                 headsign=live.headsign or "",
                 trip_id=ref.trip_id,
                 service_date=ref.service_date,
-                board=LegCall(_point(stops[b], names), eta, sched_board),
-                alight=LegCall(_point(stops[a], names), sched_alight + delay, sched_alight),
+                board=LegCall(_point(stops[b], names), boards, sched_board),
+                alight=LegCall(_point(stops[a], names), sched_alight + alight_delay, sched_alight),
                 trip_start=instant(ref.service_date, stops[0].departure_s),
                 live=Live(int(delay.total_seconds()), bus.gps_age_min) if has_live else None,
                 board_index=b,

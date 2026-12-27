@@ -70,7 +70,7 @@ Separately, each bus shows **how its minutes are known**, as a shape: filled cir
 
 Stride's live positions arrive about 12 minutes late, so the thresholds are wide; with the Ministry of Transport's real-time (SIRI) feed they go back to 2 / 5 minutes.
 
-**ETA** = scheduled arrival at the rider's stop + the bus's current delay (time of its last GPS point − the scheduled time at that point on the route).
+**ETA** = scheduled arrival at the rider's stop + the bus's current delay (time of its last GPS point − the scheduled time at that point on the route) + 75% of the time its line usually loses between that point and the stop, at that hour and day type ([typical-delay design](superpowers/specs/2026-12-27-typical-delay-design.md)). Without enough history it is the current delay alone. Less than 100%, because a bus that comes before its ETA may be missed.
 
 **Reliability (the edge):** for **every line at every stop**, ready before a card is opened. Over the last 30 days, per **hour + day type** (Sun-Thu / Fri / Sat): % of buses within **5 min** of schedule at that stop, median and 90th-percentile delay. When each bus was at each stop is worked out from Stride's raw positions and the timetable, once a night, and kept in our own database ([ride-history design](superpowers/specs/2026-12-22-ride-history-design.md)); a bus that never came within 200 m of the stop isn't counted. No card ever waits for Stride. Under 20 buses → *"not enough data"*. History that ended more than 7 days ago is still shown, but no longer turns a bus green.
 

@@ -3,12 +3,14 @@
 Friday's loop L6a (line_ref 106): B1 09:00 -> A2 09:20 -> A1 09:40 -> FAR 09:50.
 Line 2 (102) on weekdays: B1 08:05 (L2a), 08:35 (L2b), 24:40 (L2n)."""
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import pytest
 from history_helpers import figure_days, write_history
 from test_problems import assert_problem
 
+from transit import live
 from transit.trip_candidates import TZ
 
 L6A_START = "2026-12-11T07:00:00+00:00"  # Friday 09:00 local
@@ -196,6 +198,19 @@ def store_figure(db_url: str, last: date, late: int) -> None:
     write_history(db_url, days, imported_at=at(11, "08:00"))
 
 
+def store_medians(db_url: str, medians: dict[int, int]) -> None:
+    """Line 106 is this many seconds late at these stops on Friday mornings. (The figure of
+    a line's first stop is measured at its second: 30002 has that of 30003.)"""
+    planned = {30003: 1200, 30001: 2400, 30005: 3000}
+    friday, last = date(2026, 12, 4), date(2026, 12, 10)
+    days: dict = {}
+    for code, late in medians.items():
+        week = figure_days((106, code), friday, 540, planned[code], [late] * 25, last)
+        for day, pairs in week.items():
+            days.setdefault(day, {}).update(pairs)
+    write_history(db_url, days, imported_at=at(11, "08:00"))
+
+
 def test_reliable_line_turns_green(arrivals_client, stride, planner_db):
     store_figure(planner_db, date(2026, 12, 10), late=5)
     stride.respond(200, json=[ride("09:15")])
@@ -215,6 +230,26 @@ def test_old_figure_is_not_green(arrivals_client, stride, planner_db):
     stride.respond(200, json=[ride("09:15")])
     bus = only_bus(get(arrivals_client, at(11, "09:25")))
     assert (bus["colour"], bus["on_time_pct"]) == ("orange", None)
+
+
+def test_the_usual_delay_on_the_way_is_expected(arrivals_client, stride, planner_db):
+    store_medians(planner_db, {30003: 0, 30001: 240})
+    stride.respond(200, json=[ride("09:15")])
+    bus = only_bus(get(arrivals_client, at(11, "09:25")))
+    # 5 minutes late now, and 75% of the usual 4 on the way
+    assert (bus["eta"][11:16], bus["delay_min"]) == ("09:48", 8)
+
+
+def test_a_bus_that_may_have_passed_did_so_by_the_expected_delay(
+    arrivals_client, stride, planner_db
+):
+    store_medians(planner_db, {30003: 0, 30001: 240})
+    # Halfway from A2 to A1, 5 minutes late; 75% of the usual 2 on the rest of the way.
+    stride.respond(200, json=[ride("09:35", lat=HALFWAY_A2_A1)])
+    assert only_bus(get(arrivals_client, at(11, "09:46")))["minutes"] == 1
+    body = get(arrivals_client, at(11, "09:48"))
+    [gone] = body["passed"]
+    assert body["buses"] == [] and gone["delay_min"] == 6
 
 
 def test_line_without_history_is_orange(arrivals_client, stride):
@@ -256,3 +291,60 @@ def test_a_late_bus_still_at_the_first_stop_has_not_passed(arrivals_client, stri
     stride.respond(200, json=[ride("09:02", lat=31.9991)])
     body = get(arrivals_client, at(11, "09:03"), code=30002)
     assert body["passed"] == []
+
+
+def test_a_timetable_that_changed_meanwhile_drops_the_position(
+    arrivals_client, stride, monkeypatch
+):
+    # The new timetable may be loaded while Stride is asked: riders no longer board here.
+    read = live.trip_stops
+
+    async def changed(conn, trip_id):
+        return [replace(s, pickup_type=1) for s in await read(conn, trip_id)]
+
+    monkeypatch.setattr(live, "trip_stops", changed)
+    stride.respond(200, json=[ride("09:15")])
+    bus = only_bus(get(arrivals_client, at(11, "09:25")))
+    assert (bus["eta"][11:16], bus["gps_age_min"], bus["colour"]) == ("09:40", None, "red")
+
+
+# --- where one trip's bus is (journey checks ask it of a bus arrivals no longer lists) ----
+
+
+@pytest.fixture
+def locate_l6a(arrivals_client):
+    now = at(11, "09:25")
+    arrivals_client.set_now(now)
+    state = arrivals_client.app.state
+
+    async def ask(trip_id="L6a"):
+        async with state.engine.connect() as conn:
+            stops = await live.trip_stops(conn, "L6a")
+        return await live.locate_trip(
+            state.engine,
+            state.stride,
+            line_ref=106,
+            trip_id=trip_id,
+            service_date=date(2026, 12, 11),
+            stops=stops,
+            now=now,
+            settings=state.settings,
+        )
+
+    return lambda *args: arrivals_client.portal.call(ask, *args)
+
+
+def test_locate_trip(locate_l6a, stride):
+    stride.respond(200, json=[ride("09:15")])
+    located = locate_l6a()
+    assert (located.segment, round(located.delay_s / 60)) == (0, 5)
+
+
+def test_locate_trip_of_another_bus(locate_l6a, stride):
+    stride.respond(200, json=[ride("09:15")])
+    assert locate_l6a("another trip") is None
+
+
+def test_locate_trip_when_stride_is_down(locate_l6a, stride):
+    stride.respond(503)
+    assert locate_l6a() is None

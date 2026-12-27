@@ -200,6 +200,7 @@ async def get_tracking(
         engine,
         state.stride,
         state.route_lines,
+        state.reliability,
         state.settings,
         trip_id=trip_id,
         service_date=service_date,

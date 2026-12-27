@@ -1,6 +1,6 @@
 # Typical delay: arrival times that expect the usual traffic
 
-**Status:** approved 2026-12-27, not built yet. Branch `feat/typical-delay` (transit only), after `fix/live-positions` is merged. Changes the ETA rule in [spec §3](../../spec.md).
+**Status:** approved and built 2026-12-27. Branch `feat/typical-delay` (transit only). Changes the ETA rule in [spec §3](../../spec.md).
 
 ## Intent
 
@@ -49,6 +49,10 @@ Measured by replaying real rides of 22-24 December (a third of the lines, about 
 5. **Each stop gets its own expected delay.** A route's boarding stop, its last stop and every stop on the trip screen can differ, so whether a change still works uses the delay at the stop where the rider gets off.
 6. **What the rider sees:** the minutes and the lateness beside them are those expected at the rider's stop, so timetable + lateness = the time shown. On the trip screen, the bus's own lateness stays its lateness now.
 7. The API's fields don't change.
+8. **A bus the rider is already on counts for the change ahead**, by its expected delay where they get off, however long the ride. Once that bus has reached the stop, the change is behind them and its delay no longer counts. (Before, a bus that had passed the boarding stop counted as on time.)
+9. **On the map** the bus moves by the expected times, never backwards and never behind its last GPS point.
+10. **On the trip screen a stop is never expected before the one ahead of it on the way.** A stop with too little history can therefore show a slightly later time there than on its card.
+11. **A bus still waiting at its first stop is never expected before the timetable**, even on a line that usually catches up.
 
 ## Where
 
@@ -73,3 +77,16 @@ One new module in transit holds the rule. `live.py` (cards), `planner_live.py` (
 - The replay, run again with the real code on days it didn't learn from, gives at least 65% within 5 minutes and at most 20% more than 2 minutes early (bus 10 minutes away, GPS 15 minutes old, all lines), and beats today's rule in both rush hours.
 - Planning stays about as fast: median 142 ms and p95 343 ms before, on the same measurement.
 - All transit tests pass, and spec §3 describes the new rule.
+
+## Results (2026-12-27)
+
+`python -m transit.replay_eta`, the built code, 400 lines, learned from seven days (9-21 December) and tested on 22-24 December. The bus is 10 minutes away, its GPS 15 minutes old, 12,000 arrivals:
+
+| | Within 5 minutes: before | after | Over 2 minutes early: before | after |
+|---|---|---|---|---|
+| All hours | 36% | 73% | 5% | 17% |
+| 7:00-8:59 | 30% | 69% | 3% | 12% |
+| 15:00-18:59 | 17% | 63% | 3% | 6% |
+| The rest | 44% | 77% | 7% | 23% |
+
+Planning with about 9 live buses per plan: median 98 ms before and 99 ms after, p95 202 ms and 215 ms (local, one day of history in the database; the server has more).

@@ -4,7 +4,19 @@ fallback and where to measure."""
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
-from transit.reliability import Cell, Figure, aggregate, day_type_of, measure_at, select
+from transit.reliability import (
+    UNAVAILABLE,
+    Cell,
+    Figure,
+    Report,
+    Run,
+    aggregate,
+    day_type_of,
+    fresh,
+    measure_at,
+    select,
+)
+from transit.settings import Settings
 from transit.trip_candidates import TZ
 
 # Sunday-Thursday, 2026-11-08 .. 19 (spec §9 sample: 6 of 10 within 5 minutes)
@@ -45,3 +57,16 @@ def test_measure_at():
     assert measure_at(trips, 1) == 2  # the first stop: measured at the second
     assert measure_at(trips, 5) == 5  # only a few trips start here
     assert measure_at([], 1) == 1  # a line with no trips today
+
+
+def test_fresh():
+    now = datetime(2026, 12, 20, 9, 0, tzinfo=TZ)
+    settings = Settings(_env_file=None)
+
+    def ended(days_ago: int) -> Report:
+        last = now.date() - timedelta(days=days_ago)
+        return Report("ready", Run(now, last - timedelta(days=29), last), [])
+
+    assert fresh(ended(7), settings=settings, now=now)
+    assert not fresh(ended(8), settings=settings, now=now)
+    assert not fresh(UNAVAILABLE, settings=settings, now=now)

@@ -140,15 +140,20 @@ class Report:
 UNAVAILABLE = Report("unavailable", None, [])
 
 
+def fresh(report: Report, *, settings: Settings, now: datetime) -> bool:
+    """Whether the history is recent enough to say something about the line today."""
+    if report.run is None:
+        return False
+    age = now.astimezone(TZ).date() - report.run.window_to
+    return age.days <= settings.reliability_colour_max_age_days
+
+
 def usable_figure(
     report: Report, at: datetime, *, settings: Settings, now: datetime
 ) -> Figure | None:
     """The figure for the day type and hour of `at`; None when there is none, it has too few
     buses, or the history ends too long ago to vouch for the line."""
-    if report.run is None:
-        return None
-    age = now.astimezone(TZ).date() - report.run.window_to
-    if age.days > settings.reliability_colour_max_age_days:
+    if not fresh(report, settings=settings, now=now):
         return None
     local = at.astimezone(TZ)
     figure = select(
