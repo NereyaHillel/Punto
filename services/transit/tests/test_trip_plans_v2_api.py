@@ -96,6 +96,28 @@ def test_a_stop_code_destination_gets_off_only_there(journeys_client):
         assert 120 <= o["egress_walk"]["walk_m"] <= 140  # ~100 m x 1.3
 
 
+def test_a_destination_where_nobody_gets_off_uses_the_stops_near_it(journeys_client):
+    # Buses only pick up at 40003, like a bus station's platforms. Line 81 lets riders off
+    # at 40001, 300 m away.
+    r = plan(
+        journeys_client,
+        origin={"lat": 32.015, "lon": 34.8},
+        destination={"lat": 31.998201, "lon": 34.8, "stop_code": 40003},
+    )
+    assert r.status_code == 200, r.text
+    [option] = r.json()["options"]
+    assert lines(option) == ["81"] and option["legs"][-1]["alight"]["code"] == 40001
+    assert 380 <= option["egress_walk"]["walk_m"] <= 400  # 300 m x 1.3
+
+
+def test_an_origin_where_nobody_boards_uses_the_stops_near_it(journeys_client):
+    # Buses only let riders off at 40013; line 42 leaves from 40014, near it.
+    r = plan(journeys_client, origin={"lat": 32.0715, "lon": 34.8, "stop_code": 40013})
+    assert r.status_code == 200, r.text
+    [option] = r.json()["options"]
+    assert lines(option) == ["42"] and option["legs"][0]["board"]["code"] == 40014
+
+
 def test_unknown_stop_code_is_422(journeys_client):
     r = plan(journeys_client, origin={"lat": 32.0, "lon": 34.8, "stop_code": 99999})
     assert_problem(r, 422, "VALIDATION")

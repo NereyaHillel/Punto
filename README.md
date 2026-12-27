@@ -1,112 +1,117 @@
 # Punto
 
-> Other apps tell you when the bus is scheduled. **Punto tells you if it will actually come, and how much to trust the minutes.**
+**Bus times you can trust, in a chat.**
 
-Punto is a web app for bus riders in Israel. A chat plans the trip, a map confirms it, and every option shows the line's **reliability at your stop** plus a **green / orange / red** ETA, so you know how far to trust the minutes.
+Other apps say when a bus is scheduled. Punto says whether it is likely to come, and how far to trust the time shown. It is a Hebrew web app for bus riders in Israel, on phone and desktop.
+
+**Live site:** [punto.oz-ai.click](https://punto.oz-ai.click)
 
 ## How it works
 
-1. **Ask**: tell the chat where you're going and when (*"Azrieli, I need to be there by 9"*).
-2. **Confirm**: the map shows origin and destination pins; confirm or change them.
-3. **Choose**: up to 5 options appear as cards. Expanding one shows how reliable the line is at your stop (*"on time 62%, usually 3 min late"*) and the minutes to the next bus.
-4. **Follow**: press *Start* for a full-screen map with the stops and the bus, refreshed every 30 s.
+1. **Ask.** Tell the chat where you are going and when: "I need to be at Azrieli by 9".
+2. **Confirm.** Check the start and the destination on the map.
+3. **Choose.** Compare up to five routes. Each shows its arrival time, how reliable its lines are, and a trust colour.
+4. **Follow.** Start the trip and watch the bus on the map.
 
 | Colour | Meaning |
 |---|---|
-| 🟢 Green | You can count on the time shown: the bus was seen recently enough for the distance it has left, and its line is predictable at this stop and hour |
-| 🟠 Orange | Something is uncertain: the bus is still far away or was seen too long ago, its line varies, a change is tight, or there is not enough history |
-| 🔴 Red | Don't count on it: a change will probably fail, or the bus should be on its way but isn't seen |
-
-Thresholds are settings, not constants. Full details are in [docs/spec.md](docs/spec.md).
-
-## Data sources
-
-- **Timetable**: the Ministry of Transport's public GTFS file, loaded nightly.
-- **Live positions and ride history**: the free [Open Bus Stride API](https://open-bus-stride-api.hasadna.org.il).
-- **Place search**: Nominatim (optional; the app degrades to stop search only when it is unavailable).
+| 🟢 Green | The time shown is usually right: the bus was seen recently and its line is predictable at this stop and hour |
+| 🟠 Orange | Something is uncertain: the bus is far away, its line varies, a change is tight, or data is missing |
+| 🔴 Red | Likely to fail: a change will probably be missed, or the bus should be on its way but is not seen |
 
 ## Architecture
 
-```
-services/
-  transit/      Python (uv). All bus data and rules, REST + MCP server, owns Postgres
-  assistant/    Python (uv). LangGraph chat agent, owns no data
-  web/          Next.js + shadcn/ui + react-leaflet. The only API the browser calls
-contracts/openapi/   OpenAPI files per service (generated, checked in CI)
-deploy/              systemd units
-.claude/skills/      Project skills for Claude Code
-.github/workflows/   pr.yml (every PR), deploy.yml (merge to main)
-```
+![Punto architecture: the browser reaches web through CloudFront. Web calls the assistant for the chat and transit for bus data. The assistant uses transit's MCP tools and Claude on Amazon Bedrock. Transit uses PostgreSQL, OSRM, the Stride API and Nominatim.](docs/images/architecture.svg)
 
-```mermaid
-flowchart LR
-  B[Browser] --> W[web]
-  W -- chat --> A[assistant]
-  W -- map, cards, tracking --> T[transit]
-  A -- MCP tools --> T
-  A --> LLM[(LLM API)]
-  T --> SA[(Stride API)]
-  T --> GEO[(Nominatim)]
-  T --> PG[(Postgres)]
-```
+| Service | Responsibility | Built with |
+|---|---|---|
+| [`web`](services/web) | The interface, and the only API the browser calls | Next.js, React, MapLibre |
+| [`assistant`](services/assistant) | The conversation. Gets all bus data from transit's MCP tools | Python, LangGraph, Claude on Amazon Bedrock |
+| [`transit`](services/transit) | All bus data and rules: route planning, live positions, reliability, trust colours | Python, FastAPI, numba, PostgreSQL |
 
-- `transit` is the data and the rules.
-- `assistant` only calls transit's MCP tools and keeps no data.
-- `web` renders and forwards; it computes nothing.
-- Cards, the map and tracking call `transit` directly, so they keep working when the LLM is down.
+- **Trips do not depend on the model.** Cards, the map and trip tracking call `transit` directly.
+- **The rider decides.** Only a tap confirms the places or starts a trip.
+- **The model never writes a number.** Code writes every sentence that contains one.
+
+### Data sources
+
+| Source | Provides | If it is unavailable |
+|---|---|---|
+| Ministry of Transport GTFS | Timetable, loaded nightly | The previous timetable stays |
+| [Open Bus Stride](https://open-bus-stride-api.hasadna.org.il) | Live positions and ride history | Timetable only, orange at most |
+| Ride history in S3 | The last 30 days, saved nightly by GitHub Actions | The days already imported stay |
+| Nominatim | Places and addresses | Search covers towns and stops only |
+| OSRM (self-hosted) | Walking routes | Walks are estimated from the straight line |
 
 ## Getting started
 
-Requirements: [uv](https://docs.astral.sh/uv/), Python 3.14, a local Postgres (no Docker), and Node.js for `web`.
+You need [uv](https://docs.astral.sh/uv/), Python 3.14, Node.js 24 and PostgreSQL. The chat also needs AWS credentials with access to Amazon Bedrock.
 
-### transit
+Create two databases, `punto` and `punto_test`. Copy `services/transit/.env.example` to `services/transit/.env` and fill in their URLs. Then run each service in its own terminal, from the repository root.
+
+**1. transit** (port 8001)
 
 ```bash
 cd services/transit
-uv sync                                   # install deps
-# Dev DB `punto` and test DB `punto_test`; URLs go in services/transit/.env
-uv run python -m transit.migrate          # apply DB migrations
-uv run python -m transit.load_timetable   # download + load the timetable (~3 min)
-uv run transit                            # serve on :8001 (MCP at http://127.0.0.1:8001/mcp)
+uv sync
+uv run python -m transit.migrate          # create the tables
+uv run python -m transit.load_timetable   # download and load the timetable, about 3 minutes
+uv run transit
 ```
 
-Regenerate the OpenAPI contract after changing an endpoint:
+**2. assistant** (port 8002)
 
 ```bash
-uv run python -m transit.openapi ../../contracts/openapi/transit.json
+cd services/assistant
+uv sync
+uv run assistant
 ```
 
-### web
+**3. web** (port 3000)
 
 ```bash
 cd services/web
 npm ci
-npm run lint && npm run typecheck && npm run build
-npx playwright test
+npm run map:fetch                         # once: the map of the Tel Aviv area
+npm run dev
 ```
 
-## Tests and linting
+Open [localhost:3000](http://localhost:3000). Without OSRM running locally, walks are estimates.
+
+## Tests
 
 ```bash
-cd services/transit && uv run pytest      # same for services/assistant
+# In services/transit or services/assistant
+uv run pytest
 
-# Lint and format, from the repo root
-uv run --project services/transit ruff check . && uv run --project services/transit ruff format --check .
+# In services/web
+npm run lint && npm run typecheck && npm test && npm run build
+npx playwright test
+
+# From the repository root
+uv run --project services/transit ruff check .
+uv run --project services/transit ruff format --check .
 ```
 
-Tests never call Stride, Nominatim or a real LLM; they use saved responses in `tests/fixtures/` and a fake LLM. Real-LLM agent evals (`services/assistant/evals/`) are run by hand.
+Tests never call an outside service or a real model. CI runs them on every pull request and requires 100% coverage of both Python services. A separate set of [real-model conversations](services/assistant/evals) is run by hand.
 
-## API conventions
+## Deployment
 
-- Every REST endpoint starts with `/v1/` (web: `/api/v1/`). `/health` and `/mcp` are not versioned.
-- Paths are kebab-case nouns, with plural collections (`/v1/trip-plans`).
-- Errors are RFC 9457 `application/problem+json` with a stable `code`: `VALIDATION`, `NOT_FOUND`, `UNAVAILABLE`.
-- The OpenAPI entry is written before the handler and regenerated after; CI fails if it is stale.
+A merge to `main` deploys to one AWS EC2 machine behind CloudFront. See the [deployment guide](deploy/README.md).
 
-## Secrets
+## Repository
 
-The LLM key, Langfuse keys, DB password and SSH key live in GitHub Secrets and the EC2 `.env`, never in git. `.env.example` lists the names only.
+```
+services/            web, assistant and transit
+contracts/openapi/   the generated API contract of each Python service, checked in CI
+deploy/              CloudFormation, setup scripts and systemd units
+docs/                specification, workflow and designs
+.github/workflows/   pull request checks, deployment and nightly ride history
+```
 
-## Contributing
+## Documentation
 
-Work follows [docs/workflow.md](docs/workflow.md): one step, one branch, one PR, in order. [docs/spec.md](docs/spec.md) is the source of truth; if code and spec disagree, raise it. See [CLAUDE.md](CLAUDE.md) for the rules that are easy to break.
+- [Specification](docs/spec.md): what Punto does, and the source of truth
+- [Workflow](docs/workflow.md): how the work is divided into steps
+- [Chat graph](docs/chat-graph.md): how the assistant is built
+- [Tracing](docs/langfuse.md): following a conversation in Langfuse

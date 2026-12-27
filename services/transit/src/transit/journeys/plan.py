@@ -24,6 +24,7 @@ from transit.journeys.choose import (
 from transit.journeys.closer import Reach, closer_stops
 from transit.journeys.raptor import Access, Found, search
 from transit.journeys.store import JourneyStore, Snapshot
+from transit.journeys.timetable import Network
 from transit.journeys.trust import (
     Basis,
     ChangeFacts,
@@ -337,6 +338,18 @@ async def real_walks(
     )
 
 
+def usable_end(point: Point, network: Network, serving: frozenset[int]) -> Point:
+    """The point without its `stop_code` when no bus serves that stop the way the rider needs
+    (`serving`: where they can board, or get off). A bus station has separate platforms for
+    each, so the stops near it are used instead."""
+    if point.stop_code is None:
+        return point
+    platforms = network.index_of_code(point.stop_code)
+    if not platforms or any(i in serving for i in platforms):
+        return point  # an unknown code is refused later
+    return replace(point, stop_code=None)
+
+
 def _seconds(moment: datetime, day: date) -> int:
     return int((moment - midnight(day)).total_seconds())
 
@@ -367,6 +380,11 @@ async def plan_journeys(
         raise Problem("UNAVAILABLE", 503, "journey planner is loading the timetable")
     network = snapshot.network
     radius = req.walk_radius_m
+    req = replace(
+        req,
+        origin=usable_end(req.origin, network, snapshot.trips.boarding),
+        destination=usable_end(req.destination, network, snapshot.trips.alighting),
+    )
 
     def ends(point: Point, what: str) -> list[tuple[int, float]]:
         """(stop, straight metres) the rider may walk to or from."""

@@ -27,7 +27,10 @@ when you truly can't go on, one short question at a time.
 - Search every place they name with find_places, then pick the result they most likely mean: a \
 town or well-known place usually beats a street of the same name elsewhere, and both ends of a \
 bus trip are usually in the same region. Ask which one only when two are about equally likely.
-- No origin said: use 'my_location' if the location is known, else ask where they start.
+- Two places joined by "to" ("X to Y", "X לY") are the start and the destination, also without \
+"from" or "מ": plan from X, never from 'my_location'.
+- Only when they named no start: use 'my_location' if the location is known, else ask where they \
+start.
 - No time said: plan for now. A clock time that already passed today means tomorrow.
 - A card ends your turn. The rider confirms the places on the map, and taps Start ("התחלה") on \
 a route; you can't do either for them, so never say that you did.
