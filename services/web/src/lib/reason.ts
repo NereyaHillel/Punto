@@ -20,6 +20,10 @@ export function reasonText(reason: Reason | null, trust: Trust): string | null {
     }
     case "line_reliability":
       return reason.on_time_pct === null ? null : r.line(line, stop, reason.on_time_pct);
+    case "line_varies":
+      return r.lineVaries(line, stop);
+    case "bus_far":
+      return r.busFar;
     case "first_bus_gps":
       return reason.gps_age_min === null ? r.gpsNone : r.gpsOld(reason.gps_age_min);
     case "first_bus_missing":

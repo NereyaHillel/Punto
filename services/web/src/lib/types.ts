@@ -26,7 +26,9 @@ export type Reason = {
     | "first_bus_gps"
     | "first_bus_missing"
     | "live_unavailable"
-    | "no_history";
+    | "no_history"
+    | "line_varies"
+    | "bus_far";
   stop_code: number | null;
   stop_name_he: string | null;
   stop_name_en: string | null;

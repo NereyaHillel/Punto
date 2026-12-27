@@ -241,6 +241,10 @@ def _reason(trust: str, reason: dict, lang: str) -> str:
         return say(key, lang, stop=stop, line=line, delay=delay, slack=slack)
     if kind == "line_reliability":
         return say("reason_line", lang, line=line, stop=stop, pct=reason.get("on_time_pct"))
+    if kind == "line_varies":
+        return say("reason_line_varies", lang, line=line, stop=stop)
+    if kind == "bus_far":
+        return say("reason_bus_far", lang)
     if kind == "first_bus_gps":
         age = reason.get("gps_age_min")
         return say("reason_gps_none", lang) if age is None else say("reason_gps_old", lang, age=age)

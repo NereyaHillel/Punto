@@ -41,6 +41,7 @@ class Cell:
     median_delay_s: int
     p90_delay_s: int
     n_buses: int
+    steady_pct: float  # buses close to the median delay, however late that is
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,7 @@ class Figure:
     median_delay_min: int | None
     p90_delay_min: int | None
     n_buses: int
+    steady_pct: int | None
 
 
 def measure_at(firsts: list[tuple[int, int, int]], code: int) -> int:
@@ -83,19 +85,23 @@ def aggregate(observed: list[tuple[datetime, int]], *, on_time_window_minutes: f
         day_type = day_type_of(planned.date())
         groups[day_type, planned.hour].append(delay)
         groups[day_type, WHOLE_DAY].append(delay)
+    window_s = on_time_window_minutes * 60
     cells = []
     for day_type, hour in sorted(groups, key=lambda k: (DAY_TYPES.index(k[0]), k[1])):
         delays = sorted(groups[day_type, hour])
         n = len(delays)
-        on_time = sum(abs(d) <= on_time_window_minutes * 60 for d in delays)
+        median = statistics.median(delays)
+        on_time = sum(abs(d) <= window_s for d in delays)
+        steady = sum(abs(d - median) <= window_s for d in delays)
         cells.append(
             Cell(
                 day_type=day_type,
                 hour=hour,
                 on_time_pct=100 * on_time / n,
-                median_delay_s=round(statistics.median(delays)),
+                median_delay_s=round(median),
                 p90_delay_s=delays[math.ceil(n * 9 / 10) - 1],
                 n_buses=n,
+                steady_pct=100 * steady / n,
             )
         )
     return cells
@@ -115,9 +121,10 @@ def select(cells: list[Cell], day_type: str, hour: int, *, min_buses: int) -> Fi
                 round(cell.median_delay_s / 60),
                 round(cell.p90_delay_s / 60),
                 cell.n_buses,
+                round(cell.steady_pct),
             )
     cell = by_key.get((day_type, hour))
-    return Figure(day_type, hour, None, None, None, None, cell.n_buses if cell else 0)
+    return Figure(day_type, hour, None, None, None, None, cell.n_buses if cell else 0, None)
 
 
 # --- from the database -------------------------------------------------------------------

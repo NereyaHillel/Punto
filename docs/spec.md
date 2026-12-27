@@ -60,13 +60,13 @@ sequenceDiagram
 
 | Colour | Rule |
 |---|---|
-| 🟢 Green: you can count on it | The first bus is seen live (GPS **≤ 15 min** old), every line is on time **≥ 70%** at its boarding stop, and every change has more slack than the incoming line's bad-day (p90) delay |
-| 🟠 Orange: should work, something is uncertain | Not green and not red: a change's slack is between the line's median and p90 delay, or there is no history yet, or a line is on time **< 70%**, or the first bus's GPS is older than 15 min |
+| 🟢 Green: you can count on it | Our time for the first bus is usually right: its GPS age + the minutes until it comes is **≤ 20**, and its line is **steady** at the boarding stop (**≥ 70%** of its buses come within 5 min of its usual delay there, however late that is). Every later line is on time **≥ 70%** at its boarding stop, and every change has more slack than the incoming line's bad-day (p90) delay |
+| 🟠 Orange: should work, something is uncertain | Not green and not red: a change's slack is between the line's median and p90 delay, or there is no history yet, or the first bus is still far away, was last seen too long ago, isn't seen yet, or is of a line whose times vary, or a later line is on time **< 70%** |
 | 🔴 Red: don't count on it | More likely to fail than not: a change has less slack than the incoming line's median delay (or a live delay already ate it), or the first bus should already be driving and isn't seen |
 
-"We don't know" is orange, never red. Each card says in one line which fact decided its colour.
+"We don't know" is orange, never red. Each card says in one line which fact decided its colour. The rule for the first bus comes from replaying past rides: such a bus came within 5 minutes of our time at least 8 times in 10 ([colour rules design](superpowers/specs/2026-12-27-green-means-our-time-is-right-design.md)). On the trip screen the colour is about what is still ahead: once a bus was seen by GPS past the rider's stop, only the changes and buses after it count, and after a change the next bus is judged like a first one. In a stop's list of buses the same rule makes a bus green; red there means no GPS, or GPS older than 25 min.
 
-Separately, each bus shows **how its minutes are known**, as a shape: filled circle = live GPS (≤ 15 min), half circle = old GPS (15–25 min), dashed circle = timetable only (no GPS, or older; the bus is drawn dashed on the map).
+Separately, each bus shows **how its minutes are known**, as a shape: filled circle = live GPS (≤ 15 min), half circle = old GPS (15–25 min), dashed circle = timetable only (no GPS, or older; the bus is drawn dashed on the map). The circle isn't the colour: a green route can have a half circle.
 
 Stride's live positions arrive about 12 minutes late, so the thresholds are wide; with the Ministry of Transport's real-time (SIRI) feed they go back to 2 / 5 minutes.
 
@@ -194,7 +194,7 @@ flowchart LR
 | What | How |
 |---|---|
 | Planner | Tiny hand-made schedule with known answers: direct, *arrive by*, no route, no service; each `sort`; bad `sort` → `VALIDATION` |
-| Route colour | Table-driven, every row of the colour table: changes safe / tight / likely miss / no history × first bus live / old GPS / missing × on time ≥ / < 70%; a later bus not started yet alone never lowers it |
+| Route colour | Table-driven, every row of the colour table: changes safe / tight / likely miss / no history × first bus near / far / not seen / missing × its line steady or not × later lines on time ≥ / < 70%; a later bus not started yet alone never lowers it |
 | Reliability | Hand-made buses with a known answer (6 of 10 within 5 min → 60%); < 20 buses → "not enough data"; a bus > 200 m away ignored; the days imported from files: newest first, a higher revision replaces a day, a broken file changes nothing, an old day goes only when replaced; read from memory until a new day or timetable; never a Stride request |
 | Live matching | A saved live ride is matched to the right scheduled trip by line + start time |
 | Walking | `walking.py` against saved OSRM answers (distances with the snap, a far snap = no answer, split calls, no route, timeouts and errors → unavailable); `load_footpaths` keeps real walks ≤ 600 m, drops a 300 m-straight / 900 m-real pair, keeps the estimate where OSRM can't answer, writes nothing when OSRM is down; the planner uses footpaths only for their own feed and rebuilds on a new run; a plan's first/last walks and walk-only are real, a far stop is dropped unless chosen, everything falls back to the estimate on a timeout; `/v1/walk-paths` route, straight fallback (not cached), outside Israel / over 3 km → `VALIDATION`; the trip map draws each walk along its path |

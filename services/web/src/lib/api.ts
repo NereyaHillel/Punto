@@ -97,10 +97,14 @@ export const getShape = (trip: string, from: number, to: number, signal?: AbortS
     signal,
   );
 
+/** A point for a URL. Browsers give a location with up to 15 decimals, which our server
+ * refuses; 6 are 10 cm. */
+const inUrl = (point: [number, number]) => point.map((x) => Number(x.toFixed(6))).join(",");
+
 /** A walk along real footpaths, for the map; null if it can't be had (draw it straight). */
 export const getWalkPath = (from: [number, number], to: [number, number], signal?: AbortSignal) =>
   getJson<{ source: "route" | "straight"; distance_m: number; points: [number, number][] }>(
-    `/api/v1/walk-paths?${new URLSearchParams({ from: from.join(","), to: to.join(",") })}`,
+    `/api/v1/walk-paths?${new URLSearchParams({ from: inUrl(from), to: inUrl(to) })}`,
     signal,
   );
 

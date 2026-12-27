@@ -1,6 +1,7 @@
 """Following a whole trip with changes (trip screen design §1): step 7's tracking for
 each bus, cut to the rider's stops, which bus is current, and the journey check for the
-colour. No new matching or rules: tracking alone moves the buses, the check alone colours."""
+colour, judged by what is still ahead of the rider. No new matching or rules: tracking
+alone moves the buses, the check's rules alone colour."""
 
 import asyncio
 from dataclasses import dataclass, replace
@@ -9,7 +10,7 @@ from typing import Literal
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from transit.journeys.check import JourneyState, LegRef, check_journey
+from transit.journeys.check import JourneyState, LegRef, check_journey, judge_ahead
 from transit.reliability import ReliabilityService
 from transit.route_line import LineCache
 from transit.settings import Settings
@@ -101,6 +102,10 @@ async def follow_journey(
     if missed and missed.kind == "first_bus":
         # The rider isn't on the first bus: never draw them on it.
         legs[0] = replace(legs[0], state="waiting", bus_after=-1, stops_to_go=None)
+    if current is not None and not (missed and missed.kind == "first_bus"):
+        riding = legs[current].state == "riding"
+        option = judge_ahead(check, current, riding=riding, settings=settings, now=now)
+        check = replace(check, option=option)
     return Followed(current, legs, check, missed)
 
 

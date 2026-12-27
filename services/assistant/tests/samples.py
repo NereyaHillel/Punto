@@ -13,7 +13,13 @@ OPTION = ShownOption(
     board_time="2026-12-08T14:12:00+02:00",
 )
 
-RULE = {"gps_fresh_min": 15.0, "gps_stale_min": 25.0, "on_time_pct_green": 70.0}
+RULE = {
+    "gps_fresh_min": 15.0,
+    "gps_stale_min": 25.0,
+    "on_time_pct_green": 70.0,
+    "steady_pct_green": 70.0,
+    "green_max_min": 20.0,
+}
 
 BUS = {
     "trip": {"id": "T1", "service_date": "2026-12-08"},

@@ -118,6 +118,9 @@ export const strings = {
       `כנראה תפספסו את ההחלפה ב${stop}: קו ${line} מאחר בדרך כלל ${delay} דק', יש לכם ${slack}.`,
     changeBroken: (stop: string, line: string) => `ההחלפה ב${stop} כבר לא תצליח: קו ${line} מאחר.`,
     line: (line: string, stop: string, pct: number) => `קו ${line} בזמן ב-${pct}% מהנסיעות ב${stop}.`,
+    lineVaries: (line: string, stop: string) =>
+      `זמני ההגעה של קו ${line} בתחנה ${stop} משתנים מנסיעה לנסיעה.`,
+    busFar: "האוטובוס הראשון עוד רחוק. הזמן יהיה מדויק יותר כשיתקרב.",
     gpsOld: (age: number) => `האוטובוס הראשון נראה לאחרונה לפני ${age} דק'.`,
     gpsNone: "האוטובוס הראשון עוד לא נראה בדרך.",
     missing: "האוטובוס הראשון היה אמור כבר לנסוע, אבל הוא לא נראה.",

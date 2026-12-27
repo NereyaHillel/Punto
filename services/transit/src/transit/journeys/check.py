@@ -3,7 +3,7 @@ changes with expected times, and how much to trust the route now. Called every 3
 for each card."""
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Literal
 
@@ -16,7 +16,7 @@ from transit.journeys.timetable import LineInfo, change_walk
 from transit.live import Arrivals, Bus, PassedBus, arrivals, locate_trip, trip_stops
 from transit.planner import Walk, distance_m, walk
 from transit.problems import Problem
-from transit.reliability import ReliabilityService
+from transit.reliability import Pair, ReliabilityService, Report
 from transit.settings import Settings
 from transit.stride import StrideClient
 from transit.trip_candidates import Live, Point, StopPoint, WalkRule, instant
@@ -42,6 +42,9 @@ class LegState:
     gps_age_min: int | None
     passed: Literal["no", "maybe", "yes"]
     passed_at: datetime | None = None  # when it left the stop, by its delay (if passed)
+    boarded: bool = False  # its GPS was past the boarding stop: a rider who took it is on it
+    looked_for: bool = True  # live data was looked at for this very bus
+    live_available: bool = True
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,7 @@ class JourneyState:
     legs: list[LegState]
     option: PlannedOption  # its connections carry the live slack, risk and fallback
     catchable: bool
+    reports: dict[Pair, Report]
 
 
 async def _scheduled(engine: AsyncEngine, ref: LegRef):
@@ -120,7 +124,6 @@ async def check_journey(
     rule = WalkRule(settings.walk_detour_factor, settings.walk_speed_kmh)
     states: list[LegState] = []
     built: list[Leg] = []
-    seen: list[bool] = []
     for ref, (stops, b, a), live in zip(legs, scheduled, found, strict=True):
         board_s, alight_s = stops[b].departure_s, stops[a].arrival_s
         sched_board = instant(ref.service_date, board_s)
@@ -182,9 +185,15 @@ async def check_journey(
                 gps_age_min=bus.gps_age_min if bus else None,
                 passed="no" if gone is None else ("yes" if gone.seen_past else "maybe"),
                 passed_at=gone.expected_at if gone else None,
+                boarded=bool(gone and gone.seen_past)
+                or bool(located and not located.at_terminal and located.segment >= b),
+                # Arrivals lists a few buses only: a trip it didn't list was not looked for.
+                looked_for=seen_bus is not None,
+                live_available=live.live == "ok",
             )
         )
-        has_live = bus is not None and bus.gps_age_min is not None
+        # Also for a bus that may have passed: it was seen, if only before the stop.
+        age = bus.gps_age_min if bus else gone.gps_age_min if gone and not gone.seen_past else None
         built.append(
             Leg(
                 line=LineInfo(ref.line_ref, 0, live.short_name),
@@ -194,15 +203,13 @@ async def check_journey(
                 board=LegCall(_point(stops[b], names), boards, sched_board),
                 alight=LegCall(_point(stops[a], names), sched_alight + alight_delay, sched_alight),
                 trip_start=instant(ref.service_date, stops[0].departure_s),
-                live=Live(int(delay.total_seconds()), bus.gps_age_min) if has_live else None,
+                live=None if age is None else Live(int(delay.total_seconds()), age),
                 board_index=b,
                 alight_index=a,
             )
         )
-        # Arrivals lists a few buses only: a trip it didn't list was not looked for.
-        seen.append(bus is not None or gone is not None)
 
-    connections, broken = [], []
+    connections = []
     for i in range(len(built) - 1):
         a, b = built[i].alight.stop, built[i + 1].board.stop
         between = _between(store, a, b, settings, rule)
@@ -211,7 +218,6 @@ async def check_journey(
         connections.append(
             Connection(between, slack, _fallback(store, legs[i + 1], scheduled[i + 1], settings))
         )
-        broken.append(slack < 0)
 
     journey = Journey(
         legs=tuple(built),
@@ -224,17 +230,46 @@ async def check_journey(
         walk_m=sum(c.walk.walk_m for c in connections),
         slower_than_walking=False,
     )
-    option = judge(
+    reports = await reliability.reports(pairs_of(journey))
+    option = _judge(journey, states, reports, settings=settings, now=now)
+    broken = any(c.slack_min < 0 for c in connections)
+    return JourneyState(states, option, states[0].passed != "yes" and not broken, reports)
+
+
+def _judge(
+    journey: Journey,
+    states: list[LegState],
+    reports: dict[Pair, Report],
+    *,
+    settings: Settings,
+    now: datetime,
+    boarded: bool = False,
+) -> PlannedOption:
+    first = states[0]
+    return judge(
         journey,
-        await reliability.reports(pairs_of(journey)),
+        reports,
         settings=settings,
         now=now,
-        live_available=found[0].live == "ok",
-        checked=seen[0],
-        broken=tuple(broken),
+        live_available=first.live_available,
+        checked=first.looked_for,
+        broken=tuple(c.slack_min < 0 for c in journey.connections),
+        may_have_passed=first.passed == "maybe",
+        boarded=boarded,
     )
-    catchable = states[0].passed != "yes" and not any(broken)
-    return JourneyState(states, option, catchable)
+
+
+def judge_ahead(
+    state: JourneyState, current: int, *, riding: bool, settings: Settings, now: datetime
+) -> PlannedOption:
+    """The whole trip, coloured by what is still ahead of a rider at leg `current`: the bus
+    they wait for, or, `riding` one that was seen past their stop, the changes after it."""
+    journey = state.option.journey
+    ahead = replace(journey, legs=journey.legs[current:], connections=journey.connections[current:])
+    states = state.legs[current:]
+    boarded = riding and states[0].boarded
+    judged = _judge(ahead, states, state.reports, settings=settings, now=now, boarded=boarded)
+    return replace(state.option, trust=judged.trust, reason=judged.reason)
 
 
 def _between(store, a: StopPoint, b: StopPoint, settings: Settings, rule: WalkRule) -> Walk:

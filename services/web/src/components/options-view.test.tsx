@@ -108,6 +108,8 @@ describe("journey cards", () => {
     [{ ...REASON, kind: "line_reliability", line: "85", stop_name_he: "הגפן", on_time_pct: 55 }, "קו 85 בזמן ב-55% מהנסיעות בהגפן."],
     [{ ...REASON, kind: "first_bus_gps", gps_age_min: 18 }, "האוטובוס הראשון נראה לאחרונה לפני 18 דק'."],
     [{ ...REASON, kind: "first_bus_gps", gps_age_min: null }, "האוטובוס הראשון עוד לא נראה בדרך."],
+    [{ ...REASON, kind: "line_varies", line: "85", stop_name_he: "הגפן" }, "זמני ההגעה של קו 85 בתחנה הגפן משתנים מנסיעה לנסיעה."],
+    [{ ...REASON, kind: "bus_far", gps_age_min: 14 }, "האוטובוס הראשון עוד רחוק. הזמן יהיה מדויק יותר כשיתקרב."],
     [{ ...REASON, kind: "first_bus_missing" }, "האוטובוס הראשון היה אמור כבר לנסוע, אבל הוא לא נראה."],
     [{ ...REASON, kind: "live_unavailable" }, "נתוני זמן אמת לא זמינים כרגע."],
     [{ ...REASON, kind: "no_history", line: "444", stop_name_he: "בן גוריון/השקד" }, "אין עדיין נתונים לקו 444 בבן גוריון/השקד."],

@@ -167,7 +167,7 @@ async def test_plan_can_be_green_without_opening_a_card(
     write_figures(journeys_db, (1010, 40002), delays=[60] * 40)  # its second stop
     monkeypatch.setattr(plan_module, "with_live", _fake_live(on_the_road))
     got = await plan(
-        store, journeys_engine, journeys_settings, request(at(MON, "07:45")), at(MON, "07:30")
+        store, journeys_engine, journeys_settings, request(at(MON, "07:55")), at(MON, "07:55")
     )
     assert next(o for o in got.options if lines(o) == ("10",)).trust == "green"
 
@@ -374,6 +374,37 @@ async def test_unasked_first_bus_is_never_missing(journeys_settings):
         checked=False,
     )
     assert o.trust != "red"
+
+
+def test_judge_first_bus(journeys_settings):
+    from transit.journeys.choose import Journey, Leg
+    from transit.journeys.plan import judge
+    from transit.journeys.timetable import LineInfo
+    from transit.planner import Walk
+    from transit.reliability import Cell, Report, Run
+    from transit.trip_candidates import StopPoint
+
+    stop = StopPoint(40001, "", None, 32.0, 34.8)
+    # Always 10 minutes late: never on time, but steady.
+    always_late = Cell("sun_thu", 8, 0.0, 600, 660, 25, 100.0)
+    report = Report("ready", Run(at(MON, "06:00"), MON, MON), [always_late])
+
+    seen = Live(600, 14)
+
+    def judged(now: str, live=seen):
+        board = LegCall(stop, at(MON, "08:10"), at(MON, "08:00"))
+        alight = LegCall(stop, at(MON, "08:50"), at(MON, "08:40"))
+        leg = Leg(LineInfo(1010, 3, "10"), "", "T10a", MON, board, alight, at(MON, "07:50"), live)
+        x = Journey((leg,), (), Walk(0, 0), Walk(0, 0), board.time, alight.time, 40, 0, False)
+        reports = {(1010, 40001): report}
+        return judge(x, reports, settings=journeys_settings, now=at(MON, now), live_available=True)
+
+    assert judged("08:04").trust == "green"  # GPS 14 + 6 minutes to go
+    old = judged("08:03").reason  # 14 + 7
+    assert (old.kind, old.gps_age_min) == ("first_bus_gps", 14)
+    assert judged("07:54").reason.kind == "bus_far"  # 14 + 16
+    assert judged("08:12").trust == "green"  # due 2 minutes ago: none to go
+    assert judged("07:00", live=None).reason.kind == "first_bus_gps"
 
 
 async def test_no_stops_near_origin(store, journeys_engine, journeys_settings):

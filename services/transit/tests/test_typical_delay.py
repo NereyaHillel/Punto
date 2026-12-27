@@ -30,7 +30,7 @@ STOPS = trip([1, 2, 3, 4, 5])
 
 
 def cell(hour: int, median_s: int, n: int = 20) -> Cell:
-    return Cell("sun_thu", hour, 50.0, median_s, median_s + 300, n)
+    return Cell("sun_thu", hour, 50.0, median_s, median_s + 300, n, 80.0)
 
 
 def expected(

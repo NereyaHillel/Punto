@@ -8,7 +8,14 @@ moves them); the check comes from journey checks, its arrivals faked as in their
 from datetime import datetime
 
 import pytest
-from test_journey_checks_api import LEGS, MON, at, bus, fake_arrivals
+from test_journey_checks_api import (
+    LEGS,
+    MON,
+    at,
+    bus,
+    fake_arrivals,
+    make_every_line_steady,
+)
 from test_problems import assert_problem
 
 from transit.api import get_now
@@ -198,6 +205,55 @@ def test_riding_the_first_bus_is_not_missing_it(follow):
     # no GPS at all: the rider can plan again; the screen never draws them on it).
     body = ok(follow(at("08:05"), by_line={1021: ([], [maybe])}, started=at("08:05")))
     assert body["missed"] == {"kind": "first_bus", "fallback_min": None}
+
+
+def verdict(body: dict) -> tuple[str, str | None]:
+    return body["check"]["trust"], (body["check"]["trust_reason"] or {}).get("kind")
+
+
+def test_on_the_bus_it_is_not_missing(follow):
+    # 38 minutes after the trip began, on the bus since 08:22.
+    aboard = PassedBus("T81a", MON, at("08:22"), at("08:22"), 0, True)
+    by_line = {1081: ([], [aboard])}
+    body = ok(follow(at("08:50"), legs=LOOP, by_line=by_line, started=at("08:00")))
+    assert body["legs"][0]["state"] == "riding" and body["missed"] is None
+    assert verdict(body) == ("green", None)
+
+
+def test_a_long_ride_is_still_on_the_bus(follow, monkeypatch):
+    async def on_the_way(engine, stride, **_):
+        return Located(2, 0.5, 0)  # past the boarding stop, the third of the trip
+
+    monkeypatch.setattr(check_module, "locate_trip", on_the_way)
+    body = ok(follow(at("08:50"), legs=LOOP, by_line={}, started=at("08:00")))
+    assert verdict(body) == ("green", None)
+
+
+def test_a_bus_nobody_saw_never_turns_green(follow, monkeypatch):
+    # By the timetable the rider is on it; they may as well still be waiting.
+    make_every_line_steady(follow.client, monkeypatch)
+    body = ok(follow(at("08:50"), legs=LOOP, by_line={}, started=at("08:00")))
+    assert body["legs"][0]["state"] == "riding"
+    assert verdict(body) == ("orange", "first_bus_gps")
+
+
+def test_a_bus_the_rider_missed_never_turns_green(follow):
+    gone = PassedBus("T81a", MON, at("08:22"), at("08:22"), 0, True)
+    by_line = {1081: ([], [gone])}
+    body = ok(follow(at("08:50"), legs=LOOP, by_line=by_line, started=at("08:45")))
+    assert body["missed"]["kind"] == "first_bus" and body["check"]["trust"] != "green"
+
+
+@pytest.mark.parametrize(
+    ("age", "expected"), [(5, ("green", None)), (19, ("orange", "first_bus_gps"))]
+)
+def test_after_the_change_the_next_bus_decides(follow, monkeypatch, age, expected):
+    make_every_line_steady(follow.client, monkeypatch)
+    by_line = {1021: ([], [GONE]), 1022: ([bus("T22a", "08:20", 0, age)], [])}
+    body = ok(follow(at("08:17"), by_line=by_line, started=at("07:55")))
+    assert body["current_leg"] == 1 and body["legs"][1]["state"] == "waiting"
+    assert verdict(body) == expected
+    assert len(body["check"]["connections"]) == 1  # the whole trip's, as before
 
 
 def late_21(delay: int):

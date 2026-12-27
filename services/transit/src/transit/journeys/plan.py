@@ -11,6 +11,7 @@ from typing import Literal
 import numpy as np
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from transit.green import minutes_until
 from transit.journeys.choose import (
     Journey,
     Leg,
@@ -87,6 +88,8 @@ def judge(
     live_available: bool,
     checked: bool = True,
     broken: tuple[bool, ...] | None = None,
+    may_have_passed: bool = False,
+    boarded: bool = False,
 ) -> PlannedOption:
     """Risk of each change and the route's colour, from what is known now."""
 
@@ -105,6 +108,7 @@ def judge(
                 fig.on_time_pct if fig else None,
                 leg.board.stop.name_he,
                 leg.board.stop.name_en,
+                steady_pct=fig.steady_pct if fig else None,
             )
         )
     changes = []
@@ -127,6 +131,9 @@ def judge(
         started_min_ago=(now - first.trip_start).total_seconds() / 60,
         live_available=live_available,
         checked=checked,
+        minutes=minutes_until(first.board.time, now),
+        may_have_passed=may_have_passed,
+        boarded=boarded,
     )
     trust, reason = route_trust(first_bus, lines, changes, settings)
     risks = tuple(connection_risk(c, settings) for c in changes)

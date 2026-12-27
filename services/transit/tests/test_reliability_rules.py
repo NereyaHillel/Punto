@@ -29,8 +29,27 @@ def test_known_answer():
     cells = aggregate(
         [(p, m * 60) for p, m in zip(planned, DELAYS, strict=True)], on_time_window_minutes=5
     )
-    hour = Cell("sun_thu", 9, 60.0, 180, 720, 10)
+    hour = Cell("sun_thu", 9, 60.0, 180, 720, 10, 60.0)
     assert cells == [replace(hour, hour=-1), hour]
+
+
+def cell_of(minutes: list[int]) -> Cell:
+    planned = datetime(2026, 11, 8, 9, 20, tzinfo=TZ)
+    return aggregate([(planned, m * 60) for m in minutes], on_time_window_minutes=5)[0]
+
+
+def test_always_late_is_steady():
+    cell = cell_of([10] * 8 + [16, 4])
+    assert (cell.on_time_pct, cell.steady_pct) == (10, 80)
+
+
+def test_on_time_on_average_but_scattered_is_not_steady():
+    cell = cell_of([-9, -8, -7, 0, 0, 0, 7, 8, 9, 10])
+    assert (cell.median_delay_s, cell.steady_pct) == (0, 30)
+
+
+def test_steady_includes_exactly_five_minutes_from_the_median():
+    assert cell_of([0, 5, 5, 5, 10]).steady_pct == 100
 
 
 def test_day_types():
@@ -40,15 +59,19 @@ def test_day_types():
 
 def test_select_hour_then_day_type():
     cells = [
-        Cell("fri", -1, 45.0, 400, 900, 24),
-        Cell("fri", 9, 50.0, 300, 600, 6),
-        Cell("sun_thu", 9, 61.6, 170, 700, 20),
+        Cell("fri", -1, 45.0, 400, 900, 24, 71.4),
+        Cell("fri", 9, 50.0, 300, 600, 6, 80.0),
+        Cell("sun_thu", 9, 61.6, 170, 700, 20, 66.6),
     ]
-    assert select(cells, "sun_thu", 9, min_buses=20) == Figure("sun_thu", 9, "hour", 62, 3, 12, 20)
-    assert select(cells, "fri", 9, min_buses=20) == Figure("fri", 9, "day_type", 45, 7, 15, 24)
-    assert select(cells, "sat", 9, min_buses=20) == Figure("sat", 9, None, None, None, None, 0)
-    short = select([Cell("fri", 9, 50.0, 300, 600, 6)], "fri", 9, min_buses=20)
-    assert short == Figure("fri", 9, None, None, None, None, 6)
+    assert select(cells, "sun_thu", 9, min_buses=20) == Figure(
+        "sun_thu", 9, "hour", 62, 3, 12, 20, 67
+    )
+    assert select(cells, "fri", 9, min_buses=20) == Figure("fri", 9, "day_type", 45, 7, 15, 24, 71)
+    assert select(cells, "sat", 9, min_buses=20) == Figure(
+        "sat", 9, None, None, None, None, 0, None
+    )
+    short = select([Cell("fri", 9, 50.0, 300, 600, 6, 80.0)], "fri", 9, min_buses=20)
+    assert short == Figure("fri", 9, None, None, None, None, 6, None)
 
 
 def test_measure_at():

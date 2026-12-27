@@ -13,9 +13,9 @@ Punto is a web app for bus riders in Israel. A chat plans the trip, a map confir
 
 | Colour | Meaning |
 |---|---|
-| 🟢 Green | Fresh bus GPS and the line is usually on time at this stop and hour |
-| 🟠 Orange | Older GPS, or the line is often late, or not enough history |
-| 🔴 Red | No recent GPS: schedule only |
+| 🟢 Green | You can count on the time shown: the bus was seen recently enough for the distance it has left, and its line is predictable at this stop and hour |
+| 🟠 Orange | Something is uncertain: the bus is still far away or was seen too long ago, its line varies, a change is tight, or there is not enough history |
+| 🔴 Red | Don't count on it: a change will probably fail, or the bus should be on its way but isn't seen |
 
 Thresholds are settings, not constants. Full details are in [docs/spec.md](docs/spec.md).
 

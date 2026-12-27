@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     gps_fresh_minutes: float = 15
     gps_stale_minutes: float = 25
     on_time_pct_green: float = 70
+    # A route's first bus (colour rules design): green when its line usually comes within
+    # on_time_window_minutes of its usual delay, and GPS age + minutes until it comes is small.
+    steady_pct_green: float = 70
+    green_max_minutes: float = 20
 
     # Live buses (step 5)
     stride_url: str = "https://open-bus-stride-api.hasadna.org.il"
