@@ -18,6 +18,7 @@ their own `recorded_at`, so serving old ones never makes them look newer.
 
 import asyncio
 import logging
+import statistics
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -35,7 +36,7 @@ _RETRY_STATUSES = {502, 503, 504}
 # minute in every four finds nearly every bus without fetching the whole half hour.
 _SAMPLE = timedelta(minutes=1)
 _SAMPLE_EVERY = timedelta(minutes=4)
-# Later polls start a little before the newest point we have: some arrive out of order.
+# Later polls start a little before `_reached`: some points arrive out of order.
 _OVERLAP = timedelta(seconds=90)
 
 
@@ -97,7 +98,7 @@ class StrideClient:
         self._poll_max_pages = poll_max_pages
         self._poll_task: asyncio.Task | None = None
         self._polled_at: float | None = None  # the last good poll
-        self._newest: datetime | None = None  # the newest point the job has seen
+        self._reached: datetime | None = None  # how far Stride has got: see poll
         self._buses: dict[int, tuple[int, LivePosition]] = {}  # ride -> (line_ref, position)
         self._by_line: dict[int, list[LivePosition]] = {}
 
@@ -234,7 +235,7 @@ class StrideClient:
         now = self._now()
         oldest = now - self._lookback
         if self._polled_recently():
-            since = self._newest - _OVERLAP if self._newest else oldest
+            since = self._reached - _OVERLAP if self._reached else oldest
             windows = [(max(since, oldest), now)]
         else:  # the last minutes in full, samples of the rest
             samples = int(self._lookback / _SAMPLE_EVERY)
@@ -249,7 +250,10 @@ class StrideClient:
         for line_ref, position in self._buses.values():
             by_line.setdefault(line_ref, []).append(position)
         self._by_line = by_line  # swapped whole: a reader never sees half of it
-        self._newest = max((p.recorded_at for _, p in self._buses.values()), default=None)
+        # The middle bus, not the newest: a few buses report minutes ahead of the rest, and
+        # starting from them would skip everyone else's next points.
+        times = [p.recorded_at for _, p in self._buses.values()]
+        self._reached = statistics.median_low(times) if times else None
         self._polled_at = self._clock()
 
     async def _window(
