@@ -3,12 +3,14 @@
 Friday's loop L6a (line_ref 106): B1 09:00 -> A2 09:20 -> A1 09:40 -> FAR 09:50.
 Line 2 (102) on weekdays: B1 08:05 (L2a), 08:35 (L2b), 24:40 (L2n)."""
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import pytest
 from history_helpers import figure_days, write_history
 from test_problems import assert_problem
 
+from transit import live
 from transit.trip_candidates import TZ
 
 L6A_START = "2026-12-11T07:00:00+00:00"  # Friday 09:00 local
@@ -289,3 +291,60 @@ def test_a_late_bus_still_at_the_first_stop_has_not_passed(arrivals_client, stri
     stride.respond(200, json=[ride("09:02", lat=31.9991)])
     body = get(arrivals_client, at(11, "09:03"), code=30002)
     assert body["passed"] == []
+
+
+def test_a_timetable_that_changed_meanwhile_drops_the_position(
+    arrivals_client, stride, monkeypatch
+):
+    # The new timetable may be loaded while Stride is asked: riders no longer board here.
+    read = live.trip_stops
+
+    async def changed(conn, trip_id):
+        return [replace(s, pickup_type=1) for s in await read(conn, trip_id)]
+
+    monkeypatch.setattr(live, "trip_stops", changed)
+    stride.respond(200, json=[ride("09:15")])
+    bus = only_bus(get(arrivals_client, at(11, "09:25")))
+    assert (bus["eta"][11:16], bus["gps_age_min"], bus["colour"]) == ("09:40", None, "red")
+
+
+# --- where one trip's bus is (journey checks ask it of a bus arrivals no longer lists) ----
+
+
+@pytest.fixture
+def locate_l6a(arrivals_client):
+    now = at(11, "09:25")
+    arrivals_client.set_now(now)
+    state = arrivals_client.app.state
+
+    async def ask(trip_id="L6a"):
+        async with state.engine.connect() as conn:
+            stops = await live.trip_stops(conn, "L6a")
+        return await live.locate_trip(
+            state.engine,
+            state.stride,
+            line_ref=106,
+            trip_id=trip_id,
+            service_date=date(2026, 12, 11),
+            stops=stops,
+            now=now,
+            settings=state.settings,
+        )
+
+    return lambda *args: arrivals_client.portal.call(ask, *args)
+
+
+def test_locate_trip(locate_l6a, stride):
+    stride.respond(200, json=[ride("09:15")])
+    located = locate_l6a()
+    assert (located.segment, round(located.delay_s / 60)) == (0, 5)
+
+
+def test_locate_trip_of_another_bus(locate_l6a, stride):
+    stride.respond(200, json=[ride("09:15")])
+    assert locate_l6a("another trip") is None
+
+
+def test_locate_trip_when_stride_is_down(locate_l6a, stride):
+    stride.respond(503)
+    assert locate_l6a() is None
