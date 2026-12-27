@@ -128,6 +128,10 @@ class Settings(BaseSettings):
     transfer_tight_minutes: float = 5  # no history: a change with less slack is shown as tight
     direct_keep_minutes: float = 15  # a direct bus this close to the fastest stays in the top 5
     walk_only_max_minutes: float = 10  # walking alone is suggested up to this
+    # The same buses with less walking (closer-stops design): how much longer the whole trip
+    # may get, and the least walking a move must save.
+    closer_stop_max_extra_minutes: float = 2
+    closer_stop_min_saving_m: int = 50
     journey_memory_budget_mb: float = 600
     journey_reload_check_minutes: float = 10
     journey_build_timeout_s: float = 300  # the query that reads every trip (42 s locally)
