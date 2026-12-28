@@ -133,6 +133,9 @@ class Settings(BaseSettings):
     transfer_min_slack_minutes: float = 3  # never offer a change with less
     transfer_prefer_slack_minutes: float = 5  # arriving this much later for a safer change is fine
     transfer_tight_minutes: float = 5  # no history: a change with less slack is shown as tight
+    # A change that will probably be missed: how much longer the trip may take with a safer bus
+    # of the same lines (roomier-changes design).
+    transfer_safer_max_extra_minutes: float = 20
     direct_keep_minutes: float = 15  # a direct bus this close to the fastest stays in the top 5
     walk_only_max_minutes: float = 10  # walking alone is suggested up to this
     # The same buses with less walking (closer-stops design): how much longer the whole trip

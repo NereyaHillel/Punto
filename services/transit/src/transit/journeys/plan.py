@@ -18,14 +18,17 @@ from transit.journeys.choose import (
     LegCall,
     choose,
     is_catchable,
+    order,
     to_journey,
     with_times,
 )
 from transit.journeys.closer import Reach, closer_stops
-from transit.journeys.raptor import Access, Found, search
+from transit.journeys.raptor import Access, Found, Ride, search
+from transit.journeys.roomier import roomier
 from transit.journeys.store import JourneyStore, Snapshot
 from transit.journeys.timetable import Network
 from transit.journeys.trust import (
+    RISKS,
     Basis,
     ChangeFacts,
     FirstBus,
@@ -34,6 +37,7 @@ from transit.journeys.trust import (
     Risk,
     Trust,
     connection_risk,
+    room_needed,
     route_trust,
 )
 from transit.planner import PlanRequest, Walk, distance_m, walk
@@ -141,6 +145,30 @@ def judge(
     return PlannedOption(journey, risks, trust, reason)
 
 
+def _worst(o: PlannedOption) -> int:
+    return max((RISKS.index(risk) for risk, _ in o.risks), default=0)
+
+
+async def _safer(o: PlannedOption, with_room, *, time_type, settings: Settings) -> PlannedOption:
+    """The option, or when a change will probably be missed, the same lines with a safer one:
+    the rider would end up waiting for that later bus anyway."""
+    if RISKS[_worst(o)] != "likely_miss":
+        return o
+    extra = timedelta(minutes=settings.transfer_safer_max_extra_minutes)
+    # Room for the line's bad day; if that takes too long, at least for its usual delay.
+    for bad_day in (True, False):
+        other = await with_room(o, bad_day=bad_day)
+        if other is None or _worst(other) >= _worst(o):
+            continue
+        if time_type == "depart_at":
+            longer = other.journey.arrive_at - o.journey.arrive_at
+        else:
+            longer = o.journey.leave_at - other.journey.leave_at
+        if longer <= extra:
+            return other
+    return o
+
+
 # --- live first bus ----------------------------------------------------------------------------
 
 
@@ -178,6 +206,10 @@ def _candidate(leg: Leg) -> Candidate:
 
 def _ride(leg: Leg) -> tuple[str, date, int, int]:
     return leg.trip_id, leg.service_date, leg.board.stop.code, leg.alight.stop.code
+
+
+def _rides(x: Journey) -> tuple:
+    return tuple(map(_ride, x.legs))
 
 
 def _shift(leg: Leg, c: Candidate) -> Leg:
@@ -464,7 +496,9 @@ async def plan_journeys(
         if req.time_type == "depart_at"
         else Reach(_seconds(now, day), _seconds(req.time, day))
     )
-    journeys = journeys_of(await closer(found, reach), day)
+    found = await closer(found, reach)
+    journeys = journeys_of(found, day)
+    found_of = {_rides(x): f for x, f in zip(journeys, found, strict=True)}
 
     def pick(xs: list[Journey]) -> list[Journey]:
         return choose(
@@ -496,8 +530,9 @@ async def plan_journeys(
     if chosen:
         # All in one go: this is also what has every card's figures in memory before a tap.
         reports = await reliability.reports(set().union(*map(pairs_of, chosen)))
-        options = [
-            judge(
+
+        def judged(x: Journey) -> PlannedOption:
+            return judge(
                 x,
                 reports,
                 settings=settings,
@@ -505,8 +540,50 @@ async def plan_journeys(
                 live_available=available(x),
                 checked=checked(x),
             )
+
+        async def with_room(o: PlannedOption, *, bad_day: bool) -> PlannedOption | None:
+            """The route on the same lines with more time to change, if there is one."""
+
+            def room(ride: Ride) -> int:
+                code = network.stops[ride.alight_stop].code
+                fig = usable_figure(
+                    reports[ride.line.line_ref, code],
+                    instant(day, ride.alight_s),
+                    settings=settings,
+                    now=now,
+                )
+                return int(room_needed(fig, settings, bad_day=bad_day) * 60)
+
+            first = o.journey.legs[0]
+            late = first.alight.time - first.alight.scheduled_time
+            arrive_by = req.time_type == "arrive_by"
+            other = roomier(
+                found_of[_rides(o.journey)],
+                snapshot.runs,
+                room,
+                arrive_by=arrive_by,
+                late_s=int(late.total_seconds()),
+            )
+            if other is None:
+                return None
+            [x] = journeys_of([other], day)
+            if not arrive_by:  # the same first bus, as it is now
+                x = with_times(x, (first, *x.legs[1:]))
+            elif stride:
+                kept, _ = await _live_first_bus(
+                    engine, stride, reliability, [x], [x], [], settings=settings, now=now
+                )
+                if not kept:
+                    return None
+                [x] = kept
+            return judged(x) if is_catchable(x, req.time, req.time_type, now) else None
+
+        options = [
+            await _safer(judged(x), with_room, time_type=req.time_type, settings=settings)
             for x in chosen
         ]
+        shown = order(req.sort, req.time_type)
+        options.sort(key=lambda o: shown(o.journey))
         return JourneyPlan(options, walk_direct, walk_suggested, None, None)
 
     # Nothing in the window: the first journey after it, a service date at a time.

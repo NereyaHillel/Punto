@@ -261,6 +261,14 @@ Two PRs: **PR 1, the deploy** (`feat/deploy`: [design](superpowers/specs/2026-12
 
 **Done when:** the design's tests pass, and the replay meets its targets.
 
+## Step 14h: Roomier changes
+
+**Goal:** a route whose change will probably be missed is offered with a later bus of the same line instead. Design: [2026-12-28-roomier-changes-design.md](superpowers/specs/2026-12-28-roomier-changes-design.md). One PR (transit only).
+
+- After the merge, check on the live site, with real history, how many routes with changes are still red.
+
+**Done when:** the design's tests pass, and planning stays as fast as before (p95).
+
 ## Step 15: Non-functional (spec §10)
 
 - Chat reply starts < 3 s; reliability < 100 ms.

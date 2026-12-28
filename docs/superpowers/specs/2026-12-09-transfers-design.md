@@ -98,6 +98,7 @@ In order:
 4. **Keep a direct trip**: if a direct journey exists and arrives within `direct_keep_minutes` (15) of the fastest, it is in the top 5.
 5. **Sort**: `fastest` (earliest arrival; `arrive_by`: latest leave), then fewer buses, then less walking. `least_walking`: least total walking (access + between stops + egress), then `fastest`. Journeys slower than walking (door to door longer than `walk_direct`) go **after** all faster ones, in the same order.
 6. Top `max_options` (5).
+7. **Roomier changes** (added 2026-12-28): once the figures are read, a chosen route whose change will probably be missed takes a later bus of the same line, if that is worth the wait: [roomier-changes design](2026-12-28-roomier-changes-design.md).
 
 ### 5. Connections and the route's colour
 

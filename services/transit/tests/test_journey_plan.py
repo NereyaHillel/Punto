@@ -595,3 +595,111 @@ async def test_a_late_bus_is_still_offered(
     now = at(MON, "08:01")  # the timetable's 08:00 has passed; the bus has not
     got = await line_95(closer_store, journeys_engine, journeys_settings, request(now), now)
     assert got.legs[0].board.time >= now + timedelta(minutes=got.access.walk_min)
+
+
+# --- roomier changes -----------------------------------------------------------------------------
+
+# Line 21 reaches the change at 08:15. Line 22 leaves it at 08:20, and next at 08:32.
+OFTEN_LATE = (1021, 40010)
+
+
+async def lines_21_22(store, engine, settings, req=None, now="07:30"):
+    got = await plan(store, engine, settings, req or request(at(MON, "07:45")), at(MON, now))
+    times = [o.journey.arrive_at for o in got.options]
+    return next(o for o in got.options if lines(o) == ("21", "22")), times
+
+
+def buses(option) -> list[str]:
+    return [leg.trip_id for leg in option.journey.legs]
+
+
+@pytest.mark.parametrize(
+    ("delays", "taken", "risk"),
+    [
+        pytest.param([600] * 40, ["T21a", "T22b"], "safe", id="usually-missed"),
+        pytest.param([600] * 32 + [1200] * 8, ["T21a", "T22b"], "tight", id="better-than-red"),
+        pytest.param([1200] * 40, ["T21a", "T22a"], "likely_miss", id="no-bus-is-late-enough"),
+        pytest.param([120] * 32 + [600] * 8, ["T21a", "T22a"], "tight", id="tight-stays"),
+        pytest.param([120] * 40, ["T21a", "T22a"], "safe", id="safe-already"),
+    ],
+)
+async def test_a_change_that_is_usually_missed_takes_the_next_bus(
+    store, journeys_engine, journeys_settings, journeys_db, delays, taken, risk
+):
+    write_figures(journeys_db, OFTEN_LATE, delays=delays)
+    option, arrivals = await lines_21_22(store, journeys_engine, journeys_settings)
+    assert (buses(option), option.risks) == (taken, ((risk, "history"),))
+    assert arrivals == sorted(arrivals)  # still in the order the rider asked for
+
+
+async def test_not_when_the_next_bus_is_too_long_after(
+    store, journeys_engine, journeys_settings, journeys_db
+):
+    write_figures(journeys_db, OFTEN_LATE, delays=[600] * 40)
+    short = journeys_settings.model_copy(update={"transfer_safer_max_extra_minutes": 11})
+    option, _ = await lines_21_22(store, journeys_engine, short)
+    assert buses(option) == ["T21a", "T22a"] and option.trust == "red"
+
+
+async def test_the_first_bus_keeps_its_live_time(
+    store, journeys_engine, journeys_settings, journeys_db, monkeypatch
+):
+    def two_minutes_late(candidates):
+        return [
+            replace(c, board_s=c.board_s + 120, alight_s=c.alight_s + 120, live=Live(120, 2))
+            if c.trip_id == "T21a"
+            else c
+            for c in candidates
+        ], set()
+
+    monkeypatch.setattr(plan_module, "with_live", _fake_live(two_minutes_late))
+    write_figures(journeys_db, OFTEN_LATE, delays=[600] * 40)
+    option, _ = await lines_21_22(store, journeys_engine, journeys_settings)
+    assert buses(option) == ["T21a", "T22b"]
+    assert option.journey.legs[0].live == Live(120, 2)
+    assert option.journey.connections[0].slack_min == 15
+
+
+@pytest.fixture
+async def earlier_store(journeys_db, journeys_engine, journeys_settings, tmp_path):
+    """The journeys feed with an earlier bus of line 21: 07:45, at the change at 08:00."""
+    from gtfs_helpers import JOURNEYS, make_feed
+
+    from transit.timetable import load
+
+    more = {
+        "trips.txt": "1021,1,T21z,North,0,,1\n",
+        "stop_times.txt": "T21z,07:45:00,07:45:00,1,1,0,1,0\nT21z,08:00:00,08:00:00,4,2,1,0,1000\n",
+    }
+    files = {name: (JOURNEYS / name).read_text().rstrip() + "\n" + t for name, t in more.items()}
+    load(journeys_db, make_feed(tmp_path, files, name="earlier.zip", source=JOURNEYS), today=MON)
+    s = JourneyStore(journeys_engine, journeys_settings)
+    await s.build_now(MON)
+    return s
+
+
+BY_0835 = request(at(MON, "08:35"), time_type="arrive_by")
+
+
+@pytest.mark.parametrize(
+    ("now", "first"),
+    [("07:30", "T21z"), ("07:44", "T21a")],  # 07:44: too late to walk to the earlier bus
+)
+async def test_arrive_by_takes_an_earlier_first_bus(
+    earlier_store, journeys_engine, journeys_settings, journeys_db, now, first
+):
+    write_figures(journeys_db, OFTEN_LATE, delays=[600] * 40)
+    option, _ = await lines_21_22(earlier_store, journeys_engine, journeys_settings, BY_0835, now)
+    assert buses(option) == [first, "T22a"]
+
+
+async def test_arrive_by_not_with_a_bus_that_has_left(
+    earlier_store, journeys_engine, journeys_settings, journeys_db, monkeypatch
+):
+    def left(candidates):
+        return [c for c in candidates if c.trip_id != "T21z"], {("T21z", MON)}
+
+    monkeypatch.setattr(plan_module, "with_live", _fake_live(left))
+    write_figures(journeys_db, OFTEN_LATE, delays=[600] * 40)
+    option, _ = await lines_21_22(earlier_store, journeys_engine, journeys_settings, BY_0835)
+    assert buses(option) == ["T21a", "T22a"]

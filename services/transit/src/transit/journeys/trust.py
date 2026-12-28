@@ -101,6 +101,21 @@ def connection_risk(c: ChangeFacts, settings: Settings) -> tuple[Risk, Basis]:
     return "safe", "history"
 
 
+# From the safest to the worst.
+RISKS: tuple[Risk, ...] = ("safe", "unknown", "tight", "likely_miss")
+
+
+def room_needed(figure: Figure | None, settings: Settings, *, bad_day: bool) -> float:
+    """The slack that takes a change from this line out of "tight" (`bad_day`), or only out
+    of "likely_miss"."""
+    fig = _usable(figure)
+    if fig is None:
+        delay = settings.transfer_tight_minutes
+    else:
+        delay = fig.p90_delay_min if bad_day else fig.median_delay_min
+    return max(delay, settings.transfer_min_slack_minutes)
+
+
 def _change_reason(c: ChangeFacts, risk: Risk) -> Reason:
     fig = _usable(c.figure)
     delay = None
