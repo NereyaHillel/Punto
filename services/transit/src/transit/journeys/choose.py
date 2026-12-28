@@ -213,6 +213,12 @@ def _key(sort: Sort, time_type: TimeType):
     return lambda x: (x.walk_m, *fastest(x))
 
 
+def order(sort: Sort, time_type: TimeType):
+    """The key the options are shown by: slower than walking last."""
+    key = _key(sort, time_type)
+    return lambda x: (x.slower_than_walking, key(x))
+
+
 def _close(a: Journey, b: Journey, time_type: TimeType, minutes: float) -> bool:
     """a is within `minutes` of b on what the rider asked about."""
     if time_type == "depart_at":
@@ -249,7 +255,7 @@ def choose(
             best = max(sorted(safer, key=key), key=lambda x: x.min_slack)  # ties: the better
         kept.append(best)
 
-    ranked = sorted(kept, key=lambda x: (x.slower_than_walking, key(x)))
+    ranked = sorted(kept, key=order(sort, time_type))
     top = ranked[: settings.max_options]
     directs = [x for x in ranked if len(x.legs) == 1 and not x.slower_than_walking]
     quickest = min((x for x in ranked if not x.slower_than_walking), key=fast, default=None)
@@ -257,7 +263,7 @@ def choose(
         direct = min(directs, key=fast)
         if _close(direct, quickest, time_type, settings.direct_keep_minutes):
             top = [*top[: settings.max_options - 1], direct]
-            top.sort(key=lambda x: (x.slower_than_walking, key(x)))
+            top.sort(key=order(sort, time_type))
     return top
 
 
